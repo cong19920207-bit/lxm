@@ -3,7 +3,7 @@
 - 文档 ID：`contract-index`
 - 权威状态：`canonical`（只负责路由；规则正文以 `contract/current/` 为准）
 - 最后迁移：2026-07-19
-- 最后更新：2026-09-29（P1实时语音正式契约与跨域兼容整合）
+- 最后更新：2026-11-29（养宠房间互动操作客户端约定）
 - 机器入口：[llm-manifest.json](llm-manifest.json)
 
 原单文件正文已无损保存在 `.doc-migration-baseline/snapshots/2026-07-19/contract.original.md`。该基线不参与默认扫描，未经用户明确要求不得读取、覆盖或删除。
