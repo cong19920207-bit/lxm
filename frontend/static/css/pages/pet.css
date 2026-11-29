@@ -327,14 +327,14 @@ body:has(.pet-feature){margin:0}.pet-feature>.ball-grip{position:absolute;z-inde
 .pet-feature .hint-close{flex:none;width:36px;height:36px;border:0;border-radius:50%;background:#ffffff1a;color:#f6e8d7;font-size:18px;line-height:1}
 .pet-feature .pet-result{flex-wrap:wrap;padding:10px 12px;border-radius:18px}
 .pet-feature .pet-result p{flex-basis:100%}
-.pet-feature .result-actions{display:flex;gap:6px;width:100%;justify-content:flex-end}
-.pet-feature .result-actions .result-chip{width:auto;margin:0;min-height:36px;padding:6px 14px;border-radius:18px;font-size:13px}
+.pet-feature .result-actions{display:flex;gap:8px;width:100%;justify-content:flex-end}
+.pet-feature .result-actions .result-chip{width:auto;margin:0;min-height:44px;padding:6px 14px;border-radius:18px;font-size:13px}
 .pet-feature .result-actions .text-button{margin-right:auto;min-height:36px;padding:6px 4px;font-size:12px}
 .pet-feature .pet-controls:not(.is-dock){gap:6px}
 .pet-feature .pet-controls .shared-steps{font-size:12px;gap:4px 12px;margin:0 4px}
 .pet-feature .companion-status{font-size:12px;margin:6px 2px 0;min-height:0;text-align:center}
 .pet-feature .companion-status:empty{display:none}
-.pet-feature[data-route=home] .pet-message,.pet-feature[data-route=success] .pet-message{top:auto;bottom:54%;border-radius:16px;font-size:13px}
+.pet-feature[data-route=home] .pet-message{top:auto;bottom:54%;border-radius:16px;font-size:13px}
 @media(max-height:600px){.pet-feature .dock-icon{width:46px;height:46px}
 .pet-feature .dock-action svg{width:22px;height:22px}
 .pet-feature .home-room .room-bottom{padding-top:18px}

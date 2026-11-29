@@ -53,6 +53,17 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
   const rect=root.getBoundingClientRect(),point=petSceneToClient(canvas,OFFER_ANCHOR);
   offer.style.right=Math.max(12,rect.right-point.x)+'px';offer.style.top=Math.max(0,point.y-rect.top)+'px';offer.style.maxWidth=Math.max(150,point.x-rect.left-12)+'px';
  }
+ function updateControls(){
+  const sceneState=scene.inspect();
+  for(const control of panel.querySelectorAll('button')){
+   const action=control.dataset.petAction;
+   const canEnd=['recover','cancel','joint-end','skip-shared'].includes(action);
+   control.disabled=sending||(!control.hasAttribute('aria-disabled')&&!canEnd&&
+    (view.pet?.interactions_enabled===false||(!sceneState.available&&sceneState.renderMode!=='simple')));
+  }
+  for(const control of offer.querySelectorAll('button'))control.disabled=sending;
+ }
+ function setSending(value){sending=value;updateControls();}
  function render(){
   if(!scope.active)return;
   const idleHome=view.route==='home'&&!mode&&!unknown;if(!idleHome)chooser=false;
@@ -68,14 +79,7 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
   panel.classList.toggle('is-dock',idleHome);
   panel.hidden=!host;grip.hidden=!['play','joint'].includes(mode);grip.dataset.drag=mode==='joint'?'joint':'play';grip.setAttribute('aria-label',mode==='joint'?'拖动小球到小梦手边':'拖动小球陪它玩');resetGrip();
   if(mode==='joint')panel.querySelector('.pet-hint')?.insertAdjacentHTML('afterend','<div class="shared-steps"><span class="'+(mode==='joint_done'||attempt?.payload?.progress>=1?'done':'')+'">你来递球</span><span class="'+(mode==='joint_done'||attempt?.payload?.progress>=2?'done':'')+'">小梦接应</span><span class="'+(mode==='joint_done'?'done':'')+'">一起完成</span></div>');
-  for(const control of panel.querySelectorAll('button')){
-   const action=control.dataset.petAction;
-   if(control.hasAttribute('aria-disabled')){control.disabled=false;continue;}   const availability=action==='joint-invite'?view.pet?.availability?.joint_ball:view.pet?.availability?.[action];
-   const alternative=action==='play'&&availability?.alternative==='touch'&&view.pet?.availability?.touch?.allowed!==false;
-   const denied=availability?.allowed===false&&!alternative;
-   control.disabled=(view.pet?.interactions_enabled===false&&!['recover','cancel','joint-end','skip-shared'].includes(action))||denied||(!sharedAvailable&&action==='joint-invite')||(!scene.inspect().available&&scene.inspect().renderMode!=='simple'&&!['recover','cancel','joint-end','skip-shared'].includes(action));
-   control.title=denied?petReason(availability.reason):'';
-  }
+  updateControls();
   view.photos?.render?.();
 
  }
@@ -98,37 +102,37 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
  }
  async function beginTouch(isFirst=false,kind='touch'){
   if(view.pet?.interactions_enabled===false)return;
-  if(sending||mode||unknown)return;sending=true;first=isFirst;
+  if(sending||mode||unknown)return;setSending(true);first=isFirst;
   attempt={request_key:crypto.randomUUID(),kind};save();
   try{
    const result=await call('/interactions','POST',{kind,request_key:attempt.request_key});
    if(!scope.active)return;attempt={...attempt,...result};save();
    if(result.state!=='pending'){await accept(result);return;}
    mode=kind;accumulated=0;canvas.style.touchAction='none';if(kind==='play')void scene.play('play');render();
-  }catch(error){if(error.name==='AbortError')return;if(!scope.active)return;if(error.code){attempt=null;save();view.notify(error.message);}else unknown=true;render();}finally{sending=false;}
+  }catch(error){if(error.name==='AbortError')return;if(!scope.active)return;if(error.code){attempt=null;save();view.notify(error.message);}else unknown=true;render();}finally{setSending(false);}
  }
  async function finish(evidence){
-  if(sending||!attempt?.id)return;sending=true;mergeCancel?.();mergeCancel=null;
+  if(sending||!attempt?.id)return;setSending(true);mergeCancel?.();mergeCancel=null;
   try{await accept(await call('/interactions/'+attempt.id+'/finish','POST',{evidence}));}
-  catch(error){if(error.name==='AbortError')return;if(scope.active){unknown=true;clear();render();view.notify('稍后查询原互动结果。');}}finally{sending=false;}
+  catch(error){if(error.name==='AbortError')return;if(scope.active){unknown=true;clear();render();view.notify('稍后查询原互动结果。');}}finally{setSending(false);}
  }
  async function recover(){
-  if(sending||!attempt)return;sending=true;
+  if(sending||!attempt)return;setSending(true);
   try{const result=await call(attempt.id?'/interactions/'+attempt.id:'/interaction-requests/'+encodeURIComponent(attempt.request_key));await accept(result);}
-  catch(error){if(error.name==='AbortError')return;view.notify(error.message);}finally{sending=false;}
+  catch(error){if(error.name==='AbortError')return;view.notify(error.message);}finally{setSending(false);}
  }
  async function feed(){
   if(view.pet?.interactions_enabled===false)return;
-  if(sending||mode||unknown)return;sending=true;first=false;attempt={request_key:crypto.randomUUID(),kind:'feed'};save();
+  if(sending||mode||unknown)return;setSending(true);first=false;attempt={request_key:crypto.randomUUID(),kind:'feed'};save();
   try{await accept(await call('/feed','POST',{request_key:attempt.request_key}));}
-  catch(error){if(error.name==='AbortError')return;if(error.code){attempt=null;save();view.notify(error.message);}else{unknown=true;render();}}finally{sending=false;}
+  catch(error){if(error.name==='AbortError')return;if(error.code){attempt=null;save();view.notify(error.message);}else{unknown=true;render();}}finally{setSending(false);}
  }
  async function jointAction(action){
   if(view.pet?.interactions_enabled===false&&!['cancel','joint-end','skip-shared'].includes(action))return;
   if(sending)return;
   if(!sharedAvailable){view.notify('仅自己陪伴预览中，小梦暂不参与。');return;}
   if(!scene.inspect().available){view.notify('场景素材还未就绪，请稍后再试。');return;}
-  sending=true;first=false;
+  setSending(true);first=false;
   try{
    if(action==='invite'||action==='proposal'){
     const direct=mode==='joint_done'||action==='proposal';if(direct){clear();attempt=null;}if(mode||unknown)return;
@@ -141,15 +145,15 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
     const delivery=scene.play('delivery');await call('/joint/'+attempt.id+'/pass','POST',{});
     const [result]=await Promise.all([call('/joint/'+attempt.id+'/resolve','POST',{}),delivery]);await accept(result);
    }
-  }catch(error){if(error.name==='AbortError')return;if(!scope.active)return;if(error.code)view.notify(error.message);else{unknown=true;clear();render();}}finally{sending=false;}
+  }catch(error){if(error.name==='AbortError')return;if(!scope.active)return;if(error.code)view.notify(error.message);else{unknown=true;clear();render();}}finally{setSending(false);}
  }
  async function cancel(){
   if(!attempt){clear();unknown=false;render();return;}
   if(sending)return;
-  clear();sending=true;
+  clear();setSending(true);
   try{if(!attempt.id){const result=await call('/interaction-requests/'+encodeURIComponent(attempt.request_key));if(result)attempt={...attempt,...result};}
    if(attempt.id)await accept(await call(attempt.kind==='joint_ball'?'/joint/'+attempt.id+'/cancel':'/interactions/'+attempt.id+'/finish','POST',{cancel:true}));else{attempt=null;unknown=false;save();render();}
-  }catch(error){if(error.name==='AbortError')return;unknown=true;render();view.notify(error.message);}finally{sending=false;}
+  }catch(error){if(error.name==='AbortError')return;unknown=true;render();view.notify(error.message);}finally{setSending(false);}
  }
  function endPointer(cancelled=false){
   if(!pointer)return;
@@ -182,8 +186,8 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
   if(action==='auxiliary'&&mode==='touch'&&!sending&&!auxCancel){void scene.play('pet');const ms=(attempt.payload.minimum_seconds||.8)*1000;auxCancel=scope.timeout(()=>{auxCancel=null;void finish({duration_ms:ms,auxiliary:true,region:'body'});},ms);}
  });
  scope.listen(offer,'click',event=>{if(event.target.closest('[data-pet-action=joint-proposal]'))void jointAction('proposal');if(event.target.closest('[data-pet-action=offer-later]')){offerDismissed=true;render();}});
- // 点击按钮区以外收起「玩球」选择；按钮区内的点击由 panel click 处理，避免 pointerdown 时重绘导致 click 丢失
- scope.listen(document,'pointerdown',event=>{if(chooser&&!panel.contains(event.target)){chooser=false;render();}});
+ // 等目标按钮收到点击后再收起菜单，避免提前重绘时移除用户正在点的合影按钮。
+ scope.listen(document,'click',event=>{if(chooser&&!event.composedPath().includes(panel)){chooser=false;render();}});
  // 进入房间后稍等再让小梦开口，避免与入场动画、首屏提示同时出现
  scope.timeout(()=>{offerReady=true;render();},3000);
  scope.listen(grip,'pointerdown',event=>{if(!['play','joint'].includes(mode)||sending)return;event.preventDefault();grip.setPointerCapture(event.pointerId);pointer={id:event.pointerId,started:performance.now(),moved:false,x:event.clientX,y:event.clientY,distance:0};});
