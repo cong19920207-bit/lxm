@@ -13,7 +13,7 @@ const button=(text,action)=>`<button type="button" data-action="${action}">${tex
 
 /** Isolated formal component. The application entry/router is wired by STEP-026. */
 export async function mountPet({root,api,principalId=null,scope=new PageScope(),login=()=>{},onFirstTouch=()=>{},storage=sessionStorage,sharedAvailable=true,onHome=()=>location.assign('/pages/index.html')}) {
-  let pet=null,route='loading',draft='',requestKey=null,busy=false,scene=null,firstGuide=false,previewScope=null,preferenceDetail=null,intro={adoption_enabled:true},companionMode='solo',renameDraft=null;
+  let pet=null,route='loading',draft='',requestKey=null,busy=false,scene=null,firstGuide=false,previewScope=null,preferenceDetail=null,intro={adoption_enabled:true},renameDraft=null;
   scope.own(()=>previewScope?.dispose());
   const storageKey='pet-adoption:'+principalId,renameKey='pet-rename:'+principalId;let renamePending=null;
   try{renamePending=JSON.parse(storage.getItem(renameKey)||'null');}catch(_){}
@@ -24,7 +24,7 @@ export async function mountPet({root,api,principalId=null,scope=new PageScope(),
   let hideMessage=null;function notify(text){if(!scope.active)return;hideMessage?.();message.textContent=text;message.hidden=!text;if(text)hideMessage=scope.timeout(()=>message.hidden=true,4500);}
   function render(){
     if(!scope.active)return;previewScope?.dispose();previewScope=null;root.dataset.route=route;scene?.skipVisual();scene?.setVisible(['home','success','photo','return','return-review'].includes(route));
-    panel.innerHTML=renderPetView({route,pet,draft,principalId,companionMode,preferenceDetail,intro,renameDraft,renamePending});
+    panel.innerHTML=renderPetView({route,pet,draft,principalId,preferenceDetail,intro,renameDraft,renamePending});
     if(route==='growth'){
       previewScope=new PageScope({current:()=>scope.active});
       mountStagePreview(panel.querySelector('[data-stage-preview]'),scene,previewScope,{resources:pet?.appearance?.resources,onSelect(stage){
@@ -46,7 +46,6 @@ export async function mountPet({root,api,principalId=null,scope=new PageScope(),
       if(['home','profile','growth','records','album','rename-form'].includes(action)){await Promise.all([view.interactions?.release(),view.photos?.release()]);if(!scope.active)return;}
       if(action==='exit'){await Promise.all([view.interactions?.release(),view.photos?.release()]);if(scope.active)onHome();}
       else if(action==='intro-touch'){const target=panel.querySelector('.intro-dog');target?.classList.add('responding');scope.timeout(()=>target?.classList.remove('responding'),1100);}
-      else if(action.startsWith('mode:')){if(view?.interactions?.inspect().attempt||view?.photos?.inspect().attempt)return;companionMode=action.split(':')[1];render();}
       else if(action==='reload-assets'){await scene.retryResources(pet?.appearance?.resources);render();}
       else if(action==='rename-form'){renameDraft=pet?.name;route=renamePending?'rename-unknown':'rename';render();}
       else if(['intro','form','home','profile','growth','records','album'].includes(action)){if(action!=='growth')scene?.endPreview();route=action;render();}
@@ -77,7 +76,7 @@ export async function mountPet({root,api,principalId=null,scope=new PageScope(),
   let resourceStatus=String(scene.inspect().available)+':'+String(scene.inspect().fallback);
   scope.own(scene.subscribe(state=>{const next=String(state.available)+':'+String(state.fallback);if(next!==resourceStatus){resourceStatus=next;render();}}));
   if(requestKey&&principalId){route='unknown';render();try{await recover();}catch(_){notify('暂时没能确认，请稍后再查询。');}}else await read();
-  const view={scene,scope,read,notify,render,get pet(){return pet;},get route(){return route;},get companionMode(){return companionMode;},
+  const view={scene,scope,read,notify,render,get pet(){return pet;},get route(){return route;},
     setPet(value){pet=value;scene?.applyState(value);render();},go(value){route=value;render();},
     finishFirstTouch(){firstGuide=false;route='home';render();},unmount:()=>scope.dispose()};
   view.return=await mountReturn(view,{root,api,principalId});

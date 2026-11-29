@@ -1,4 +1,5 @@
 import {petReason} from './api.js';
+import {dockAction} from './views.js';
 /** Real Canvas capture, explicit archive, and read-only recovery for lost responses. */
 export function mountPhotos(view,{root,api,principalId,storage=sessionStorage,sharedAvailable=true}){
  const scope=view.scope,scene=view.scene,panel=document.createElement('section'),key='pet-photo:'+principalId;
@@ -14,9 +15,15 @@ export function mountPhotos(view,{root,api,principalId,storage=sessionStorage,sh
    if(attempt.payload?.captured&&attempt.photo?.url){panel.innerHTML='<p>小梦替你们留好了镜头，看看这一张。</p><img alt="刚刚拍下的照片" style="max-width:100%">'+button('收进共同事件册','archive')+button('先不保存','cancel');panel.querySelector('img').src=attempt.photo.url;}
    else if(attempt.photo&&['uploading','unknown','ready'].includes(attempt.photo.state))panel.innerHTML='<p>正在确认照片存储结果。</p>'+button('查询留影结果','recover')+button('先不保存','cancel');
    else panel.innerHTML='<p>你来吸引它，小梦准备镜头。</p>'+button(attempt.payload?.prepared?'一起留一张':view.pet?.tired?'等它看向镜头':'吸引它站好',attempt.payload?.prepared?'capture':'prepare')+button('先不拍了','cancel');
-  }else if((view.route==='home'&&view.companionMode==='together'&&!view.interactions?.inspect().mode)||view.route==='growth')panel.innerHTML=(prompt?'<p>它又长大了一点，要不要一起留张影？</p>'+button('一起留影','start')+button('稍后','later'):'')+button('共同留影','start');
+  }else if(view.route==='growth')panel.innerHTML=(prompt?'<p>它又长大了一点，要不要一起留张影？</p>'+button('一起留影','start')+button('稍后','later'):'')+button('共同留影','start');
+  else if(view.route==='home'&&!view.interactions?.inspect().mode){
+   // 房间底部：合影作为第四个动作按钮；成长提示以气泡形式浮在按钮上方
+   const why=view.pet?.interactions_enabled===false?petReason('interactions_disabled'):!sharedAvailable?'仅自己陪伴预览中，小梦暂不参与。':view.pet?.availability?.photo?.reason?petReason(view.pet.availability.photo.reason):!scene.inspect().available?petReason('scene_not_ready'):null;
+   panel.innerHTML=dockAction({label:'合影',icon:'photo',attr:'data-photo="start"',note:'和小梦',reason:why})+(prompt?'<div class="growth-reminder" role="status"><p>它又长大了一点，要不要和小梦一起留张影？</p><div class="offer-actions">'+button('一起留影','start')+'<button type="button" class="text-button" data-photo="later">稍后</button></div></div>':'');
+  }
   else panel.innerHTML='';
-  for(const control of panel.querySelectorAll('button')){const start=control.dataset.photo==='start',reason=start?(view.pet?.availability?.photo?.reason||(!scene.inspect().available?'scene_not_ready':null)):null;control.disabled=busy||Boolean(reason)||(view.pet?.interactions_enabled===false&&!['cancel','recover','later'].includes(control.dataset.photo));control.title=reason?petReason(reason):'';}
+  panel.classList.toggle('is-dock',view.route==='home'&&!unknown&&!view.interactions?.inspect().mode);
+  for(const control of panel.querySelectorAll('button')){if(control.hasAttribute('aria-disabled')){control.disabled=busy;continue;}const start=control.dataset.photo==='start',reason=start?(view.pet?.availability?.photo?.reason||(!scene.inspect().available?'scene_not_ready':null)):null;control.disabled=busy||Boolean(reason)||(view.pet?.interactions_enabled===false&&!['cancel','recover','later'].includes(control.dataset.photo));control.title=reason?petReason(reason):'';}
  }
  async function receive(result){
   if(!scope.active)return;unknown=false;
@@ -27,7 +34,7 @@ export function mountPhotos(view,{root,api,principalId,storage=sessionStorage,sh
  async function act(action){
   if(view.pet?.interactions_enabled===false&&!['cancel','recover','later'].includes(action))return;
   if(busy)return;
-  if(action==='later'){prompt=false;render();return;}
+  if(action==='later'){prompt=false;render();view.interactions?.render?.();return;}
   if(action==='start'&&!sharedAvailable){view.notify('仅自己陪伴预览中，小梦暂不参与。');return;}
   const ticket=generation,receiveCurrent=async value=>{if(ticket!==generation||!scope.active){if(value?.id&&value.state==='pending'&&api.release)void api.release('photo',value.id);return;}await receive(value);};
   busy=true;render();
@@ -49,13 +56,13 @@ export function mountPhotos(view,{root,api,principalId,storage=sessionStorage,sh
  }
  async function checkPrompt(){
   if(promptChecked||view.route!=='home'||!view.pet||view.pet.stage==='puppy')return;promptChecked=true;
-  try{const result=await api.call('/photos/growth-prompt','POST',{});if(scope.active){prompt=Boolean(result.show);render();}}catch(_){}
+  try{const result=await api.call('/photos/growth-prompt','POST',{});if(scope.active){prompt=Boolean(result.show);render();view.interactions?.render?.();}}catch(_){}
  }
- scope.listen(panel,'click',event=>{const action=event.target.closest('[data-photo]')?.dataset.photo;if(action)void act(action);});
+ scope.listen(panel,'click',event=>{const control=event.target.closest('[data-photo]'),action=control?.dataset.photo;if(control?.hasAttribute('aria-disabled')){view.notify(control.dataset.reason||'现在还不能合影，稍后再试试。');return;}if(action)void act(action);});
  scope.listen(root,'pet:render',()=>{render();void checkPrompt();});
  scope.listen(document,'visibilitychange',()=>{if(document.hidden&&attempt){if(api.release)void release();else if(!busy&&!unknown)void act('cancel');}});
  scope.own(()=>{if(attempt&&!unknown)void (api.release?api.release('photo',attempt.id,attempt.request_key):api.call('/photos/'+attempt.id+'/cancel','POST',{})).catch(()=>{});});
  try{attempt=JSON.parse(storage.getItem(key)||'null');if(attempt){unknown=true;void act('recover');}}catch(_){}
  async function release(){if(!attempt||unknown)return;const a=attempt;generation++;if(api.release){const ok=await api.release('photo',a.id,a.request_key);if(ok&&attempt===a){attempt=null;unknown=false;save();if(scope.active)view.go('home');}else if(attempt===a){unknown=true;save();render();}}else if(!busy)await act('cancel');}
- render();void checkPrompt();return {release,inspect:()=>({attempt,unknown,prompt}),act};
+ render();void checkPrompt();return {release,render,inspect:()=>({attempt,unknown,prompt}),act};
 }

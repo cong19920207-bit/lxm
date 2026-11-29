@@ -275,3 +275,68 @@ body:has(.pet-feature){margin:0}.pet-feature>.ball-grip{position:absolute;z-inde
 .pet-feature .pet-records .memory-card>.row-link,.pet-feature .pet-records .memory-card>p{padding-left:18px;padding-right:18px}
 .pet-feature .pet-records .memory-card>p:last-child{padding-bottom:18px}
 .pet-feature .pet-invitation-offer{position:absolute;z-index:8;top:190px;left:24px;right:24px;max-width:345px;margin:auto;padding:14px;color:#443335;background:rgba(255,251,245,.96);border:1px solid #ddc9b7;border-radius:16px;box-shadow:0 8px 24px #3e2a201a}.pet-feature .pet-invitation-offer[hidden]{display:none}.pet-feature .pet-invitation-offer p{font-size:14px;line-height:1.55;margin:0 0 10px}.pet-feature .pet-invitation-offer button{width:100%;min-height:44px}
+/* P0 房间布局：一行顶栏 + 状态细条 + 底部四个圆形动作；互动中只保留一条细提示栏，尽量不挡住小狗 */
+.pet-feature .room-page .room-header{padding:max(12px,env(safe-area-inset-top)) 14px 22px;background:linear-gradient(180deg,#281c24b3,#281c2440 70%,transparent)}
+.pet-feature .room-navbar{display:flex;align-items:center;gap:10px;min-height:44px}
+.pet-feature .room-navbar .room-icon{flex:none;width:40px;height:40px;padding:9px;border:0;color:#f3e3d2;background:#3a2a3270;backdrop-filter:blur(8px)}
+.pet-feature .room-navbar .room-home-link{justify-self:auto}
+.pet-feature .room-navbar .room-home-link svg{width:20px;height:20px}
+.pet-feature .room-header .room-identity{flex:1;min-width:0;display:flex;align-items:center;gap:9px;padding:4px 12px 4px 4px;min-height:44px;border:0;border-radius:24px;background:#3a2a3270;backdrop-filter:blur(8px);color:#fff1df;text-align:left;font:inherit;cursor:pointer}
+.pet-feature .room-identity img{flex:none;width:36px;height:36px;border-radius:50%;object-fit:cover;background:#e9d6c0}
+.pet-feature .room-identity .room-pet-info{display:flex;flex-direction:column;min-width:0}
+.pet-feature .room-header .room-identity .room-pet-name{font-size:16px;line-height:1.3;font-family:"Songti SC",serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pet-feature .room-identity small{font-size:12px;line-height:1.4;color:#e3cdb9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pet-feature .state-meters{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:14px;right:14px;display:flex;gap:8px;pointer-events:none}
+.pet-feature .state-meter{flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:12px;background:#30212a66;backdrop-filter:blur(8px);font-size:12px;color:#f6e8d7;white-space:nowrap}
+.pet-feature .state-meter i{flex:1;height:4px;border-radius:2px;background:#ffffff2e;overflow:hidden;position:relative}
+.pet-feature .state-meter i:after{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);border-radius:inherit;background:#f1d6b5}
+.pet-feature .home-room .room-bottom{padding:28px 12px max(12px,env(safe-area-inset-bottom));background:linear-gradient(0deg,#251b25e6,#251b2580 60%,transparent)}
+.pet-feature .room-bottom>*{pointer-events:none}
+.pet-feature .room-bottom button,.pet-feature .room-bottom .pet-return,.pet-feature .room-bottom .pet-hint,.pet-feature .room-bottom .pet-result,.pet-feature .room-bottom .play-chooser,.pet-feature .room-bottom .growth-reminder,.pet-feature .room-bottom .return-note{pointer-events:auto}
+.pet-feature .pet-dock{position:relative}
+.pet-feature .dock-grid{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.pet-feature .dock-grid>[data-interaction-slot],.pet-feature .dock-grid>[data-photo-controls-slot],.pet-feature .dock-grid .is-dock{display:contents}
+.pet-feature .dock-grid .pet-controls:not(.is-dock),.pet-feature .dock-grid .pet-photo-controls:not(.is-dock){grid-column:1/-1}
+.pet-feature[data-interaction-mode]:not([data-interaction-mode=idle]) .dock-grid>[data-photo-controls-slot]{display:none}
+.pet-feature .dock-action{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:2px 0;border:0;background:none;color:#f6e8d7;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pet-feature .dock-icon{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#3a2a3299;border:1px solid #f1dcc433;backdrop-filter:blur(10px);transition:transform .15s ease}
+.pet-feature .dock-action svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.pet-feature .dock-action.is-main .dock-icon{background:#f4e5ce;color:#3f2e32;border-color:transparent;box-shadow:0 4px 14px #0003}
+.pet-feature .dock-action:active .dock-icon{transform:scale(.94)}
+.pet-feature .dock-label{font-size:13px;line-height:1.3}
+.pet-feature .dock-note{font-size:12px;line-height:1.2;color:#d9bfa9;white-space:nowrap}
+.pet-feature .dock-action[aria-disabled=true] .dock-icon{opacity:.45}
+.pet-feature .dock-action[aria-disabled=true] .dock-label{opacity:.6}
+.pet-feature .dock-action:disabled{opacity:.5}
+.pet-feature .play-chooser,.pet-feature .room-bottom .growth-reminder{position:absolute;bottom:calc(100% + 10px);z-index:3;padding:6px;border-radius:16px;background:#fffaf2f2;color:#443335;box-shadow:0 8px 24px #0003}
+.pet-feature .play-chooser{left:calc(50% + 2px);display:flex;gap:4px;transform:translateX(-50%)}
+.pet-feature .play-chooser .chooser-option{min-height:44px;padding:8px 14px;border:0;border-radius:12px;background:#f1e4d4;color:#3f2e32;font:inherit;font-size:14px;white-space:nowrap}
+.pet-feature .play-chooser .chooser-option[aria-disabled=true]{opacity:.5}
+.pet-feature .room-bottom .growth-reminder{top:auto;left:0;right:0;width:auto;padding:10px 12px}
+.pet-feature .growth-reminder p{margin:0 0 6px;font-size:13px;line-height:1.5}
+.pet-feature .offer-actions{display:flex;align-items:center;gap:6px}
+.pet-feature .offer-actions .primary{flex:1;margin:0;min-height:40px;padding:8px 12px;font-size:14px;background:#684d58;color:#fff1df}
+.pet-feature .offer-actions .text-button{flex:none;min-height:40px;padding:8px 10px;font-size:13px;color:#70505c!important}
+.pet-feature .pet-invitation-offer{left:auto;right:12px;margin:0;width:max-content;padding:10px 12px;border-radius:16px 4px 16px 16px;font-size:13px}
+.pet-feature .pet-invitation-offer p{font-size:13px;line-height:1.5;margin:0 0 6px}
+.pet-feature .pet-invitation-offer .offer-actions button{width:auto}
+.pet-feature .pet-hint,.pet-feature .pet-result{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-radius:22px;background:#2b1f28d9;backdrop-filter:blur(10px)}
+.pet-feature .pet-hint p,.pet-feature .pet-result p{flex:1;min-width:0;margin:0;font-size:13px;line-height:1.4;color:#f6e8d7}
+.pet-feature .pet-hint .hint-alt,.pet-feature .pet-hint .hint-main{flex:none;width:auto;margin:0;min-height:36px;padding:6px 12px;border-radius:18px;font-size:13px;background:#f4e5ce;color:#3f2e32}
+.pet-feature .pet-hint .hint-alt{background:#ffffff1f;color:#f6e8d7}
+.pet-feature .hint-close{flex:none;width:36px;height:36px;border:0;border-radius:50%;background:#ffffff1a;color:#f6e8d7;font-size:18px;line-height:1}
+.pet-feature .pet-result{flex-wrap:wrap;padding:10px 12px;border-radius:18px}
+.pet-feature .pet-result p{flex-basis:100%}
+.pet-feature .result-actions{display:flex;gap:6px;width:100%;justify-content:flex-end}
+.pet-feature .result-actions .result-chip{width:auto;margin:0;min-height:36px;padding:6px 14px;border-radius:18px;font-size:13px}
+.pet-feature .result-actions .text-button{margin-right:auto;min-height:36px;padding:6px 4px;font-size:12px}
+.pet-feature .pet-controls:not(.is-dock){gap:6px}
+.pet-feature .pet-controls .shared-steps{font-size:12px;gap:4px 12px;margin:0 4px}
+.pet-feature .companion-status{font-size:12px;margin:6px 2px 0;min-height:0;text-align:center}
+.pet-feature .companion-status:empty{display:none}
+.pet-feature[data-route=home] .pet-message,.pet-feature[data-route=success] .pet-message{top:auto;bottom:54%;border-radius:16px;font-size:13px}
+@media(max-height:600px){.pet-feature .dock-icon{width:46px;height:46px}
+.pet-feature .dock-action svg{width:22px;height:22px}
+.pet-feature .home-room .room-bottom{padding-top:18px}
+.pet-feature .room-page .room-header{padding-bottom:14px}}
+.pet-feature[data-interaction-mode] .dock-grid .pet-controls:not(.is-dock){grid-template-columns:minmax(0,1fr)}

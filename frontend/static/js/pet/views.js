@@ -7,9 +7,22 @@ const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="c
 const renderPortrait=(stage='puppy',klass='',uri=asset(stage))=>`<div class="pet-portrait ${klass}"><img src="${escape(uri)}" alt="同一只小狗的${stages[stage]||'幼犬'}形象"></div>`;
 const header=(title,back='home')=>`<header class="page-header">${button('‹ 返回',back,'back','aria-label="返回"')}<h1>${title}</h1><span style="width:44px"></span></header>`;
 const page=(title,content,footer='',back='home',klass='')=>`<section class="page ${klass}">${header(title,back)}<div class="page-content">${content}</div>${footer?`<footer class="page-footer">${footer}</footer>`:''}</section>`;
-function roomHeader(p){return `<header class="page-header room-header"><div class="room-navbar">${button(icon('home')+'<span>LXM 主页</span>','exit','room-home-link')}<span class="room-section-name">一起养宠</span>${button(icon('memory'),'records','room-icon room-memory','aria-label="查看我们的回忆"')}</div><div class="room-identity"><div class="room-pet-info"><h1 class="room-pet-name">${escape(p?.name||'小狗')}</h1><p>${stages[p?.stage]||'幼犬'} · 一起生活 ${p?.life_days||1} 天</p></div>${button(icon('profile')+'<span>档案</span>','profile','room-profile-link','aria-label="它的档案"')}</div></header>`;}
+const actionIcons={
+ touch:'<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11a1.5 1.5 0 0 1 3 0v4a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.5 14.6a1.5 1.5 0 0 1 2.3-1.9L8 14"/>',
+ feed:'<path d="M3 12h18a9 7 0 0 1-18 0Z"/><path d="M8 8.5c0-1.4 1.2-1.8 1.2-3.2M12 8.5c0-1.4 1.2-1.8 1.2-3.2M16 8.5c0-1.4 1.2-1.8 1.2-3.2"/>',
+ play:'<circle cx="12" cy="12" r="8.5"/><path d="M6 6c3.2 3.2 3.2 8.8 0 12M18 6c-3.2 3.2-3.2 8.8 0 12"/>',
+ photo:'<path d="M4 8.5h3.2L9 6h6l1.8 2.5H20v10.5H4Z"/><circle cx="12" cy="13.5" r="3.2"/>'};
+/* 房间底部动作按钮：不可用时用 aria-disabled 保留点击，由控制器提示原因，避免手机上灰掉无解释 */
+export function dockAction({label,icon:key,attr,note='',main=false,reason=null}){
+ return `<button type="button" class="dock-action${main?' is-main':''}" ${attr}${reason?` aria-disabled="true" data-reason="${escape(reason)}"`:''}><span class="dock-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${actionIcons[key]||''}</svg></span><span class="dock-label">${escape(label)}</span>${note?`<span class="dock-note">${escape(note)}</span>`:''}</button>`;
+}
+function roomHeader(p){
+ const stage=p?.stage||'puppy',avatar=p?.appearance?.resources?.[stage==='growing'?'juvenile':stage]||asset(stage),name=escape(p?.name||'小狗');
+ return `<header class="page-header room-header"><div class="room-navbar">${button(icon('home'),'exit','room-icon room-home-link','aria-label="返回 LXM 主页"')}<button type="button" class="room-identity" data-action="profile" aria-label="查看${name}的档案"><img src="${escape(avatar)}" alt=""><span class="room-pet-info"><span class="room-pet-name">${name}</span><small>${stages[stage]||'幼犬'} · 一起生活 ${p?.life_days||1} 天 ›</small></span></button>${button(icon('memory'),'records','room-icon room-memory','aria-label="查看我们的回忆"')}</div></header>`;
+}
 function room(p,content='',footer='',klass=''){return `<section class="page room-page ${klass}">${roomHeader(p)}${content}<div class="room-bottom">${footer}</div></section>`;}
-export function renderPetView({route,pet:p,draft,principalId,companionMode,preferenceDetail,intro,renameDraft,renamePending}){
+const meterValue=value=>Math.max(0,Math.min(100,Math.round(Number(value)||0)));
+export function renderPetView({route,pet:p,draft,principalId,preferenceDetail,intro,renameDraft,renamePending}){
  const n=escape(p?.name||'小狗'),stage=p?.stage||'puppy',portrait=(s,klass='')=>renderPortrait(s,klass,p?.appearance?.resources?.[s==='growing'?'juvenile':s]||asset(s));
  if(route==='loading')return page('一起养宠',`
   <div class="empty-state" role="status">
@@ -22,10 +35,12 @@ export function renderPetView({route,pet:p,draft,principalId,companionMode,prefe
  if(route==='unknown')return page('正在确认它是否到家','<div class="empty-state"><h2>正在确认它是否到家</h2><p>请先查询领养结果，不会重复领养。</p></div>',button('查询领养结果','recover'),'review');
  if(route==='success')return room(p,'','<div class="return-note"><p class="eyebrow">从今天起，一起生活</p><h2 class="serif">'+n+'，到家啦。</h2><p>小梦已经给它留好了位置。先让它熟悉一下你的手吧。</p></div>'+button('轻轻摸摸它','first-touch')+button('先看看它的房间','skip','text-button')+'<div data-interaction-slot></div>');
  if(route==='home'){
-  const v=p?.values||{},together=companionMode==='together',availability=p?.availability||{};
-  const chips=`<div class="state-chips"><span>${escape(p?.state_labels?.satiety||(v.satiety>=85?'吃饱了':'肚子舒服'))}</span><span>${escape(p?.state_labels?.energy||(p?.tired?'有点困了':'精力充足'))}</span><span>${escape(p?.state_labels?.mood||(v.mood>=60?'心情轻松':'平稳地待着'))}</span></div><div class="scene-retry" data-scene-retry hidden>${button('重新加载画面','reload-assets','secondary')}</div>`;
-  const tabs=`<section class="interaction-hub" aria-label="选择陪伴方式"><div class="companion-tabs" role="tablist" aria-label="陪伴方式">${button('自己陪它','mode:solo','','role="tab" aria-selected="'+!together+'"')}${button('和小梦一起','mode:together','','role="tab" aria-selected="'+together+'"')}</div><div class="companion-action-groups ${together?'together':''}"><div data-interaction-slot></div><div data-photo-controls-slot></div></div><p class="companion-status" role="status">${escape(p?.interactions_enabled===false?'房间正在维护，暂时不能互动。':p?.availability?.touch?.reason==='pet_busy'?'它正在另一端互动，请稍后再来。':p?.availability?.play?.reason==='low_energy'?'它想歇一会儿，轻抚和安静留影都可以。':together?'玩球：你递球，她接应 · 留影：你引导，她配合':'你来照顾它，小梦在一旁；也可以邀请她一起。')}</p></section>`;
-  return room(p,chips,'<div data-return-slot></div>'+tabs,'home-room');
+  const v=p?.values||{},labels=p?.state_labels||{};
+  const meter=(key,name,fallback)=>`<span class="state-meter" role="img" aria-label="${name}：${escape(labels[key]||fallback)}"><span aria-hidden="true">${name}</span><i aria-hidden="true" style="--v:${meterValue(v[key])}%"></i></span>`;
+  const meters=`<div class="state-meters">${meter('satiety','饱腹',v.satiety>=85?'吃饱了':'肚子舒服')}${meter('energy','精力',p?.tired?'有点困了':'精力充足')}${meter('mood','心情',v.mood>=60?'心情轻松':'平稳地待着')}</div><div class="scene-retry" data-scene-retry hidden>${button('重新加载画面','reload-assets','secondary')}</div>`;
+  const status=p?.interactions_enabled===false?'房间正在维护，暂时不能互动。':p?.availability?.touch?.reason==='pet_busy'?'它正在另一端互动，请稍后再来。':'';
+  const hub=`<section class="interaction-hub pet-dock" aria-label="陪它做点什么"><div class="dock-grid"><div data-interaction-slot></div><div data-photo-controls-slot></div></div><p class="companion-status" role="status">${escape(status)}</p></section>`;
+  return room(p,meters,'<div data-return-slot></div>'+hub,'home-room');
  }
  if(route==='profile'){
   const t=p?.appearance?.template||{},known=p?.preferences||{};
