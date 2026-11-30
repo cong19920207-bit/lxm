@@ -109,7 +109,7 @@ user / character_private向量文档增加内部溯源字段`last_write_source`�
 
 Token配置GET `/api/admin/configs/prompt_token_config`返回完整冻结预算与版本/来源/UTC时钟，含固定 `user_nickname=50`。PUT只允许 `max_total/system/persona/character_knowledge/relationship/memory/emotion/time_activity/recent_chat/user_input`；总量1024～49152，recent_chat 1～24576，其余可编辑模块1～8192，单模块不得超过总量。nickname不可提交。非法/空组合20046，结构校验422；合法昵称正文不因超过50裁剪，仍计入完整Prompt。
 
-代码默认 max_total=49152、system=2048、persona=3072、character_knowledge=3072、relationship=1024、memory=4096、emotion=512、time_activity=256、recent_chat=24576、user_nickname=50、user_input=8192，已发布值优先。同一读取冻结 Token、召回、provider 与 memory_query_router_config。后者未发布时关闭、timeout_ms=5000、max_retries=0，继承本轮回复模型，固定行为 router_boolean_v1。已发布坏值按读取错误处理。向量目标指纹只由向量目标决定。[Router 配置接口](../persona-prompt-world-state/api.md#dialogue-router-config)
+代码默认 max_total=49152、system=2048、persona=3072、character_knowledge=3072、relationship=1024、memory=4096、emotion=512、time_activity=256、recent_chat=24576、user_nickname=50、user_input=8192，已发布值优先。同一读取冻结 Token、召回、provider 与 memory_query_router_config。后者未发布时关闭、timeout_ms=5000、max_retries=0，跟随环境默认模型（缺失或留空取 `doubao-seed-2-1-lite-260915`），独立使用路由自己的思考开关，固定行为 router_boolean_v1。已发布坏值按读取错误处理。向量目标指纹只由向量目标决定。[Router 配置接口](../persona-prompt-world-state/api.md#dialogue-router-config)
 
 两个向量配置入口（本模块 `/api/admin/vector-db-config`与第三方 `dashvector`）共用 `vector_db_config` canonical head；embedding/rerank分别为 `third_party:embedding`和`third_party:rerank`。输入、已发布JSON及显式允许的初始环境来源按组解析，不在字段/HTTP适配层隐式换来源；已发布坏配置/读取失败不改用默认。rerank未发布时必须显式设置`ALIYUN_RERANK_ENDPOINT`和`ALIYUN_RERANK_MODEL`，代码不默认接口或模型；可选`ALIYUN_RERANK_API_KEY`留空复用`ALIYUN_ACCESS_KEY_ID`中的百炼凭据。已发布配置仍优先。`EffectiveMemoryConfig`一次冻结 retrieval/prompt/provider版本、来源与凭据handle、目标指纹、encoder/统计/语料摘要、reply model、官方counter和阶段参数，rerank profile的model与本次有效provider一致。preview没有active epoch；active resolver校验fence，不负责激活。
 
@@ -174,7 +174,7 @@ Step1.5共享模板保留13字段：InnerMonologue及四组 `CharacterGlobal/Cha
 
 `MemoryVectorClient._query`仅在HTTP成功、严格整数code=0且明确存在output:null时确认空（同output=[]）；missing output、非数组非null、错误/布尔code、非法行或HTTP/provider失败仍unknown。非空行校验/当前性/归属、fetch、源写、原tag/full payload读回不放宽。2026-10-13实云空filter省略output，按该边界仍unknown；历史实云显式null输入仅录制协议验证通过，不能描述今天供应商始终返回成功空。
 
-`run_pipeline/execute_memory_retrieval`消费单次冻结配置和调用方原D；改写、四路共享Step2分别min(起点+45秒,原D)，单改写20秒，失败调用最多一次重试、250ms退避在原预算内，永久/鉴权/非法输出不重试；取消并拒迟到，保留收口余量。固定整轮180秒及最终事务仲裁由[文字契约](../chat-emotion/api.md)与[Step8契约](../agent-future/api.md)负责。仅匹配doubao-seed-2-0-lite-260428的Step1.5非流式请求增加thinking:{type:disabled}，其他模型/Step5/旧PromptTest用途保持。只读模板见[人格契约](../persona-prompt-world-state/api.md#memory-readonly-previews)。
+`run_pipeline/execute_memory_retrieval`消费单次冻结配置和调用方原D；改写、四路共享Step2分别min(起点+45秒,原D)，单改写20秒，失败调用最多一次重试、250ms退避在原预算内，永久/鉴权/非法输出不重试；取消并拒迟到，保留收口余量。固定整轮180秒及最终事务仲裁由[文字契约](../chat-emotion/api.md)与[Step8契约](../agent-future/api.md)负责。文字和预约的 Step 1.5 使用 `doubao-seed-2-1-lite-260915` 并显式关闭思考。查询改写按 Lite 官方规格计数，生成按当轮冻结的回复型号计数。各回复型号继续使用业务总预算、输出预留、原截止和发送前守卫。只读模板见[人格契约](../persona-prompt-world-state/api.md#memory-readonly-previews)。
 
 <a id="memory-prompt-selection"></a>
 ### 最终选入、官方计数与输入使用保护

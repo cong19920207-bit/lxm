@@ -6,7 +6,7 @@ never arbitrate or schedule. Redis and observer notifications are only hints.
 from __future__ import annotations
 import asyncio
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -41,6 +41,7 @@ class Execution:
     epoch: int
     deadline_at: datetime
     reconcile_until: datetime
+    reply_version: tuple | None = field(default=None, repr=False)
 
 @dataclass(frozen=True)
 class Admission:
@@ -125,7 +126,7 @@ async def _terminal(db,us,gen,state,reason,now):
     await _message_terminal(db,gen,us.state_revision,now,state,reason)
     return True
 
-async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5'):
+async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
     from backend.services.chat_service import fetch_open_window_user_rows, _should_block_new_send, open_window_has_bang
     from backend.services.timeline_seq_service import allocate_sort_seq
@@ -180,6 +181,9 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             fingerprint_version=1,accepted_generation_id=generation_id,accepted_at=now,
             expires_at=now+timedelta(seconds=TIMING.retention_seconds),tombstone_until=now+timedelta(seconds=TIMING.tombstone_seconds),record_state='active')
         db.add(sub);await db.flush()
+        if channel == 'h5' and operation == 'send' and visitor_reference is not None:
+            from backend.services.analytics_chat import bind_speech
+            await bind_speech(db, row.id, user_id, now, visitor_reference)
         for ordinal,r in enumerate(targets):db.add(ChatSubmissionMessage(user_id=user_id,submission_id=sub.id,conversation_id=r.id,ordinal=ordinal))
         for ordinal,r in enumerate(rows):
             in_prompt=ordinal>=len(rows)-10
@@ -206,7 +210,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         raise AdmissionError(10110,unknown_status(operation,request_id)) from None
     return Admission(generation_id,request_id,operation,False,old.generation_id if old else None)
 
-async def claim(user_id,generation_id,*,sessions=None):
+async def claim(user_id,generation_id,*,sessions=None, freeze_reply=False):
     sessions=sessions or async_session_maker
     async with sessions() as db:
         us=await lock_user(db,user_id);gen=await locked_generation(db,user_id,generation_id)
@@ -217,7 +221,14 @@ async def claim(user_id,generation_id,*,sessions=None):
         if gen.phase!='admitted' or (gen.lease_until and gen.lease_until>now) or gen.next_dispatch_at>now:return None
         gen.lease_epoch+=1;gen.lease_owner=str(uuid.uuid4());gen.lease_until=min(gen.deadline_at,now+timedelta(milliseconds=TIMING.lease_ms))
         gen.phase='running';gen.dispatch_state='claimed'
-        handle=Execution(user_id,generation_id,gen.lease_owner,gen.lease_epoch,gen.deadline_at,gen.reconcile_until)
+        from backend.services.step5_reply_config import chat_version, InvalidReplyConfig
+        try:
+            version = await chat_version(db, gen) if freeze_reply else None
+        except InvalidReplyConfig:
+            await _terminal(db,us,gen,'failed','llm_failed',now)
+            await db.commit()
+            return None
+        handle=Execution(user_id,generation_id,gen.lease_owner,gen.lease_epoch,gen.deadline_at,gen.reconcile_until,version)
         await db.commit();return handle
 
 async def renew(handle,*,sessions=None,remote=False):
@@ -304,6 +315,8 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
                 AND lease_until>UTC_TIMESTAMP(6) AND generation_id=(SELECT current_generation_id FROM chat_user_state WHERE user_id=:uid)"""),
                 dict(revision=revision,round_id=round_id,uid=handle.user_id,gid=handle.generation_id,owner=handle.owner,epoch=handle.epoch,marker=marker))
             if result.rowcount!=1:raise LostOwnership()
+            from backend.services.analytics_chat import complete_speech
+            await complete_speech(db, gm[-1].conversation_id, handle.user_id, round_id)
             await db.refresh(gen);us.state_revision=revision
             await _message_terminal(db,gen,revision,gen.decision_at,'success',None)
             await db.flush()

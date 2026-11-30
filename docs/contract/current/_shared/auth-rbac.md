@@ -97,6 +97,8 @@
 - observer 可进入各端点已明确批准的 GET/HEAD 读取集合；读取不得写 MySQL 业务数据、权限/账号状态、配置版本，不得触发生成、测试、发布、修复、回填、删除或异步任务；只允许从权威读结果派生的有限 TTL 幂等缓存回填。
 - observer 的 POST/PUT/PATCH/DELETE 在统一鉴权入口默认返回 HTTP 403，业务处理器不执行；仅精确放行 `POST /api/admin/auth/logout` 和 `POST /api/admin/auth/change-password`。
 - `GET /api/admin/accounts` 及账号列表、创建、编辑、重置密码、解锁、删除始终仅 `super_admin`；observer 不获得账号数据。
+`GET /api/admin/stats/usage`、`/api/admin/stats/foreground`、`/api/admin/stats/coverage` 的业务读角色为 `super_admin/ops_admin/observer`。星语周期汇总沿用已有星语运行摘要的读角色。帮助、切换日期和设备详情均在原读取权限内。[三个统计读接口](../observability-third-party/api.md#h5-usage-v1)
+
 - 操作日志、数据报表、系统日志三个现有内建导出路由额外挂载与 HTTP 方法无关的 observer 拒绝依赖；今后新增 export/download 路由也必须显式拒绝。
 - 匿名 OPTIONS 仅由 CORS 中间件处理预检，返回预检结果而非业务数据；匿名 GET/HEAD 和写请求仍须正常鉴权。
 

@@ -167,12 +167,81 @@
     if (city) meta.append(meta.hasChildNodes() ? ' · ' + city : city);
     return meta;
   }
+  // This timer observes the original article even for anonymous readers. The
+  // authenticated business read (and its IM side effects) has its own lifecycle.
+  function articleReads(readingRoot) {
+    const items = new Map();
+    function cancel(state) {
+      clearTimeout(state.timer);
+      state.timer = null;
+      state.sent = false;
+    }
+    function eligible(item, state, area) {
+      return state.ratio >= 0.5 && area?.contains(item) && !item.closest('[inert],[hidden]') &&
+        !document.hidden && !document.prerendering && !window.AppShell?.services.entry?.pending &&
+        !document.querySelector('#auth-login-modal.is-open,.comment-panel.show,#feed-boot-loading.is-visible');
+    }
+    function refresh() {
+      const area = readingRoot();
+      for (const [item, state] of items) {
+        if (!item.isConnected && state.attached) {
+          cancel(state);
+          observer.unobserve(item);
+          items.delete(item);
+          continue;
+        }
+        state.attached ||= item.isConnected;
+        if (state.id !== item.dataset.id || !eligible(item, state, area)) cancel(state);
+        state.id = item.dataset.id;
+        if (state.sent || state.timer !== null || !eligible(item, state, area)) continue;
+        state.timer = setTimeout(() => {
+          state.timer = null;
+          if (state.id !== item.dataset.id || !eligible(item, state, readingRoot())) return;
+          state.sent = true;
+          void window.LxmVisitor?.observe('post_read', Number(state.id));
+        }, 3000);
+      }
+    }
+    function reset() { for (const state of items.values()) cancel(state); refresh(); }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const state = items.get(entry.target);
+        if (state) {
+          state.ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
+          if (state.ratio < 0.5) cancel(state);
+        }
+      }
+      refresh();
+    }, {threshold: [0, 0.5]});
+    const changes = new MutationObserver(refresh);
+    changes.observe(document.body, {subtree: true, childList: true, attributes: true,
+      attributeFilter: ['class', 'inert', 'hidden', 'data-id']});
+    document.addEventListener('visibilitychange', reset);
+    for (const name of ['lxm-visitor-context','home-auth-change','pageshow','pagehide']) window.addEventListener(name, reset);
+    return {
+      track(item) {
+        if (items.has(item)) return;
+        items.set(item, {id: item.dataset.id, ratio: 0, timer: null, attached: false, sent: false});
+        observer.observe(item);
+      },
+      refresh, reset,
+      destroy() {
+        changes.disconnect(); observer.disconnect();
+        for (const state of items.values()) cancel(state);
+        items.clear();
+        document.removeEventListener('visibilitychange', reset);
+        for (const name of ['lxm-visitor-context','home-auth-change','pageshow','pagehide']) window.removeEventListener(name, reset);
+      }
+    };
+  }
   function mount({root,read,article,images,audio,readTargets,resetReads,resumeState,registerDetail}) {
     const shelf=root.querySelector('#feed-pins');
     const cards=new Map(),completed=new Set(resumeState?.completed||[]),failed=new Set();
     let pins=[],selectedPin=resumeState?.selectedPin,live=true,detail=null,detailPost=null,overlay=null;
     let generation=0,detailGeneration=0,schedule=null,active=null,waitForScroll=!!resumeState?.player;
     let imagePreviewOpen=false;
+    const reads = articleReads(() => live && !overlay && !imagePreviewOpen && !root.closest('[inert]') ?
+      (detail?.layer || root.querySelector('#feed-list')) : null);
     function renderPins() {
       shelf.replaceChildren();shelf.hidden=!pins.length;
       if(!pins.length){selectedPin=null;return;}
@@ -259,6 +328,7 @@
     }
     function setImagePreviewOpen(open) {
       imagePreviewOpen=open;
+      reads.refresh();
       choose();
     }
     const observer=new IntersectionObserver(entries=>{
@@ -269,6 +339,7 @@
       stopPreview();clearTimeout(schedule);observer.disconnect();cards.clear();
     }
     function decorate(item,post,inDetail=false) {
+      reads.track(item);
       if(post.is_pinned && !inDetail){
         const meta=item.querySelector('.feed-meta-row,.feed-author-name');
         meta?.append(node('span','feed-pin-mark','置顶'));
@@ -427,8 +498,8 @@
     if(boot)bootObserver.observe(boot,{attributes:true,attributeFilter:['class']});
     window.addEventListener('scroll',onScroll,{passive:true});
     document.addEventListener('visibilitychange',visibility);window.addEventListener('keydown',onKey);
-    function resetIdentity(){generation++;closeFull();closeDetail();clearCards();pins=[];renderPins();}
-    function destroy(){live=false;bootObserver.disconnect();window.removeEventListener('home-startup-change',choose);resetIdentity();completed.clear();failed.clear();window.removeEventListener('scroll',onScroll);
+    function resetIdentity(){generation++;closeFull();closeDetail();clearCards();reads.reset();pins=[];renderPins();}
+    function destroy(){live=false;reads.destroy();bootObserver.disconnect();window.removeEventListener('home-startup-change',choose);resetIdentity();completed.clear();failed.clear();window.removeEventListener('scroll',onScroll);
       window.removeEventListener('keydown',onKey);document.removeEventListener('visibilitychange',visibility);}
     function capture(){
       const player=overlay?{id:overlay.post.id,version:overlay.post.video.media_version,time:overlay.video.currentTime||0}:null;

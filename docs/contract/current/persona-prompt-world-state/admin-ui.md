@@ -35,7 +35,7 @@
 - **保存草稿**：Step5 — `PUT /api/admin/prompt/step5/draft`；Step5.5 — `PUT /api/admin/prompt/step5-5/draft/{fragment_key}`（仅当前子 Tab）。
 - **丢弃草稿**：`DELETE /api/admin/prompt/step5/draft`、`DELETE /api/admin/prompt/step5-5/draft`。
 - **在线测试**：Modal；`POST /api/admin/prompt/test`，Body 含 `use_draft`（为 `true` 时使用 **`step5_system_prompt`** 草稿覆盖模块1）。服务端 **`build_legacy_mock_prompt`** 保留旧mock用途，不接真实召回（见[当前测试边界](#memory-persona-test-and-preview)）；成功展示 `ai_reply`（messages 合并）、人格匹配条、内容安全、`full_prompt` 折叠区。
-- **testPassed**：每次「开始测试」前置 `false`；**成功**且 `ai_reply` 去空白非空 → `true`，用于解锁 **发布 Step5** 与 **发布 Step5.5**；编辑任意 textarea / 切换草稿语义变更时应重新测试。
+- **发布资格**。Step 5 编辑区显示 Lite、Character、Turbo 的完整模型 ID，思考可选关闭、开启·模型默认、低、中、高，联网可选关闭或允许按需搜索。旁边展示生效配置，说明文字和预约生成共同使用。弹窗标明测试来源、实际返回型号、档位、联网策略、供应方返回的搜索次数、引用来源、可得思考用量及失败原因。启用联网的草稿需要至少一条实际搜索回执。只有服务端确认当前已保存草稿通过测试时，页面才允许发布。未保存的编辑须先保存并重测。Step 5.5 保留独立的发布按钮状态。
 - **发布**：`POST /api/admin/prompt/step5/publish` / `POST /api/admin/prompt/step5-5/publish`，Body `confirm_text:'CONFIRM'`、`test_passed:true`（须先在线测试通过）。
 - **版本历史**：两块独立列表 — **`GET /api/admin/prompt/step5/history`** 与 **`GET /api/admin/prompt/step5-5/history`**；查看 `GET .../history/{version}`；回滚 `POST .../rollback` + `CONFIRM`。
 
@@ -105,8 +105,8 @@
 
 Prompt 管理的记忆查询 Router 页签分别显示生效值、草稿、固定规则和版本历史。保存草稿与发布各有反馈，冲突保留本地输入，未知发布按同一回执查询。关闭只对生效版本操作，未保存的文本继续保留；恢复历史创建新版本。只读角色可以查看版本。Step1.5/3 页面标明主链冻结规则、窗口和代码默认预算，原模拟测试沿既有构建器。[配置接口](api.md#dialogue-router-config)
 
-路由页按生效概览、配置编辑、诊断测试和版本历史分区。概览展示生效模型、思考模式、启用状态、历史轮数和超时。在概览卡片可选择豆包 Lite 或 DeepSeek Flash，思考开关默认关闭。编辑后标明未保存或已保存草稿，发布后更新生效值。配置摘要、revision 与固定参数默认折叠。编辑区标注生效值／已保存草稿／未保存修改，并显示字符数；保存、发布和关闭生效路由分别布置。诊断区仅可选当前有效版本或已保存草稿，无草稿时禁选草稿。三个主页签统一为可键盘切换的按钮，切换同步页面标题、侧栏、URL 与对应历史；同页切回路由保留未保存编辑，显式刷新仍重新读取。窄屏下编辑和辅助卡片自动重排。版本详情展示当时的模型和思考模式。
+路由页按生效概览、配置编辑、诊断测试和版本历史分区。概览展示生效模型、思考模式、启用状态、历史轮数和超时。在概览卡片可选择跟随环境默认模型或 DeepSeek Flash；概览和版本详情显示解析后的完整型号，思考开关默认关闭。编辑后标明未保存或已保存草稿，发布后更新生效值。配置摘要、revision 与固定参数默认折叠。编辑区标注生效值／已保存草稿／未保存修改，并显示字符数；保存、发布和关闭生效路由分别布置。诊断区仅可选当前有效版本或已保存草稿，无草稿时禁选草稿。三个主页签统一为可键盘切换的按钮，切换同步页面标题、侧栏、URL 与对应历史；同页切回路由保留未保存编辑，显式刷新仍重新读取。窄屏下编辑和辅助卡片自动重排。版本详情展示该版本选定的模型策略和思考模式。继承项按当前环境解析；已执行轮次的型号见该轮调用记录。
 
-原在线测试仍使用当前/step5草稿及原mock文本、原回复模型；页面显示reply/persona/content_safety/full_prompt/token_estimate等旧反馈。后端改为build_legacy_mock_prompt，不能标“与真实召回主链相同”；无真实召回/chat/Step6副作用，原角色不增。默认System事实约束只在默认参与时适用，合法active/draft/override继续优先。
+在线测试使用当前或已保存草稿三项和模拟记忆，展示最终解析的消息、人格评分、安全结果、完整 Prompt 和估算。历史详情可查正文、完整型号和思考值，回滚后左侧生效信息与重新加载的编辑区显示新版本。
 
 Step1.5/3/8三个GET只读预览沿实际模板/装载规则，标清代码默认与有效版本区别；不提供启动真实召回或业务写的按钮。角色知识原CRUD保持key不可改、value-only；显示source/index分态、未知查询原回执，maintenance_task_id跳原维护页GET当前任务，原observer只读总闸保持。唯一API定义见[旧测试](api.md#memory-legacy-prompt-test)、[预览](api.md#memory-readonly-previews)、[知识CRUD](api.md#memory-character-crud)。

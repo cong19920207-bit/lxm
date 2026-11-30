@@ -1,0 +1,59 @@
+/* The shared authentication form uses the night palette on the Daily Star route. */
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-overlay {
+  align-items: flex-end;
+  padding: max(10px, env(safe-area-inset-top, 0px)) 10px calc(clamp(12px, 5dvh, 43px) + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(165deg, #181725, #13121f 60%, #171624);
+  backdrop-filter: none;
+}
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-sheet {
+  width: min(100%, 370px);
+  min-height: min(709px, 87dvh);
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top, 0px)) - clamp(12px, 5dvh, 43px) - env(safe-area-inset-bottom, 0px));
+  padding: 12px 24px 22px;
+  border: 1px solid #49415f;
+  border-radius: 27px;
+  background: #1f1d34;
+  color: #f5eefc;
+  box-shadow: none;
+}
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-close {
+  top: 10px; right: 13px; color: #c5b4de; font-size: 22px;
+}
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-handle {
+  width: 50px; height: 4px; margin-bottom: 34px; background: #49415f;
+}
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-identity { min-height: 0; margin-bottom: 34px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) :is(.auth-modal-heart, .auth-modal-spark, .auth-modal-later > span, .auth-modal-field-icon) { display: none; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-avatar-wrap { padding: 0; border: 0; box-shadow: none; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-avatar { display: block; width: 72px; height: 72px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-title {
+  color: #f5eefc; font: 600 19px/29px var(--star-serif, "Songti SC", serif); letter-spacing: 0; text-shadow: none;
+}
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-title::first-letter { color: inherit; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-subtitle { margin: 15px auto 43px; color: #c5b4de; font-size: 12px; line-height: 19px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-field { margin-bottom: 18px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-label { margin: 0 1px 8px; color: #c5b4de; font-size: 12px; font-weight: 400; line-height: 19px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-control {
+  min-height: 44px; border: 1px solid #49415f; border-radius: 12px; background: #141321; box-shadow: none;
+}
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-control:focus-within { border-color: #a089c2; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-control.is-error { border-color: #ff8cb3; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-control input { height: 42px; padding-inline: 13px 44px; color: #f5eefc; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-password-toggle { width: 36px; height: 38px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-password-toggle svg { width: 16px; height: 16px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-error:empty { display: none; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-remember { margin: 24px 0 28px; color: #c5b4de; font-size: 12px; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-remember input { color-scheme: dark; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) :is(.auth-modal-submit, .auth-modal-later) { font-size: 14px; font-weight: 500; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-submit { min-height: 50px; box-shadow: none; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-later { min-height: 46px; margin-top: 15px; border-color: #49415f; border-radius: 15px; background: transparent; color: #f5eefc; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-links { margin-top: 14px; color: #c5b4de; }
+:is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-links button { color: inherit; font-size: 12px; font-weight: 400; }
+
+@media (max-height: 730px) {
+  :is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-handle { margin-bottom: 14px; }
+  :is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-identity { margin-bottom: 18px; }
+  :is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-avatar { width: 56px; height: 56px; }
+  :is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-subtitle { margin-bottom: 18px; }
+  :is(html[data-app-route="xingyu"], body.xingyu-page) .auth-modal-remember { margin-block: 14px 16px; }
+}

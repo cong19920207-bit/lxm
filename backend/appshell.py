@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-H5_PAGES = frozenset(('index', 'chat', 'feed', 'diary', 'memory', 'relationship', 'settings', 'login', 'pet'))
+H5_PAGES = frozenset(('index', 'chat', 'feed', 'diary', 'memory', 'relationship', 'settings', 'login', 'pet', 'xingyu'))
 
 
 class H5StaticFiles(StaticFiles):

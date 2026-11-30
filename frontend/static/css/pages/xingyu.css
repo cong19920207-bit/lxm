@@ -1,0 +1,97 @@
+@import "./star-bar.css";
+@import "./xingyu-zodiac.css";
+@import "./xingyu-tarot.css";
+@import "./xingyu-wishes.css";
+@import "./xingyu-login.css";
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../fonts/daily-star/cormorant-garamond-600-latin.woff2") format("woff2");
+}
+/* The last face serves common Chinese characters. Other characters fall through
+   to the extended face, so private wish text never goes to a remote font service. */
+@font-face {
+  font-family: "LXGW WenKai TC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../fonts/daily-star/wenkai-tc-400-extended.woff2") format("woff2");
+}
+@font-face {
+  font-family: "LXGW WenKai TC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../fonts/daily-star/wenkai-tc-400-common.woff2") format("woff2");
+}
+
+body.xingyu-page {
+  margin: 0;
+  background: #f1edf3;
+}
+
+.daily-star {
+  --star-max-width: 430px;
+  --ink: #393144;
+  --muted: #60556f;
+  --line: #dfd6e8;
+  --plum: #54406f;
+  --paper: #faf7fc;
+  --star-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  position: relative;
+  isolation: isolate;
+  width: min(100%, var(--star-max-width));
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  color: var(--ink);
+  background-color: var(--paper);
+  font: 400 14px/1.65 "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.daily-star *, .daily-star *::before, .daily-star *::after { box-sizing: border-box; }
+.daily-star :where(h1, h2, h3, p, figure, ul) { margin: 0; }
+.daily-star :where(button, input, textarea, select) { font: inherit; }
+.daily-star :where(button) { appearance: none; color: inherit; cursor: pointer; }
+.daily-star :where(button:disabled) { cursor: default; }
+.daily-star :where(button, a, input, textarea, select):focus-visible { outline: 2px solid #946aab; outline-offset: 3px; }
+.daily-star [hidden] { display: none !important; }
+
+.star-tarot-page .star-bar {
+  --bar-surface: rgb(45 41 68 / 76%);
+  --bar-line: #49415f;
+  --bar-sub: #c5b4de;
+  color: #f5eefc;
+}
+
+.daily-star > [data-star-status]:empty { display: none; }
+.daily-star > [data-star-status]:not(:empty),
+.daily-star [data-star-content] > .star-feedback {
+  padding: calc(104px + env(safe-area-inset-top, 0px)) 22px 32px;
+  color: var(--muted);
+  text-align: center;
+}
+.star-feedback { padding: 16px; text-align: center; }
+.star-feedback button, .star-closed button {
+  display: block;
+  margin: 16px auto 0;
+  padding: 8px 18px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  color: var(--plum);
+  background: #fffefd;
+}
+.star-closed { position: relative; text-align: center; padding-bottom: 24px; }
+.star-closed img {
+  width: 100%;
+  height: calc(300px + env(safe-area-inset-top, 0px));
+  object-fit: cover;
+  -webkit-mask-image: linear-gradient(#000 80%,transparent);
+  mask-image: linear-gradient(#000 80%, transparent);
+}
+.star-closed h2 { margin: 56px 16px 0; font: 600 26px/38px var(--star-serif); }
+.star-closed button { width: calc(100% - 44px); min-height: 46px; margin-top: 110px; }

@@ -5,7 +5,7 @@ window.VisitorAnalytics = (() => {
   const format = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
   const time = v => v ? format.format(new Date(v)) : '已过期';
   const identity = v => v === 'guest' ? '游客' : v === 'unknown' ? '身份未知' : '账号 ' + v;
-  const pages = { index:'首页', chat:'聊天', feed:'朋友圈', diary:'日记', memory:'记忆', relationship:'关系', settings:'设置', login:'登录', pet:'养宠' };
+  const pages = { index:'首页', chat:'聊天', feed:'朋友圈', diary:'日记', memory:'记忆', relationship:'关系', settings:'设置', login:'登录', pet:'养宠',xingyu:'每日星语' };
   const entry = v => v === 'public/feed' ? '手机公开朋友圈' : '主站 · ' + (pages[v.split('/')[1]] || v);
   function network(row) {
     const v = row.network;
@@ -98,7 +98,9 @@ window.VisitorAnalytics = (() => {
     const cards = el('div', null, 'visitor-metrics');
     for (const [label, value] of [['独立访客数', data.visitors], ['来访次数', data.visits], ['打开次数', data.opens]]) {
       const card = el('div', null, 'stat-card');
-      card.append(el('div', label, 'stat-label'), el('strong', value, 'stat-value'));
+      const title=el('div',label,'stat-label');
+      title.dataset.metric='old.'+({'独立访客数':'visitors','来访次数':'visits','打开次数':'opens'})[label];
+      card.append(title, el('strong', value, 'stat-value'));
       cards.append(card);
     }
     return cards;
@@ -153,6 +155,7 @@ window.VisitorAnalytics = (() => {
   function devices(root) {
     const tools = el('div', null, 'visitor-tools'), date = el('input', null, 'form-control');
     date.type = 'date'; date.setAttribute('aria-label', '统计日期');
+    date.value = new URL(location.href).searchParams.get('day') || '';
     const range = el('small'), sort = el('select', null, 'form-control'), content = el('div');
     sort.setAttribute('aria-label','按来访次数排序');
     for (const [key, name] of [['desc','来访次数从多到少'], ['asc','来访次数从少到多']]) sort.add(new Option(name, key));
@@ -193,7 +196,7 @@ window.VisitorAnalytics = (() => {
   function deviceProfile(profile) {
     return fieldList(Object.entries(profileLabels).map(([key, label]) => [label, profile[key]]), 'visitor-profile');
   }
-  function showDevice(id, day) {
+  function showDevice(id, day, days = 1) {
     const root = dialog(id);
     async function load() {
       root.replaceChildren(el('p', '查询中…'));
@@ -204,9 +207,25 @@ window.VisitorAnalytics = (() => {
       const daily = button('按日来访 · ' + day, () => show('day'));
       const all = button('近 30 天打开记录', () => show('all'));
       tools.append(daily, all);
+      const duration = el('section');
+      async function loadDuration() {
+        duration.replaceChildren(el('p','前台时长查询中…'));
+        const data = await get('foreground?' + new URLSearchParams({visitor_id:id,day,days}));
+        if (!root.isConnected) return;
+        if (!data) { failure(duration, loadDuration); return; }
+        function seconds(m) {
+          if(m.value == null) return '未采集';
+          return m.value+' 秒'+(m.coverage.status==='partial'?' · 部分周期，自 '+time(m.coverage.covered_from):'');
+        }
+        const heading = el('h4','单设备有效前台时长');
+        heading.dataset.metric='device.duration';
+        duration.replaceChildren(heading,el('small','截至 '+day+' 的 '+days+' 个北京自然日'),
+          fieldList([['主站合计',seconds(data.all.total)], ...Object.entries(data.pages).map(([k,m])=>[pages[k] || k,seconds(m.total)])], 'visitor-facts'));
+      }
       root.replaceChildren(fieldList([['首次访问',time(device.first_at)], ['最近访问',time(device.last_at)],
         ['累计来访',device.visits + ' 次'], ['累计打开',device.opens + ' 次']], 'visitor-facts'),
-        el('h4','最近设备资料'), deviceProfile(device.profile), tools, records);
+        duration, el('h4','最近设备资料'), deviceProfile(device.profile), tools, records);
+      void loadDuration();
       let version = 0;
       async function show(scope, page = 1) {
         const current = ++version;
@@ -231,5 +250,5 @@ window.VisitorAnalytics = (() => {
     }
     void load();
   }
-  return { overview, devices, pagination, initNavigation };
+  return { overview, devices, pagination, initNavigation, showDevice };
 })();

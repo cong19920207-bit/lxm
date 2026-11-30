@@ -29,6 +29,11 @@
 
 迁移 `v10g_chat_unread_001` 增加该可空列及两个未读查询索引：`conversation_log(user_id, reply_is_read, sort_seq)` 和 `agent_message(user_id, is_read, sort_seq)`。迁移保留既有主动消息的已读状态。
 
+<a id="h5-usage-chat"></a>
+#### H5 发起来访与成功轮
+
+`h5_visitor_chat_fact` 在 H5 主动发言被业务受理时保存业务消息键、可信账号、设备、原事件及受理时刻。完成生成时只把成功轮号记到最终触发发言。统计通过原事件解析当前来访，对该来访不同成功轮去重。三条气泡仍为一轮，未读状态不影响成功。失败或无可靠来访的旧轮不计。分析事实保留 30 天，与待处理提交的七日清理分别执行。[主站报表](../observability-third-party/api.md#h5-usage-v1)
+
 ### 表名：emotion_log
 
 

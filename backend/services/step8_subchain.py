@@ -112,7 +112,7 @@ async def execute_step8_subchain(user_id: int, future_action: str | None, *, slo
         slot = slot or await life.capture(user_id)
         if slot is None or slot.action != future_action:
             return life.Result(None, 'superseded')
-        accepted = await life.accept(slot)
+        accepted = await life.accept(slot, freeze_reply=True)
         if isinstance(accepted, life.Result):
             if accepted.consume_id:
                 return await life.reconcile(user_id, accepted.consume_id)
@@ -120,6 +120,8 @@ async def execute_step8_subchain(user_id: int, future_action: str | None, *, slo
         handle = accepted
         if not future_action or not future_action.strip():
             return await life.fail(handle, 'llm_failed')
+        from backend.utils.model_observation import execution
+        scope = execution.set((handle.consume_id, handle.reply_version[1]))
         pulse = asyncio.create_task(_heartbeat(handle, asyncio.current_task()))
         try:
             async with asyncio.timeout(max(0, (handle.deadline_at-datetime.utcnow()).total_seconds())):
@@ -134,6 +136,7 @@ async def execute_step8_subchain(user_id: int, future_action: str | None, *, slo
             reason = str(exc) if str(exc) in ('prompt_budget_exceeded','prompt_budget_unverified') else 'llm_failed'
             return await _finish_owned(handle, effects, reason)
         finally:
+            execution.reset(scope)
             pulse.cancel()
             with suppress(asyncio.CancelledError): await pulse
     finally:

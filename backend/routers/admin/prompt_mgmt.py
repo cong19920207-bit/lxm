@@ -7,11 +7,16 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database import get_db
+from backend.services import step5_reply_config as replies
+from backend.utils.ark_reply_options import search_count, search_sources
+from backend.utils.llm_client import llm_client
+from backend.services.llm_service import parse_step5_output, Step5ParseError
+import httpx
 from backend.models.admin_config import AdminConfig
 from backend.models.admin_user import AdminUser
 from backend.redis_client import get_redis
@@ -25,10 +30,8 @@ from backend.constants import (
 )
 from backend.schemas.common import ApiResponse
 from backend.services.admin_config_service import admin_config_service
-from backend.services.llm_service import llm_service
 from backend.services.prompt_builder import (
     PromptBuilder,
-    SYSTEM_PROMPT_TEXT,
     get_activity_description,
     _generate_time_description,
 )
@@ -58,7 +61,28 @@ _CONFIG_SWITCH = "step5_5_enabled"
 
 
 class Step5DraftBody(BaseModel):
-    content: str = Field(..., min_length=1)
+    model_config = ConfigDict(extra="forbid")
+    content: str | None = Field(None, min_length=1)
+    model_id: str | None = None
+    thinking_enabled: StrictBool | None = None
+    reasoning_effort: str | None = None
+    web_search_enabled: StrictBool | None = None
+
+    @model_validator(mode='after')
+    def valid_changes(self):
+        fields = self.model_dump(exclude_unset=True)
+        if not fields or any(value is None for value in fields.values()):
+            raise ValueError('请提供需要保存的回复配置')
+        if 'content' in fields and not self.content.strip():
+            raise ValueError('正文不能为空')
+        if 'model_id' in fields and self.model_id not in replies.MODELS:
+            raise ValueError('回复型号无效')
+        if 'reasoning_effort' in fields:
+            if self.reasoning_effort not in replies.EFFORTS:
+                raise ValueError('思考档位无效')
+            if self.reasoning_effort != 'default' and self.thinking_enabled is False:
+                raise ValueError('指定思考强度时需开启思考')
+        return self
 
 
 class Step55FragmentDraftBody(BaseModel):
@@ -72,6 +96,10 @@ class Step55SwitchDraftBody(BaseModel):
 class PromptPublishRequest(BaseModel):
     confirm_text: str
     test_passed: bool
+
+
+class Step5PublishRequest(PromptPublishRequest):
+    revision: str | None = None
 
 
 class PromptRollbackRequest(BaseModel):
@@ -88,31 +116,6 @@ class PromptTestRequest(BaseModel):
 
 
 # ──────────────────── 解析辅助 ────────────────────
-
-
-def _step5_extract_content(raw: object) -> str:
-    """从 admin_config 解析出的 dict/str 中取 Step5 System 正文。"""
-    if raw is None:
-        return ""
-    if isinstance(raw, dict):
-        c = raw.get("content")
-        return str(c) if c is not None else ""
-    if isinstance(raw, str):
-        s = raw.strip()
-        if not s:
-            return ""
-        try:
-            j = json.loads(s)
-            if isinstance(j, dict) and "content" in j:
-                return str(j.get("content") or "")
-        except (json.JSONDecodeError, TypeError):
-            pass
-        return raw
-    return ""
-
-
-def _step5_wrap_publish_payload(content: str) -> str:
-    return json.dumps({"content": content}, ensure_ascii=False)
 
 
 def _normalize_switch_enabled(raw: object) -> bool:
@@ -135,31 +138,16 @@ def _empty_retrieval_for_test(mem_rows: list[dict]) -> dict:
 
 
 @router.get("/prompt/step5", dependencies=[require_role(*_READ_ROLES)])
-async def get_step5_prompt(admin_user: AdminUser = Depends(get_current_admin)):
-    """Step5 System 模板：生效正文 + 草稿状态。"""
-    detail = await admin_config_service.get_active_config_detail(_CONFIG_STEP5)
-    draft = await admin_config_service.get_draft(_CONFIG_STEP5)
-
-    version = 0
-    content = SYSTEM_PROMPT_TEXT
-    if detail and detail.get("content") is not None:
-        parsed = detail["content"]
-        extracted = _step5_extract_content(parsed)
-        if extracted.strip():
-            content = extracted
-        version = int(detail.get("version") or 0)
-
-    return ApiResponse.ok(data={
-        "version": version,
-        "has_draft": draft is not None,
-        "content": content,
-        "baseline_is_builtin": version == 0 and not (detail and _step5_extract_content(detail.get("content"))),
-    })
+async def get_step5_prompt(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
+    active = await replies.active(db)
+    draft = replies.draft_view(await replies.row(db, draft=True))
+    return ApiResponse.ok(data={**active.fields(), "version": active.version, "has_draft": draft is not None,
+                               "draft": draft, "models": replies.MODELS, "baseline_is_builtin": active.version == 0})
 
 
 @router.get("/prompt/step5/draft", dependencies=[require_role(*_READ_ROLES)])
-async def get_step5_draft(admin_user: AdminUser = Depends(get_current_admin)):
-    return ApiResponse.ok(data=await admin_config_service.get_draft(_CONFIG_STEP5))
+async def get_step5_draft(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
+    return ApiResponse.ok(data=replies.draft_view(await replies.row(db, draft=True)))
 
 
 @router.put("/prompt/step5/draft", dependencies=[require_role(*_WRITE_ROLES)])
@@ -168,11 +156,10 @@ async def put_step5_draft(
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
 ):
-    payload = _step5_wrap_publish_payload(body.content)
-    result = await admin_config_service.save_draft(
-        db, _CONFIG_STEP5, payload, admin_user.username,
-    )
-    return ApiResponse.ok(data=result)
+    edits = body.model_dump(exclude_unset=True)
+    if edits.get('reasoning_effort', 'default') != 'default':
+        edits['thinking_enabled'] = True
+    return ApiResponse.ok(data=await replies.save(db, edits, admin_user.username))
 
 
 @router.delete("/prompt/step5/draft", dependencies=[require_role(*_WRITE_ROLES)])
@@ -180,6 +167,7 @@ async def delete_step5_draft(
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
 ):
+    await replies.lock_edits(db)
     ok = await admin_config_service.discard_draft(db, _CONFIG_STEP5)
     if not ok:
         return ApiResponse.fail(ADMIN_ERR_CONFIG_NO_DRAFT_DISCARD)
@@ -188,7 +176,7 @@ async def delete_step5_draft(
 
 @router.post("/prompt/step5/publish", dependencies=[require_role(*_WRITE_ROLES)])
 async def publish_step5(
-    body: PromptPublishRequest,
+    body: Step5PublishRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
@@ -198,37 +186,17 @@ async def publish_step5(
     if not body.test_passed:
         return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message="请先测试通过后再发布")
 
-    draft = await admin_config_service.get_draft(_CONFIG_STEP5)
-    if not draft:
+    await replies.lock_edits(db)
+    draft = replies.draft_view(await replies.row(db, draft=True, lock=True))
+    if draft is None:
         return ApiResponse.fail(ADMIN_ERR_PROMPT_NO_DRAFT_TO_PUBLISH)
-
-    draft_val = draft.get("config_value")
-    inner = _step5_extract_content(draft_val)
-    err = validate_step5_system_content(inner)
+    if not draft['tested'] or (body.revision is not None and body.revision != draft['revision']):
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message="草稿尚未通过测试或版本已变化，请重新测试")
+    selected = replies.resolve(draft['config_value'])
+    err = validate_step5_system_content(selected.content)
     if err:
         return ApiResponse.fail(ADMIN_ERR_PROMPT_PLACEHOLDER_MISSING, message=err)
-
-    config_value = draft_val if isinstance(draft_val, str) else json.dumps(draft_val, ensure_ascii=False)
-
-    stmt = select(AdminConfig).where(
-        AdminConfig.config_key == _CONFIG_STEP5,
-        AdminConfig.is_active == True,   # noqa: E712
-        AdminConfig.is_draft == False,    # noqa: E712
-    )
-    active_result = await db.execute(stmt)
-    active_config = active_result.scalars().first()
-    before_value = active_config.config_value if active_config else None
-
-    result = await admin_config_service.publish_config(
-        db=db,
-        config_key=_CONFIG_STEP5,
-        config_value=config_value,
-        admin_user=admin_user,
-        before_value=before_value,
-        request=request,
-        target_description="发布 Step5 System 模板（step5_system_prompt）",
-    )
-    return ApiResponse.ok(data=result)
+    return ApiResponse.ok(data=await replies.publish(db, selected, admin_user, request))
 
 
 @router.get("/prompt/step5/history", dependencies=[require_role(*_READ_ROLES)])
@@ -257,10 +225,7 @@ async def step5_history_detail(
     row = result.scalars().first()
     if row is None:
         return ApiResponse.fail(ADMIN_ERR_CONFIG_ROLLBACK_VERSION_NOT_FOUND, message=f"版本 V{version} 不存在")
-    try:
-        content = json.loads(row.config_value) if row.config_value else {}
-    except (json.JSONDecodeError, TypeError):
-        content = row.config_value
+    content = replies.resolve(row.config_value, row.version).fields()
     return ApiResponse.ok(data={
         "version": row.version,
         "is_active": row.is_active,
@@ -279,20 +244,12 @@ async def step5_rollback(
 ):
     if body.confirm_text != "CONFIRM":
         return ApiResponse.fail(ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID, message="请输入CONFIRM确认回滚")
-    try:
-        result = await admin_config_service.rollback_config(
-            db=db,
-            config_key=_CONFIG_STEP5,
-            version=body.version,
-            admin_user=admin_user,
-            request=request,
-        )
-    except ValueError as e:
-        return ApiResponse.fail(ADMIN_ERR_CONFIG_ROLLBACK_VERSION_NOT_FOUND, message=str(e))
-    return ApiResponse.ok(data=result)
-
-
-# ═══════════════════ Step5.5 六段 ═══════════════════
+    await replies.lock_edits(db)
+    target = await replies.row(db, version=body.version, lock=True)
+    if target is None:
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_ROLLBACK_VERSION_NOT_FOUND, message=f"版本 V{body.version} 不存在")
+    selected = replies.resolve(target.config_value, target.version)
+    return ApiResponse.ok(data=await replies.publish(db, selected, admin_user, request, rollback_version=target.version))
 
 
 @router.get("/prompt/step5-5/fragments", dependencies=[require_role(*_READ_ROLES)])
@@ -642,11 +599,14 @@ async def test_prompt(
     ad = await get_activity_description()
     round_ctx = _build_round_context(relationship_info, td, ad)
 
-    system_prompt_override = None
+    revision = test_run = None
     if body.use_draft:
-        draft = await admin_config_service.get_draft(_CONFIG_STEP5)
-        if draft and draft.get("config_value") is not None:
-            system_prompt_override = _step5_extract_content(draft.get("config_value"))
+        snapshot = await replies.start_test(db)
+        if snapshot is None:
+            return ApiResponse.fail(ADMIN_ERR_PROMPT_NO_DRAFT_TO_PUBLISH, message='没有已保存的 Step 5 草稿')
+        selected, revision, test_run = snapshot
+    else:
+        selected = await replies.active(db)
 
     builder = PromptBuilder(db=db)
     full_prompt = await builder.build_legacy_mock_prompt(
@@ -658,15 +618,55 @@ async def test_prompt(
         emotion_context={"label": body.emotion_label, "confidence": 0.85},
         round_context=round_ctx,
         retrieval_results=_empty_retrieval_for_test(memories),
-        system_prompt_override=system_prompt_override,
+        system_prompt_override=selected.content,
     )
 
+    await db.commit()  # Finish all snapshot reads before the provider call.
+    info = dict(source="draft" if body.use_draft else "active", version=selected.version if not body.use_draft else None,
+                revision=revision, request_model=selected.model_id, thinking_enabled=selected.thinking_enabled,
+                reasoning_effort=selected.reasoning_effort, web_search_enabled=selected.web_search_enabled,
+                web_search_count=None, search_sources=[],
+                provider_model=None, reasoning_tokens=None, success=False, publish_ready=False, error=None)
     try:
-        llm_result = await llm_service.chat_with_step5_parse(full_prompt, is_test=True)
-        ai_reply = "\n".join(m.content for m in llm_result.messages)
-    except Exception as e:
-        logger.error("Prompt 测试 LLM 调用失败: %s", str(e))
-        ai_reply = "LLM 调用失败，请稍后重试"
+        result = await llm_client.chat_completion(full_prompt, model=selected.model_id, thinking=selected.thinking_enabled,
+                                                  reasoning_effort=selected.reasoning_effort,
+                                                  web_search_enabled=selected.web_search_enabled)
+        info['provider_model'] = result.get('model')
+        usage = result.get('usage') or {}
+        info['reasoning_tokens'] = (usage.get('completion_tokens_details') or {}).get('reasoning_tokens')
+        info['web_search_count'] = search_count(result)
+        if info['provider_model'] != selected.model_id:
+            raise ValueError('provider_model_mismatch')
+        message = result['choices'][0]['message']
+        info['search_sources'] = search_sources(message)
+        parsed = parse_step5_output(message['content'])
+        ai_reply = "\n".join(m.content for m in parsed.messages)
+        info['success'] = True
+        if body.use_draft and selected.web_search_enabled and not info['web_search_count']:
+            info['error'] = '草稿需要实际搜索回执。请用明确要求查询公开资料的问题测试，并核对豆包搜索 Custom 开通状态。'
+        elif body.use_draft:
+            info['publish_ready'] = await replies.finish_test(db, revision, test_run, info['provider_model'],
+                                                              search_count=info['web_search_count'])
+            if not info['publish_ready']:
+                info['error'] = '草稿已变化或有更新的测试，请重新测试'
+    except httpx.HTTPStatusError as exc:
+        code = None
+        try:
+            code = exc.response.json()['error']['code']
+        except (KeyError, TypeError, ValueError):
+            pass
+        info['error'] = f'模型调用失败（HTTP {exc.response.status_code}，{str(code or "provider_error")[:80]}）'
+    except httpx.TimeoutException:
+        info['error'] = '模型调用超时'
+    except (Step5ParseError, KeyError, IndexError, TypeError, AttributeError):
+        info['error'] = '模型最终正文未通过 Step 5 解析'
+    except ValueError:
+        info['error'] = '模型响应或返回型号无效'
+    except httpx.RequestError:
+        info['error'] = '模型连接失败'
+    if not info['success']:
+        return ApiResponse.ok(data={'test_result': info, 'ai_reply': '', 'full_prompt': full_prompt,
+                                   'token_estimate': round(len(full_prompt) * 1.5)})
 
     redis = await get_redis()
     style_keywords = await admin_config_service._get_keywords(redis, "style_violation_keywords")
@@ -695,6 +695,7 @@ async def test_prompt(
     token_estimate = round(len(full_prompt) * 1.5)
 
     return ApiResponse.ok(data={
+        "test_result": info,
         "full_prompt": full_prompt,
         "ai_reply": ai_reply,
         "persona_match": {

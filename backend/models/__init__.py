@@ -21,6 +21,7 @@ from backend.models.feed_like import FeedLike
 from backend.models.feed_post import FeedPost
 from backend.models import feed_video, feed_video_upload
 from backend.models import visitor
+from backend.models import daily_star_private, daily_star
 from backend.models.life_plan import LifePlan
 from backend.models.life_plan_outline import LifePlanOutline
 from backend.models.login_log import LoginLog

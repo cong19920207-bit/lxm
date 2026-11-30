@@ -16,6 +16,7 @@ sys.path.insert(0, str(_root))
 os.chdir(_root)
 
 from dotenv import load_dotenv
+from backend.config import get_volc_model
 
 load_dotenv(_root / ".env")
 
@@ -24,7 +25,7 @@ async def test_volc_llm() -> tuple[bool, str]:
     """测试火山引擎豆包 LLM API"""
     api_key = os.getenv("VOLC_ACCESS_KEY", "")
     endpoint = os.getenv("VOLC_ENDPOINT", "https://ark.cn-beijing.volces.com/api/v3")
-    model = os.getenv("VOLC_MODEL", "doubao-seed-1-8-251228")
+    model = get_volc_model()
 
     if not api_key:
         return False, "VOLC_ACCESS_KEY 未配置"

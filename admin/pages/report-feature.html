@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>功能使用 · 数据报表 · 林小梦管理后台</title>
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=report-icons-2">
+  <link rel="stylesheet" href="/admin/static/css/usage-report.css?v=metric-help-2">
+  <link rel="stylesheet" href="/admin/static/css/report-pages.css?v=metric-help-2">
+  <script defer src="/admin/static/js/admin-api.js?v=report-icons-2"></script>
+  <script defer src="/admin/static/js/metric-help.js?v=metric-help-2"></script>
+  <script defer src="/admin/static/js/legacy-report.js"></script>
+  <script defer src="/admin/static/js/report-page.js"></script>
+</head>
+<body class="report-page" data-report="feature">
+  <main class="admin-content" id="report-content" hidden>
+    <form class="report-filters report-toolbar">
+      <label>开始日期<input type="date" class="form-control" name="start_date" id="start-date" required></label>
+      <label>结束日期<input type="date" class="form-control" name="end_date" id="end-date" required></label>
+      <button type="submit" class="btn btn-primary" id="btn-query">查询</button>
+      <button type="button" class="btn btn-default" id="btn-export" data-write-action>导出 Excel</button>
+      <span class="report-status" role="status"></span>
+    </form>
+    <div class="alert alert-info feature-alert-td009">
+      ℹ️ 打开率（open_rate）与回复数（agent_replied）字段待后端补充（TD-009）
+    </div>
+    <div class="page-card" style="margin-bottom:16px">
+      <div id="feature-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>日期</th><th>发送数</th><th>打开数</th><th>回复率</th></tr></thead>
+          <tbody id="feature-tbody"><tr><td colspan="4" class="text-center text-disabled" style="padding:48px 0">暂无数据</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="page-card">
+      <div style="font-weight:500;margin-bottom:12px">主动消息趋势</div>
+      <div id="chart-feature-line" class="chart-block"></div>
+    </div>
+  </main>
+</body>
+</html>

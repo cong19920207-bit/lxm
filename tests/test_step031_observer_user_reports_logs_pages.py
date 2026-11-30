@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ROOT / "admin/pages"
+REPORTS = ["usage", "user", "conversation", "feature", "ai"]
 
 
 def _read(name: str) -> str:
@@ -13,15 +14,23 @@ def _read(name: str) -> str:
 
 
 def test_observer_can_enter_all_five_pages_and_read_controls_stay_available():
-    report = _read("data-report.html")
+    report = (ROOT / "admin/static/js/report-page.js").read_text(encoding="utf-8")
+    for name in REPORTS:
+        source = _read(f"report-{name}.html")
+        assert "/admin/static/js/report-page.js" in source
+        script = "usage-report" if name == "usage" else "legacy-report"
+        assert f"/admin/static/js/{script}.js" in source
+        assert "adminRequest('GET'" in (ROOT / f"admin/static/js/{script}.js").read_text()
+        if name != "usage":
+            assert 'id="btn-query"' in source
     system_logs = _read("system-logs.html")
     assert "role !== 'observer'" in report
+    assert "renderSidebar(" in report
     assert "'observer'" in system_logs.split("var ALLOWED_ROLES", 1)[1].split(";", 1)[0]
 
     for page in [
         _read("users.html"),
         _read("user-detail.html"),
-        report,
         _read("operation-logs.html"),
         system_logs,
     ]:
@@ -30,7 +39,6 @@ def test_observer_can_enter_all_five_pages_and_read_controls_stay_available():
 
     assert 'id="btnSearch"' in _read("users.html")
     assert 'onclick="goDetail(' in _read("users.html")
-    assert 'id="btn-query"' in report
     assert 'onclick="openOperationLogDetail(' in _read("operation-logs.html")
     assert "window.showLogDetail = function" in system_logs
     assert "onclick=\"' + onEsc + '\"" in system_logs
@@ -70,10 +78,11 @@ def test_user_detail_marks_static_dynamic_row_and_modal_writes():
 
 def test_three_builtin_export_buttons_use_standard_write_marker():
     expectations = {
-        "data-report.html": 'id="btn-export" data-write-action',
+        **{f"report-{name}.html": 'id="btn-export" data-write-action' for name in REPORTS if name != "usage"},
         "operation-logs.html": 'id="btnExport" data-write-action',
         "system-logs.html": 'data-write-action onclick="exportLogs(',
     }
     for name, marker in expectations.items():
         page = _read(name)
         assert marker in page, name
+    assert 'id="btn-export"' not in _read("report-usage.html")

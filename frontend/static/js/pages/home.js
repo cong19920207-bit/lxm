@@ -1,3 +1,4 @@
+import { updateEntry } from '../daily-star/scope.js';
 import { createHomeStartup } from './home-startup.js';
 import { createPageTimers } from '../app/page-timers.js';
 
@@ -532,6 +533,7 @@ export async function mount(context) {
     }
 
     function handleHomeQuickAction(action) {
+      if (action === 'xingyu') { context.router.navigate('/pages/xingyu.html'); return }
       if (homeAuthMode === 'visitor' || !HomeStartup.auth().token) {
         openHomeLoginModal()
         return
@@ -741,6 +743,7 @@ export async function mount(context) {
     const element = event.target.closest('[data-home-action]');
     if (element && element.tagName !== 'BUTTON' && ['Enter', ' '].includes(event.key)) { event.preventDefault(); activate(element); }
   });
+  void updateEntry(root, context.signal);
   void initHomePage();
   consumeLoginModalSignal();
   return { unmount() {}, captureState: () => ({ loaderDone: HomeStartup.phase === 'ready', loaderStartedAt: HomeStartup.startedAt }), inspect: () => ({ scene: scene?.inspect(), data: homeDataController?.inspect() }) };

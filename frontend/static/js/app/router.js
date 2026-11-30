@@ -1,7 +1,7 @@
 import { createPageContext, mountPage } from './page-context.js';
 import { installDocumentState } from './document-state.js';
 
-export const routeNames = Object.freeze(['index', 'chat', 'feed', 'diary', 'memory', 'relationship', 'settings', 'login', 'pet']);
+export const routeNames = Object.freeze(['index', 'chat', 'feed', 'diary', 'memory', 'relationship', 'settings', 'login', 'pet', 'xingyu']);
 export const routeDefinitions = Object.freeze(Object.fromEntries(routeNames.map(name => [name, Object.freeze({
   name, module: `js/pages/${name === 'index' ? 'home' : name}.js`, template: `templates/${name}.html`,
   style: `css/pages/${name}.css`, parameterPolicy: 'remount',
@@ -10,7 +10,7 @@ export const routeDefinitions = Object.freeze(Object.fromEntries(routeNames.map(
 
 export function resolveRoute(value, base) {
   const url = new URL(value, base); const origin = new URL(base).origin;
-  const match = /^\/pages\/(index|chat|feed|diary|memory|relationship|settings|login|pet)\.html$/.exec(url.pathname);
+  const match = /^\/pages\/(index|chat|feed|diary|memory|relationship|settings|login|pet|xingyu)\.html$/.exec(url.pathname);
   if (url.origin !== origin || !match) return null;
   const params = new URLSearchParams(url.search); params.sort();
   return Object.freeze({ name: match[1], pathname: url.pathname, search: url.search, hash: url.hash,
@@ -94,6 +94,11 @@ export class Router {
         return await (guard.transition ? guard.transition(redirect) : redirect());
       }
       if (guard === false) throw new Error('当前身份不可访问此页面');
+      if (!options.safety && this.current?.instance?.guardLeave) {
+        const leave = await this.current.instance.guardLeave({ signal: intent.signal });
+        if (!valid()) return { status: 'superseded' };
+        if (!leave) { if (mode === 'pop') await this.services.history?.cancelPop(options); return { status: 'cancelled' }; }
+      }
       if (!options.safety && this.current && this.services.voice?.guardLeave) {
         const leave = await this.services.voice.guardLeave({ from: this.current.route, to: route, reason: options.reason || mode, current: valid });
         if (!valid()) return { status: 'superseded' };
@@ -159,7 +164,9 @@ export class Router {
         try { close(); } catch (error) { this.onError(error); }
       }
     };
-    this.current = slot; return slot;
+    this.current = slot;
+    this.win.LxmVisitor?.pageVisible?.('main/' + route.name);
+    return slot;
   }
   showError(slot, error) {
     slot.phase = 'error'; slot.error = error;

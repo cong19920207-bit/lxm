@@ -8,6 +8,8 @@ from types import MappingProxyType
 
 import httpx
 
+from backend.config import LITE_MODEL
+from backend.utils.model_observation import observe
 from backend.services.memory_router_trace import observe_call, observe_usage
 from backend.services.memory_provider_service import ProviderError, _request, _client
 from backend.services.query_rewrite_service import MemoryQueries, MemoryQuery, ROUTE_PREFIXES, parse_memory_queries, _build_step1_5_prompt
@@ -133,7 +135,7 @@ class RewriteProvider:
         # Step1.5 generates the existing query fields, not a chat reply. This
         # verified model otherwise defaults to hidden thinking that exhausts
         # the bounded rewrite call; leave other models and Step5 unchanged.
-        if self.model == 'doubao-seed-2-0-lite-260428':
+        if self.model == LITE_MODEL:
             body['thinking'] = {'type': 'disabled'}
         async with _client(self.client) as client:
             observe_call('rewrite')
@@ -141,6 +143,7 @@ class RewriteProvider:
                 headers={'Authorization': 'Bearer ' + self.credential.reveal()},
                 json=body)
         observe_usage('rewrite',self.model,result)
+        observe('rewrite', self.model, (body.get('thinking') or {}).get('type'), result)
         try:
             value = result['choices'][0]['message']['content']
             if not isinstance(value, str):
@@ -176,7 +179,7 @@ async def execute_memory_retrieval(*, config, session_factory, environment_id, p
     prompt = _build_step1_5_prompt(persona_text=persona_text, round_context=round_context,
         recent_conversations=recent_conversations, rewrite_input=rewrite_input, source=source, shared_history=shared_history)
     rewrite_allowed = True
-    if shared_history is not None:
+    if counter is not None or shared_history is not None:
         from backend.services.memory_token_budget import validate_bound_counter
         validate_bound_counter(config, counter)
         rewrite_allowed = await counter.count(prompt) <= config.profiles["counter"]["input_limit"]

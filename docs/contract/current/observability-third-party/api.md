@@ -8,6 +8,11 @@
 - 功能范围：`observability-third-party`
 - 必读依赖：`contract-shared-conventions`, `contract-shared-auth-rbac`
 - 相关技术债：`TD-008`, `TD-009`, `TD-010`, `TD-011`, `TD-012`, `TD-033`
+<a id="star-visitor"></a>
+#### 每日星语访客入口
+
+两种 H5 的 `/pages/xingyu.html` 均使用 `main/xingyu`，沿用现有访客编号、身份凭据和 `open/return/navigate/interaction/identity`。既有 `POST /api/h5/visitors/events` 额外接受 `star_detail`、`star_history`、`star_guest_pick`，三类只允许星语入口，游客选座只接受匿名请求。登录选座与成功抽牌由业务服务按日去重，心愿使用成功写入的业务回执。上报与看板均不传心愿、感想、牌义或私人寄语正文。[星语计数与保留](../daily-star/data.md#star-activity)
+
 
 ### 模块：数据统计（`/api/admin/stats`）
 
@@ -24,9 +29,27 @@
 | `/api/admin/stats/devices` | 按最近前台发生时间倒序。每个在保留期内的编号一行，包括最近身份、网络、设备资料、首次及最近时间、当前存续期累计。 |
 | `/api/admin/stats/devices/{visitor_id}` | `list` 为保留期内逐次打开，按发生时间倒序分页；另有按时间排列的身份变化 `changes`。设备不存在或连续 90 天未访问返回 404。 |
 
-每笔事件保留自己的 `event_id/visit_id/occurred_at/received_at/entry/identity/network/delayed`。身份为 `guest`、账号 ID 字符串或 `unknown`。网络快照含完整 IP 和当次归属地，来源不明时为 `{"ip":null,"region":"来源未知"}`。最近网络到期后为 `null`。首收时的网络用于补报，晚到记录按发生时间归入原日。每个北京日首次前台活动开始来访。再次打开或返回前台距上次前台活动满 30 分钟另起一次。站内操作更新活动时间，单独身份变化只更新身份与最近快照。
+每笔事件保留自己的 `event_id/visit_id/occurred_at/received_at/entry/identity/network/delayed`。身份为 `guest`、账号 ID 字符串或 `unknown`。原有访问事件的网络快照含完整 IP 和当次归属地，来源不明时为 `{"ip":null,"region":"来源未知"}`。最近网络到期后为 `null`。首收时的网络用于补报，晚到记录按发生时间归入原日。每个北京日首次前台活动开始来访。再次打开或返回前台距上次前台活动满 30 分钟另起一次。站内操作更新活动时间，单独身份变化只更新身份与最近快照。
 
-启用时点由迁移 `v10f_visitor_analytics_001` 固定。明细和完整 IP 满 30 天到期，设备满 90 天无访问结束本次存续，日总保留至次年对应北京日。读取即时执行保留边界，调度每 10 分钟物理清理。主站与公开网关分别覆盖来源头，后端校验直连边缘节点。如需确认内网访客，可在 `VISITOR_VERIFIED_LAN_CLIENTS` 配置已核实直连端点，`VISITOR_INTERMEDIARIES` 指定应排除的中间节点，均为逗号分隔的完整地址。归属地使用构建时固定版本及 SHA-256 的 IPv4/IPv6 XDB，运行时离线查询，目录可由 `VISITOR_GEO_DIR` 指定。[H5 收件](../h5-app/api.md) · [本地库安装器](../../../../scripts/install_visitor_geo.py)
+原有打开和来访日总的启用时点由迁移 `v10f_visitor_analytics_001` 固定。明细和完整 IP 满 30 天到期，设备满 90 天无访问结束本次存续，日总保留至次年对应北京日。读取即时执行保留边界，调度每 10 分钟物理清理。主站与公开网关分别覆盖来源头，后端校验直连边缘节点。如需确认内网访客，可在 `VISITOR_VERIFIED_LAN_CLIENTS` 配置已核实直连端点，`VISITOR_INTERMEDIARIES` 指定应排除的中间节点，均为逗号分隔的完整地址。归属地使用构建时固定版本及 SHA-256 的 IPv4/IPv6 XDB，运行时离线查询，目录可由 `VISITOR_GEO_DIR` 指定。[H5 收件](../h5-app/api.md) · [本地库安装器](../../../../scripts/install_visitor_geo.py)
+
+<a id="h5-usage-v1"></a>
+#### 主站使用统计和采集覆盖
+
+| GET 路径 | 查询与结果 |
+|---|---|
+| `/api/admin/stats/usage` | `days=1/7/30` 默认 7，`day` 默认北京今天。返回起止日、截至、主站总览、七项功能排行、时长、末页、首访留存、文字聊天、单帖和设备分页。帖子页 `post_page`，设备页 `device_page`。 |
+| `/api/admin/stats/foreground` | 周期同上，可指定 `visitor_id`。全站、七功能和默认首页／登录／设置各返回总秒数和设备均值。 |
+| `/api/admin/stats/coverage` | `metric/start_day/end_day` 指定指标和北京日期。返回 `status/as_of/covered_from/covered_until/intervals/sources`。非法指标、倒置日期或未来截止日返回 400。 |
+
+三个接口共用 `super_admin`、`ops_admin`、`observer` 读取权限。报表值保留 `numerator/denominator` 和按来源求交的覆盖区间。无来源时值为空，完整覆盖的空日为 0，零分母的比例为空。部分周期只计算相交区间。明确启用的实况来源以两次相邻且成功的版本及入口检查确认经过的时间，失败、停止和重启均可形成缺段。按指标选证据可以回算原有业务日总或成功回执。
+
+来源登记入口为 `python -m scripts.record_analytics_coverage`，须提供来源、带时区的起止和证据编号。实况来源与当前发布配置匹配后才续记。登记实况抽牌门禁时，以检查当下的开关和有效牌组建立缺少的快照。旧业务回算入口为 `python -m scripts.reconcile_analytics_star`，使用已核实的历史起点和新版业务写入切换点，按日及动作核对成功次数和参与人数。两个入口均在当前环境的业务写入保护下执行。
+
+- 主站设备按实际前台 `page_seen` 去重。聊天、朋友圈、日记、记忆、关系、养宠、每日星语各归一个功能。功能访问率的分母是同期主站设备，平均访问次数的分母是该功能设备，分子为到过该功能的不同来访。业务覆盖按七项设备并集计算。完整共同覆盖且分母有效时才参与访问率排序。
+- 前台时长按可确认区间求并集，同号重叠时间只入账一次，按北京午夜分日。设备均值包含已到达但有效时长为零的设备。末页取已确认的最终页面，能确认发生转场且目的页未知时归「未知」。某功能的结束占比以到过该功能的来访作分母。
+- 主站首访按设备本次存续的首次真实主站到达建 D0。D1/D7/D14/D30 的分子为同批次在指定北京日回站的设备数。批次日总在逐笔明细清理前结转。独立公开页可建档，首次主站日另计。旧来源未知、目标日未到、目标日进行中各保留相应状态。
+- 聊天从已受理 H5 发言关联到当前来访，每个成功轮按最终触发发言的来访计一次。单帖按登录主站、游客主站、独立公开三源分别计算设备和来访，全帖两项各自对并集去重。晚到打开重算归属后，报表沿稳定原事件编号取得最终来访。[聊天成功轮](../chat-emotion/data.md#h5-usage-chat) · [朋友圈阅读](../life-feed/api.md#feed-passive-read)
 
 - **GET** `/stats/dashboard` — `**ApiResponse`**，所有登录管理员可访问；`data` 为**嵌套对象**（按角色裁剪）：
   - `super_admin` / `ops_admin` / `observer`：`user`（`new_users_today` 等）、`retention`（`next_day_retention` / `day7_retention` / `day30_retention`，可 `null`）、`conversation`、`agent`、`ai_performance`

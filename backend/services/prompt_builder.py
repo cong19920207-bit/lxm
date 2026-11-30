@@ -517,7 +517,7 @@ class PromptBuilder:
                                       counter=counter, user_id=user_id, frozen_history=True)
         raw_limits = {key: 10**9 for key in MODULE_TOKEN_LIMITS}
         modules = {
-            'system': await self._load_step5_system_template_raw(),
+            'system': config.reply_settings.content if config.reply_settings else await self._load_step5_system_template_raw(),
             'persona': '【人格设定】\n' + (await self._get_persona_from_cache() or DEFAULT_PERSONA),
             'relationship': self._build_relationship_prompt(relationship_info, raw_limits),
             'emotion': self._build_emotion_prompt(emotion_context, raw_limits),

@@ -1,0 +1,120 @@
+{
+  "common": "Create one original LXM tarot card face, full-bleed FLAT 2:3 portrait illustration, no mockup or surrounding objects. A very thin restrained double-ruled rectangular antique gold border inset 5% on every edge, quiet corner star arcs, consistent margins. Print-quality hand-inked astronomical etching on midnight blue #1B2038 and dusky violet #2C223D, delicate antique gold #C9AE7D and ivory-gold #E4D1AD linework, gray lavender #9C87B6 washes, small pearl highlights. Luminous translucent layers, gentle celestial atmosphere, generous breathing space and a clear central silhouette that reads at mobile size. One main symbolic scene. Artful, calm and human. No text, glyph labels, letters, numerals, signatures, logos, captions or title banners. No copied layout from any existing deck. No gore, horror, catastrophe or predictions.",
+  "cards": [
+    [
+      "00",
+      "The Fool",
+      "The Fool: a young traveler with a small cloth bag and one white wildflower follows the illuminated edge of a terraced hillside toward a dawn star. A tiny companion dog pauses beside their heel. Original side-view composition, a feeling of curiosity and gentle beginnings."
+    ],
+    [
+      "01",
+      "The Magician",
+      "A young craftsperson at a circular workbench redirects a fine line of starlight between raised fingers and four small tools, cup, blade, disc and wand; a clear emblem of attention becoming action."
+    ],
+    [
+      "02",
+      "The High Priestess",
+      "A quiet keeper of knowledge with a closed silver-blue book and crescent tiara sits within two arches, a gauze curtain opening onto a dark reflecting pool."
+    ],
+    [
+      "03",
+      "The Empress",
+      "A generous gardener in a flowing lavender dress shelters a seedling; wheat, an orchard and a river make a spacious living landscape, serene and sensuous."
+    ],
+    [
+      "04",
+      "The Emperor",
+      "A calm older guardian in a structured cloak steadies a stone arch, a mountain ridge and a single ram motif in the masonry quietly echo steadiness and boundaries."
+    ],
+    [
+      "05",
+      "The Hierophant",
+      "A teacher seated below an open observatory arch passes a small golden key to two learners; a second key and delicate columns suggest a living tradition."
+    ],
+    [
+      "06",
+      "The Lovers",
+      "Two equal travelers face each other under paired stars, reaching toward a single flowering branch between two branching paths. Gentle choice and reciprocity."
+    ],
+    [
+      "07",
+      "The Chariot",
+      "A standing navigator guides a light open chariot pulled by two elegant celestial horses, one pale and one shadowed; a single star aligns their direction."
+    ],
+    [
+      "08",
+      "Strength",
+      "A serene woman rests one hand on the brow of an alert lion in a moonlit meadow, gentle living contact with no force, a distant spiral of stars above."
+    ],
+    [
+      "09",
+      "The Hermit",
+      "A hooded elder on a high mountain ledge holds up one small luminous lantern. A curved descending path leads through layered violet hills into stillness."
+    ],
+    [
+      "10",
+      "Wheel of Fortune",
+      "A great brass orbital wheel with spokes and four abstract seasons, suspended above a calm horizon, different phases illuminated, precise airy geometry without writing."
+    ],
+    [
+      "11",
+      "Justice",
+      "A balanced pair of golden scales fills the foreground; a quiet seated figure and a single upright ceremonial sword keep a strong vertical axis amid soft starlight."
+    ],
+    [
+      "12",
+      "The Hanged Man",
+      "A fully clothed contemplative acrobat rests peacefully upside down by ONE ankle on a low tree branch, with a gentle halo and reflected moon. Relaxed aerial pose, uninjured; no rope at neck."
+    ],
+    [
+      "13",
+      "Death",
+      "A pale moth emerges from a discarded chrysalis beside fading and newly opening flowers at dawn. Major arcana of transformation, a peaceful transition without human death or frightening imagery."
+    ],
+    [
+      "14",
+      "Temperance",
+      "An androgynous figure kneels between shore and pool, pouring one slender stream of light from one vessel to another, with irises under the early stars."
+    ],
+    [
+      "15",
+      "The Devil",
+      "An intricate closed midnight velvet box, a small mirror and two loose open golden chain loops with a way out in view. A calm symbolic portrait of attachment and choice, an understated horned shadow in the architecture."
+    ],
+    [
+      "16",
+      "The Tower",
+      "An isolated observatory under a pale lightning fork; a narrow seam of light opens its old stone roof toward the stars, an unoccupied architectural transformation. No figures falling, no disaster."
+    ],
+    [
+      "17",
+      "The Star",
+      "A figure on one knee beside a quiet pool pours water from two pitchers under one clear eight-point star and seven small lights. Spacious reflection and hope."
+    ],
+    [
+      "18",
+      "The Moon",
+      "A long winding path passes between two low towers under a luminous crescent; two gentle canines stand apart by a pond and a small crayfish, an atmospheric nocturne."
+    ],
+    [
+      "19",
+      "The Sun",
+      "A delighted young rider on a pale pony crosses a field of sunflowers beneath a radiant low golden sun, warm light within the deck's midnight palette."
+    ],
+    [
+      "20",
+      "Judgement",
+      "On three gentle terraces figures lift their faces toward a distant golden trumpet formed from clouds; dawn ripples through concentric waves as a quiet call to reconsider."
+    ],
+    [
+      "21",
+      "The World",
+      "A joyful robed dancer inside an oval wreath of laurel and four subtle corner star emblems, holding two pale batons, a complete enclosing orbit and tranquil horizon."
+    ],
+    [
+      "back",
+      "Card back",
+      "Perfectly centered, exactly 180-degree rotationally symmetric geometrical star-and-moon medallion. Two identical crescent moons opposed, eight-point stars and mirror-paired fine orbital curves. No directional gradient, top, letters or asymmetric details; impossible to infer orientation. Flat midnight blue and antique gold printing, double thin border. No figure or scenery."
+    ]
+  ]
+}

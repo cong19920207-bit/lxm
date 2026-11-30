@@ -27,12 +27,13 @@
 
 ### H5 认证与页面访问策略
 
-BGM独立公开 `GET /api/bgm/catalog`，不解析Authorization，账号与偏好不参与结果，H5须显式不附Token。匿名目录客户端、各页生命周期、主页面板与六页气泡均已接入，本地Docker正式页已有实际OSS播放及Chrome/Safari局部证据；完整环境覆盖另按唯一结项记录保留。它不改变下面三个可选Bearer接口的无效头401规则，详见[BGM接口](../bgm/api.md)。
+BGM独立公开 `GET /api/bgm/catalog`，不解析Authorization，账号与偏好不参与结果，H5须显式不附Token。匿名目录客户端、各页生命周期、主页面板与六页气泡均已接入，本地Docker正式页已有实际OSS播放及Chrome/Safari局部证据；完整环境覆盖另按唯一结项记录保留。它不改变下表可选 Bearer 接口的无效头401规则，详见[BGM接口](../bgm/api.md)。
 
 #### 匿名 HTTP 白名单
 
 | 方法 | 路径 | 无 `Authorization` | 有效 Bearer | 头存在但无效 |
 |---|---|---|---|---|
+| `GET` | `/api/daily-star/scope`、`/today`、`/history`、`/history/{day}`（同一星语前缀） | 按开关及发布状态返回公开结果 | 同一公开结果 | HTTP `401` |
 | `GET` | `/api/feed/list` | `200`，公共 Feed 且省略用户字段 | `200`，保留登录用户语义 | HTTP `401` |
 | `GET` | `/api/feed/pins`、`/api/feed/posts/{post_id}` | 可见置顶集合／单帖，省略私有字段 | 按账号投影 | HTTP `401` |
 | `GET` | `/api/feed/config/header` | `200`，公共 Header | `200` | HTTP `401` |
@@ -42,8 +43,11 @@ BGM独立公开 `GET /api/bgm/catalog`，不解析Authorization，账号与偏�
 - 可选Bearer白名单包含上表 GET。另有完全匿名的 BGM 目录和养宠介绍，分别见 [BGM](../bgm/api.md) 和[养宠](../pet-system/api.md)。页面可以未登录停留，不代表该页其他接口匿名开放。
 - 访客编号取自各来源 IndexedDB 中的随机 UUID。清除存储或更换来源可产生新编号。无法保存编号时，成功送达的打开只计入打开次数及无号差额。
 - 两项 POST 均携带 `event_id/visitor_id/occurred_at/entry`。时间须含时区。入口为 `main/<页面名>` 或 `public/feed`。打开时可取得仅绑定这次打开的服务端 `witness`。公开 HTTP 网关剥离 Cookie 与授权头，仅接收该页匿名统计。
-- `events` 接收 `kind=open/return/navigate/interaction/identity`。仅打开可附设备资料并跨刷新重传，有效期至发生后满 24 小时。重传沿用原标识、时间和可用证明，无原身份证据时记为「身份未知」。成功仅返回 `data.received=true`。字段、保留期与查询见[访客报表](../observability-third-party/api.md#h5-visitor-reports)。
-- 主站九页和独立 HTML 回退均异步上报。独立公开朋友圈入口通过配置为公开模式的脚本及网关接入。返回、站内导航、前台真实操作以及主动身份变化各有独立语义。统计失败时，页面原有交互和登录态继续生效。
+- 通用事件为 `open/return/navigate/interaction/identity`。星语另有三类限本页的事件。仅打开可附设备资料并跨刷新重传，有效期至发生后满 24 小时。重传沿用原标识、时间和可用证明，无原身份证据时记为「身份未知」。成功仅返回 `data.received=true`。[访客报表](../observability-third-party/api.md#h5-visitor-reports) · [星语事件](../observability-third-party/api.md#star-visitor)
+- `POST /api/h5/visitors/events` 接受 `kind=observe` 的受控 `action`。真实前台发 `page_seen`，绑定该事件的 `foreground` 传 `parent_event_id`、`interval_start` 及结束时刻，单段最长 45 秒。页面遮挡、失焦或后台时间不累积。无编号时仅可信登录身份可凭同账号原无号打开识别星语账号到达。
+- `post_read` 仅用于两个朋友圈入口并带正整数原帖 `subject_id`。`chat_speech` 只接受登录 H5 聊天页。星语可见行、分步到达和主动操作按白名单接收。被动观测使用一分钟收件时窗，沿发生时刻关联来访，不新增打开、续访或设备资料。收件成功统一确认，超窗事件可被确认但不入库。统计负载只接收约定字段，观测网络快照为空。[主站使用统计](../observability-third-party/api.md#h5-usage-v1)
+
+- 主站含每日星语、独立 HTML 回退和公开朋友圈均异步上报。返回、站内导航、前台真实操作以及主动身份变化各有独立语义。统计失败时，页面原有交互和登录态继续生效。
 - Feed 列表的完整条件响应和其余 Feed 端点强鉴权口径以 `contract-life-feed-api` 为准。认证 API 本身的请求/响应契约不变。
 
 #### 共享登录弹窗
@@ -73,6 +77,7 @@ BGM独立公开 `GET /api/bgm/catalog`，不解析Authorization，账号与偏�
 | 页面 | 未登录可见内容 | 禁止的私有初始化 | 主动交互与登录恢复 |
 |---|---|---|---|
 | Index | 默认头像/状态；文案“故事从今天开始”；关系 `0 / 200`；日记锁定占位；隐藏未读；只加载公共 Feed 与按需公共 BGM | 不加载用户关系、私有首页数据或未读 | 私有快捷操作、关系和日记入口先弹窗；养宠进入公开介绍，BGM 公开；成功后私有首页数据与未读各恢复一次 |
+| 每日星语 | AppShell 和独立首页原视频通话位置显示「每日星语」，总开时游客可进入 `/pages/xingyu.html`。公开星运和近 30 天历史按所选星座展示，首页星运卡与详情页共用该星座原画 | 私人寄语、抽牌记录、心愿内容和本人统计只在登录后读取 | 游客经星语主题共享登录窗进入本人塔罗或心愿簿。心愿簿底部投递栏常驻，草稿离开前确认。设置页「数据管理」提供清理范围、二次确认和回执，浮动顶栏返回先收起清理卡，当日抽牌占用保留。[接口及子项门禁](../daily-star/api.md#star-client) |
 | Feed | 公共页头、列表、置顶及按需单帖详情 | 不 enter、不请求 badge、不连 SSE、不启动观察器或私有 focus | 点赞/评论在 UI 或请求改变前先弹窗；成功后各私有资源恢复一次，不重放写操作 |
 | Settings | 默认资料；私有标题/设置卡隐藏；BGM 两个本地开关公开；“关于林小梦”可懒加载公共 persona | 不加载关系、私有状态或账号设置 | 登录按钮弹窗；成功后关系、状态与设置各恢复一次；BGM 与 About 保持可用 |
 | Chat | 只渲染访客壳；Feed 入口仍公开 | 不读时间线、未读、草稿，不发模型请求 | 发送、Enter、重试、记忆入口先弹窗；成功后恢复私有数据一次，保留输入但不自动发送 |
@@ -251,21 +256,21 @@ transport计时覆盖整个SSE读取，按首次submitted+180秒+margin或可信
 
 ### 内容页与设置页 BGM 气泡（STEP-015）
 
-Feed/Diary/Memory/Relationship/Chat/Settings/Pet共同加载bgm-record.js、bgm-bubble.js和bgm.css；受保护页先通过原门禁，宠物页沿用已有入口授权，主页/独立登录/Admin不挂载。展开为横向SVG图标加文字的播放暂停/手动恢复及本次关闭，按展开区域与唱片的真实联合边界避让，空白收起不断音；关闭立即停播并移除气泡，设置页不能绕过关闭重开。目录未明或暂时失败保留恢复入口，确认空目录不留下无用按钮。
+Feed/Diary/Memory/Relationship/Chat/Settings共同加载bgm-record.js、bgm-bubble.js和bgm.css；受保护页先通过原门禁，主页/独立登录/Admin不挂载。展开为横向SVG图标加文字的播放暂停/手动恢复及本次关闭，按展开区域与唱片的真实联合边界避让，空白收起不断音；关闭立即停播并移除气泡，设置页不能绕过关闭重开。目录未明或暂时失败保留恢复入口，确认空目录不留下无用按钮。
 
 右侧上下拖动按会话可用高度比例保存，经过显式页面安全区与visualViewport限位；聊天避开输入发送，记忆避开底栏/recenter，设置避开开关/可点行/表单与退出按钮。图片/评论/登录/确认/抽屉/升级等已命名覆盖层临时隐藏控件，结束按最新关闭/恢复状态处理。字段、采用参数和本地验证限制见[BGM契约](../bgm/api.md)；真机、实际键盘与记忆抽屉操作待补证，不以注入状态代替实际交互。
 
-宠物页在AppShell和独立入口均显示共享唱片，避让顶部导航及底部互动区；互动进行中和留影／照片回看时暂时隐藏。内部页面变化以`pet:render`及明确状态属性更新避让，不改变播放意图。场景等比例与交互坐标约定见[养宠客户端](../pet-system/api.md#场景适配与音乐入口)。
+养宠页沿用公共音乐会话，AppShell 与独立入口均省略页内唱片。房间导航、毛玻璃互动栏及画布坐标约定见[养宠客户端](../pet-system/api.md#场景适配与音乐入口)。
 
 #### BGM 与真实通话准备
 
-主页既有登录/忙碌/浏览器能力拒绝和视频占位入口不关闭BGM。VoiceEntry完整能力预检通过后，先关闭本次音乐再进入用途说明/采麦；取消、拒麦、通话结束均不自动复播，只有清理完成后主页明确播放/选曲可重开。接点见[语音生命周期](../realtime-voice/api.md)和[BGM互斥](../bgm/api.md)。本地Docker/Chrome已有真实采麦与输出前停播、挂断/取消/回复结束保持关闭及人工重开证据；成功重连、实际权限拒绝、完整失败创建清理和其他目标终端仍未覆盖。
+主页快捷区依次为语音、每日星语、记忆、养宠和音乐。进入星语不会触发通话采麦或主动关闭 BGM。语音入口在登录、忙碌或能力检查未过时保留播放，VoiceEntry 完整能力预检通过后才先关闭音乐再进入用途说明及采麦。取消、拒麦或通话结束后由用户在主页明确重开。原本机 Docker/Chrome 留有采麦与输出前停播、挂断／取消及人工重开的证据，成功重连、实际权限拒绝、完整失败创建清理和其他目标终端仍待覆盖。[语音生命周期](../realtime-voice/api.md) · [BGM 互斥](../bgm/api.md)
 
 本版BGM于2026-10-21按用户明确决定以“开发交付完成、未验项保留”结项；用户人工测试反馈未说明具体设备/用例，不据此新增全量通过。已有主页v2人工验收及Q201等非BGM边界保持各自原记录，BGM结项和延期验收只见[唯一执行记录](../../../design/bgm_music/steps-verified.md#bgm-v13-closure)。
 
 ## AppShell 源码增量（2026-10-23）
 
-原 AppShell 范围为八页。养宠接入后新增 `/pages/pet.html`，路由、模板与独立页边界见[养宠接口与客户端](../pet-system/api.md)。只有完整入口被显式激活后才使用壳。此处同步已实现行为，不表示已通过完整目标设备验收或已在生产启用。正式业务API、JWT、数据库与OSS/CORS保持原契约。当前候选、运行环境、已验/待验及恢复位置只见[唯一进度§8](../../../design/h5-appshell/steps-verified.md#8-h5-appshell-step进度)。
+原 AppShell 范围为八页，之后接入 `/pages/pet.html` 及 `/pages/xingyu.html`。完整入口显式激活后使用壳，独立页保留同一路径和页面参数。接口、JWT、数据库与 OSS/CORS 沿用各模块契约。设备、候选及环境的验证范围分别见对应执行记录。[养宠客户端](../pet-system/api.md) · [每日星语客户端](../daily-star/api.md#star-client) · [AppShell 进度 §8](../../../design/h5-appshell/steps-verified.md#8-h5-appshell-step进度)
 
 <a id="appshell-delta-01"></a>
 ### AppShell构建与入口
@@ -275,7 +280,7 @@ Feed/Diary/Memory/Relationship/Chat/Settings/Pet共同加载bgm-record.js、bgm-
 <a id="appshell-delta-02"></a>
 ### AppShell页面生命周期
 
-生命周期：`mount(PageContext) -> {unmount,captureState?}`。PageScope 先失效再取消/清理；迟到资源仍实际释放；页面状态与运行资源分离。八个页面已采用该装配协议。
+生命周期：`mount(PageContext) -> {unmount,captureState?}`。PageScope 先失效再取消/清理；迟到资源仍实际释放；页面状态与运行资源分离。初版八页及后续接入的养宠、每日星语均采用该装配协议。
 
 <a id="appshell-delta-03"></a>
 ### AppShell导航事务
@@ -340,6 +345,8 @@ Feed 以北京时间的具体日期分组，跨年时显示年份。头像下显
 #### 朋友圈置顶与视频（AppShell 和独立 H5）
 
 置顶区按后台保存顺序横滑。0 条隐藏整区，1 条隐藏页码，多条显示当前位置。摘要最多两行，显示原帖发布日期及有值的发帖地区。点摘要读取原帖 ID 的完整详情，点缩略图直接打开原图、相册或正片；返回保留原位置。时间流中的同帖仍在原日期，用同一 ID 同步互动和阅读去重。首页从当前时间流批次取最新文案和最多两张静态图，相册沿用图序，视频取小封面。置顶顺序不参与首页取图。
+星语公共插画由发布脚本按内容摘要写入项目 OSS，经配置的公共域名读取。塔罗牌面、牌背与月亮牌背景裁切均通过既有私有图片接口读取。
+
 
 时间流先显示大封面和总时长。竖视频按 `frame_mode` 和 `frame_position` 填充或等比展示在 4:5 框内。可见面积达到 50% 才可预览，优先保持当前仍达标的视频，否则取最靠近视口中心的一条。完整播完按帖 ID 记一次，中断可再次参与，重新进页可再播。打开图片、详情、正片或切到后台均停止列表短片。拒绝自动播放或加载失败时保留封面，可点「重试短预览」或直接点开正片。
 
@@ -389,7 +396,7 @@ Relationship：显式mount，采用关系主视觉、相识纪念卡、亲密进
 <a id="appshell-delta-27"></a>
 ### AppShell双入口兼容
 
-Nginx精确八个旧H5地址优先app-entry.html；未激活则旧HTML。根302首页及未知404保留；模板、app源码不是独立入口。FastAPI已知地址同一入口，根/未知H5以initialPage=login直接初始化；没有激活文件则原登录/独立HTML。入口读取一次后返回，避免回退删除造成stat/open竞争。
+Nginx 对已登记的十个 H5 地址优先返回 app-entry.html，未激活时返回对应独立 HTML。根302首页及未知404保留；模板、app源码不是独立入口。FastAPI已知地址同一入口，根/未知H5以initialPage=login直接初始化；没有激活文件则原登录/独立HTML。入口读取一次后返回，避免回退删除造成stat/open竞争。
 
 <a id="appshell-delta-28"></a>
 ### AppShell缓存与真实404

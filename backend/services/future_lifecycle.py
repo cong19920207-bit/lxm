@@ -3,9 +3,13 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import logging
 import uuid
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 from backend.database import async_session_maker
 from backend.models.future_consumption import FutureConsumption
 from backend.models.relationship import Relationship
@@ -36,6 +40,7 @@ class Execution:
     epoch: int
     deadline_at: datetime
     reconcile_until: datetime
+    reply_version: tuple | None = field(default=None, repr=False)
     @property
     def user_id(self): return self.slot.user_id
 
@@ -84,7 +89,7 @@ async def clear_slot(slot, *, sessions=None):
         await db.commit()
         return result.rowcount==1
 
-async def accept(slot, *, sessions=None):
+async def accept(slot, *, sessions=None, freeze_reply=False):
     """Trusted DB-clock acceptance. Repeated slot identity never grants a new worker."""
     async with (sessions or async_session_maker)() as db:
         us=await lock_user(db,slot.user_id)
@@ -102,8 +107,10 @@ async def accept(slot, *, sessions=None):
             deadline_at=now+timedelta(seconds=180),reconcile_until=now+timedelta(seconds=180,milliseconds=TIMING.reconcile_margin_ms),
             timing_config_version=TIMING.version,state='pending',phase='running',state_revision=us.state_revision,
             lease_owner=str(uuid.uuid4()),lease_epoch=1,lease_until=now+timedelta(milliseconds=TIMING.lease_ms))
+        from backend.services.step5_reply_config import published_version
+        version = await published_version(db) if freeze_reply else None
         db.add(row);await db.commit()
-        return Execution(slot,row.consume_id,row.lease_owner,row.lease_epoch,row.deadline_at,row.reconcile_until)
+        return Execution(slot,row.consume_id,row.lease_owner,row.lease_epoch,row.deadline_at,row.reconcile_until,version)
 
 async def is_cleared(db, consume_id):
     from backend.models.memory_backfill import MemoryResetItem
@@ -238,10 +245,10 @@ async def reconcile(user_id,consume_id,*,marker=None,handle=None,sessions=None,o
         log.warning('future_commit_unverified consume=%s',consume_id)
         return Result(consume_id,'unverified')
 
-async def effect_row(db, user_id, consume_id, kind):
+async def effect_row(db, user_id, consume_id, kind, *, skip_locked=False):
     return await db.scalar(select(ChatLifecycleEffect).where(ChatLifecycleEffect.user_id==user_id,
         ChatLifecycleEffect.owner_kind=='future',ChatLifecycleEffect.owner_id==consume_id,
-        ChatLifecycleEffect.effect_kind==kind).with_for_update().execution_options(populate_existing=True))
+        ChatLifecycleEffect.effect_kind==kind).with_for_update(skip_locked=skip_locked).execution_options(populate_existing=True))
 
 async def sql_effect(user_id,consume_id,kind,action,*,sessions=None):
     """Effect mark and its SQL business mutation are in one committed transaction."""
@@ -293,37 +300,159 @@ async def handler_effects(user_id,consume_id,*,sessions=None,redis=None,key_pref
         await sql_effect(user_id,consume_id,'agent_count',noop,sessions=sessions)
     await clear_slot(slot,sessions=sessions)
 
-async def step6_effect(handle,run,*,sessions=None):
-    sessions=sessions or async_session_maker
-    async with sessions() as db:
-        await lock_user(db,handle.user_id);row=await locked(db,handle.user_id,handle.consume_id)
-        effect=await effect_row(db,handle.user_id,handle.consume_id,'step6')
-        if row is None or row.state!='success' or effect is None or effect.state!='pending' or await is_cleared(db,handle.consume_id):return
-        effect.state='running';effect.attempts+=1;effect.lease_owner=handle.owner
-        await db.commit()
-    try:await run();state='done'
-    except Exception:
-        log.exception('future_step6_failed consume=%s',handle.consume_id);state='failed'
-    async with sessions() as db:
-        await lock_user(db,handle.user_id)
-        effect=await effect_row(db,handle.user_id,handle.consume_id,'step6')
-        effect.state=state;effect.completed_at=await db_now(db) if state=='done' else None
-        await db.commit()
+_STEP6_LOCK_PREFIX = 'lxm:future:step6:'
 
-async def recover_effects(user_id,consume_id,*,sessions=None):
-    """Recover identity/date-only effects, without inventing a lost model snapshot."""
-    sessions=sessions or async_session_maker
-    if consume_id in ACTIVE_SNAPSHOTS:return
+
+@lru_cache(maxsize=1)
+def _step6_owner_engine(url):
+    # A live extraction needs one physical session. Keep it out of the
+    # request pool and let SQLAlchemy close it even when I/O is cancelled.
+    return create_async_engine(url, poolclass=NullPool)
+
+
+async def _check_step6_connection(db, lock_name):
+    now, owns_lock = (await db.execute(select(
+        func.utc_timestamp(6), func.is_used_lock(lock_name) == func.connection_id()
+    ))).one()
+    if not owns_lock:
+        raise LostOwnership('future_step6_connection_lost')
+    return now
+
+
+async def _run_owned_step6(db, handle, owner, run):
+    """Keep the execution lock alive without holding a business transaction during extraction."""
+    async def extract():
+        try:
+            await run()
+            return 'done'
+        except Exception:
+            log.exception('future_step6_failed consume=%s', handle.consume_id)
+            return 'failed'
+
+    task = asyncio.create_task(extract())
+    protected_until = handle.reconcile_until
+    lease = timedelta(milliseconds=TIMING.lease_ms)
+    lock_name = _STEP6_LOCK_PREFIX + owner
+    try:
+        while True:
+            finished, _ = await asyncio.wait((task,), timeout=TIMING.renew_ms / 1000)
+            if finished:
+                return task.result()
+            now = await _check_step6_connection(db, lock_name)
+            try:
+                if protected_until < now + lease:
+                    await lock_user(db, handle.user_id)
+                    effect = await effect_row(db, handle.user_id, handle.consume_id, 'step6', skip_locked=True)
+                    if effect is not None:
+                        if effect.state != 'running' or effect.lease_owner != owner:
+                            raise LostOwnership('future_step6_owner_changed')
+                        protected_until = now + lease
+                        effect.lease_until = protected_until
+                await db.commit()
+            except OperationalError as exc:
+                # A busy user row can postpone the timestamp. The session lock
+                # still protects the live task and survives transaction rollback.
+                if exc.connection_invalidated or exc.orig.args[0] not in (1205, 1213):
+                    raise
+                await db.rollback()
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def step6_effect(handle, run, *, sessions=None):
+    sessions = sessions or async_session_maker
+    owner = str(uuid.uuid4())
+    lock_name = _STEP6_LOCK_PREFIX + owner
+    async with _step6_owner_engine(sessions.kw['bind'].url).connect() as connection:
+        # This physical session retains its lock across the claim and final commits.
+        async with sessions(bind=connection) as db:
+            await lock_user(db, handle.user_id)
+            row = await locked(db, handle.user_id, handle.consume_id)
+            effect = await effect_row(db, handle.user_id, handle.consume_id, 'step6')
+            if (row is None or row.state != 'success' or row.success_kind != 'normal'
+                    or row.lease_owner != handle.owner or row.lease_epoch != handle.epoch
+                    or effect is None or effect.state != 'pending' or effect.lease_owner != handle.owner
+                    or await is_cleared(db, handle.consume_id)):
+                return
+            if await db.scalar(select(func.get_lock(lock_name, 0))) != 1:
+                raise LostOwnership('future_step6_lock_unavailable')
+            effect.lease_owner = owner
+            effect.state = 'running'
+            effect.attempts += 1
+            await db.commit()
+
+            state = await _run_owned_step6(db, handle, owner, run)
+            await lock_user(db, handle.user_id)
+            effect = await effect_row(db, handle.user_id, handle.consume_id, 'step6')
+            if effect is None or effect.state != 'running' or effect.lease_owner != owner:
+                return
+            now = await _check_step6_connection(db, lock_name)
+            effect.state = state
+            effect.completed_at = now if state == 'done' else None
+            await db.commit()
+
+
+def _step6_owner_free(owner):
+    return func.is_free_lock(func.concat(_STEP6_LOCK_PREFIX, owner)) == 1
+
+
+async def _running_step6_is_lost(db, row, effect, now, retired_owner):
+    if (row.success_kind != 'normal' or row.agent_message_id is None or not effect.lease_owner
+            or (effect.lease_until or row.reconcile_until) > now):
+        return False
+    if effect.lease_owner == row.lease_owner:
+        # Legacy writers had no session lock. An absent lock cannot prove they exited.
+        return effect.lease_owner == retired_owner
+    return bool(await db.scalar(select(_step6_owner_free(effect.lease_owner))))
+
+
+async def scan_lost_step6(*, sessions):
+    """Only confirmed-free owners consume the scan budget, including older surviving effects."""
+    effect = ChatLifecycleEffect
+    row = FutureConsumption
     async with sessions() as db:
-        await lock_user(db,user_id);row=await locked(db,user_id,consume_id)
-        if row is None or row.state!='success' or await is_cleared(db,consume_id):return
-        now=await db_now(db)
-        for kind in ('normal_decay','step6'):
-            effect=await effect_row(db,user_id,consume_id,kind)
-            if effect is not None and effect.state=='pending' and (effect.lease_until is None or effect.lease_until<=now):
-                effect.state='unverified';effect.last_reason='execution_lost'
+        candidates = (await db.execute(select(row.user_id, row.consume_id).select_from(effect).join(
+            row, (row.consume_id == effect.owner_id) & (row.user_id == effect.user_id)
+        ).where(
+            effect.owner_kind == 'future', effect.effect_kind == 'step6', effect.state == 'running',
+            row.state == 'success', row.success_kind == 'normal', row.agent_message_id.is_not(None),
+            effect.lease_owner != row.lease_owner,
+            func.coalesce(effect.lease_until, row.reconcile_until) <= func.utc_timestamp(6),
+            _step6_owner_free(effect.lease_owner)
+        ).order_by(effect.id).limit(TIMING.scan_batch_size))).all()
+    for user_id, consume_id in candidates:
+        await recover_effects(user_id, consume_id, sessions=sessions, running_step6_only=True)
+
+async def recover_effects(user_id, consume_id, *, sessions=None, running_step6_only=False,
+                          retired_step6_owner=None):
+    """Settle effects without replay. A legacy owner may be supplied after its exit is verified."""
+    sessions = sessions or async_session_maker
+    if consume_id in ACTIVE_SNAPSHOTS:
+        return
+    async with sessions() as db:
+        await lock_user(db, user_id)
+        row = await locked(db, user_id, consume_id)
+        if row is None or row.state != 'success' or await is_cleared(db, consume_id):
+            return
+        now = await db_now(db)
+        kinds = ('step6',) if running_step6_only else ('normal_decay', 'step6')
+        for kind in kinds:
+            effect = await effect_row(db, user_id, consume_id, kind)
+            if effect is None:
+                continue
+            if kind == 'step6' and effect.state == 'running':
+                if not await _running_step6_is_lost(db, row, effect, now, retired_step6_owner):
+                    continue
+            elif (running_step6_only or effect.state != 'pending'
+                  or (effect.lease_until is not None and effect.lease_until > now)):
+                continue
+            effect.state = 'unverified'
+            effect.last_reason = 'execution_lost'
         await db.commit()
-    await handler_effects(user_id,consume_id,sessions=sessions)
+    if not running_step6_only:
+        await handler_effects(user_id, consume_id, sessions=sessions)
 
 async def effect_failed(user_id,consume_id,kind,*,sessions=None):
     async with (sessions or async_session_maker)() as db:

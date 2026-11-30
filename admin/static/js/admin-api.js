@@ -490,6 +490,7 @@ Object.keys(MENU_CONFIG).forEach(function (role) {
   var menus = MENU_CONFIG[role];
   var lifeFeedIndex = menus.findIndex(function (item) { return item.group === 'life_feed'; });
   menus.splice(lifeFeedIndex + 1, 0, { key: 'pet-group', group: 'pet' });
+  menus.splice(lifeFeedIndex + 2, 0, { key: 'star-group', group: 'daily_star' });
 });
 CHAT_PROMPT_MENU.observer = CHAT_PROMPT_MENU.super_admin.slice();
 LIFE_FEED_MENU.observer = LIFE_FEED_MENU.super_admin.map(function (item) {
@@ -697,6 +698,72 @@ function renderPetGroupHtml(activeKey) {
   return html + '</div></div>';
 }
 
+var DATA_REPORT_PAGES = {
+  usage: {label: '主站使用统计', file: 'usage', icon: '🌐'},
+  user: {label: '用户报表', file: 'user', icon: '🪪'},
+  conversation: {label: '对话报表', file: 'conversation', icon: '💭'},
+  feature: {label: '功能使用', file: 'feature', icon: '🧰'},
+  ai_performance: {label: 'AI 性能', file: 'ai', icon: '🧮'}
+};
+
+function dataReportPath(type) {
+  return '/admin/pages/report-' + DATA_REPORT_PAGES[type].file + '.html';
+}
+
+function renderDataReportGroup(activeKey) {
+  var links = Object.keys(DATA_REPORT_PAGES).map(function (type) {
+    var active = activeKey === 'report-' + type;
+    var page = DATA_REPORT_PAGES[type];
+    return '<a class="menu-item menu-sub' + (active ? ' active' : '') + '" href="' + dataReportPath(type) + '"' +
+      (active ? ' aria-current="page"' : '') + '><span class="report-nav-icon" aria-hidden="true" data-icon="' +
+      page.icon + '"></span>' + page.label + '</a>';
+  }).join('');
+  var expanded = activeKey === 'report' || String(activeKey || '').startsWith('report-');
+  return '<details class="menu-group report-menu"' + (expanded ? ' open' : '') + '>' +
+    '<summary class="menu-group-title"><span class="menu-group-label"><span aria-hidden="true">📈 </span>数据报表</span>' +
+    '<span class="menu-group-arrow"></span></summary><div class="menu-group-body">' + links + '</div></details>';
+}
+
+var DAILY_STAR_SECTIONS = {
+  content: {label: '每日内容', icon: '🌅'},
+  deck: {label: '基础数据', icon: '🎴'},
+  settings: {
+    label: '业务配置', icon: '🎚️',
+    configs: {switches: '模块及玩法开关', schedule: '生成调度', fixed: '固定规则'}
+  },
+  prompts: {
+    label: '提示词设计', icon: '🪶',
+    configs: {'model-public': '公共星语', 'model-personal': '个人寄语'}
+  },
+  templates: {
+    label: '审核模板', icon: '🔖',
+    configs: {'template-fallback': '今日生活灵感', 'template-blessing': '心愿固定祝福'}
+  },
+  runs: {label: '运行与记录', icon: '📡'}
+};
+
+function dailyStarIcon(icon) {
+  return '<span class="star-nav-icon" aria-hidden="true" data-icon="' + escapeAdminHtml(icon) + '"></span>';
+}
+
+function toggleDailyStarMenu(button) {
+  button.setAttribute('aria-expanded', String(button.parentElement.classList.toggle('expanded')));
+}
+
+function renderDailyStarGroup(activeKey) {
+  var expanded = Object.keys(DAILY_STAR_SECTIONS).some(function (key) { return activeKey === 'star-' + key; });
+  return '<div class="menu-group daily-star-group' + (expanded ? ' expanded' : '') + '">' +
+    '<button type="button" class="menu-group-title" aria-expanded="' + expanded + '" aria-controls="daily-star-menu-items" onclick="toggleDailyStarMenu(this)">' +
+    '<span class="menu-group-label">' + dailyStarIcon('🌠') + '每日星语</span>' +
+    '<span class="menu-group-arrow"></span></button><div class="menu-group-body" id="daily-star-menu-items">' +
+    Object.entries(DAILY_STAR_SECTIONS).map(function (entry) {
+      var key = entry[0], section = entry[1];
+      var current = activeKey === 'star-' + key;
+      return '<a class="menu-item menu-sub' + (current ? ' active' : '') + '" href="/admin/pages/daily-star.html?section=' +
+        key + '"' + (current ? ' aria-current="page"' : '') + '>' + dailyStarIcon(section.icon) + section.label + '</a>';
+    }).join('') + '</div></div>';
+}
+
 /** 渲染「对话流 Prompt」可折叠分组 HTML */
 function renderChatPromptGroupHtml(activeKey, cpMenus) {
   if (!cpMenus || cpMenus.length === 0) return '';
@@ -739,6 +806,10 @@ function renderSidebar(activeKey) {
 
   for (var i = 0; i < menus.length; i++) {
     var m = menus[i];
+    if (m.key === 'report') {
+      items += renderDataReportGroup(activeKey);
+      continue;
+    }
     if (m.group === 'life_feed') {
       items += renderLifeFeedGroupHtml(activeKey, lfMenus);
       lifeFeedInserted = true;
@@ -746,6 +817,10 @@ function renderSidebar(activeKey) {
     }
     if (m.group === 'pet') {
       items += renderPetGroupHtml(activeKey);
+      continue;
+    }
+    if (m.group === 'daily_star') {
+      items += renderDailyStarGroup(activeKey);
       continue;
     }
     if (m.group === 'chat_prompt') {
@@ -797,7 +872,7 @@ function escapeAdminHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-function renderHeader(pageTitle) {
+function renderHeader(pageTitle, headingId) {
   var roleLabels = {
     super_admin: '超级管理员',
     ops_admin: '运营管理员',
@@ -806,10 +881,13 @@ function renderHeader(pageTitle) {
     observer: '观察者'
   };
   var roleText = roleLabels[getAdminRole()] || getAdminRole();
+  var title = headingId
+    ? '<h1 id="' + escapeAdminHtml(headingId) + '">' + escapeAdminHtml(pageTitle) + '</h1>'
+    : '<span style="font-size:18px;font-weight:bold;color:#333">' + escapeAdminHtml(pageTitle) + '</span>';
 
   return (
     '<div class="admin-header">' +
-      '<span style="font-size:18px;font-weight:bold;color:#333">' + escapeAdminHtml(pageTitle) + '</span>' +
+      title +
       '<div style="display:flex;align-items:center;gap:12px">' +
         '<span class="tag tag-blue">' + escapeAdminHtml(roleText) + '</span>' +
         '<span style="color:#333;font-size:14px">' + escapeAdminHtml(getAdminUsername()) + '</span>' +

@@ -1,4 +1,5 @@
 """Main/Open consume exactly one frozen retrieval/config/counter/Prompt result."""
+from dataclasses import replace
 import os
 import time
 from datetime import datetime
@@ -31,7 +32,7 @@ async def read_main_context(handle, *, current_messages, current_message_ids, cu
         raise RuntimeError("runtime_not_active")
     return await read_raw_chat_context(sessions=async_session_maker, environment_id=environment_id,
         user_id=handle.user_id, identity=ExecutionIdentity("chat",handle.generation_id,handle.epoch),
-        current_messages=current_messages, current_message_ids=current_message_ids,current_refs=current_refs,source_channels=source_channels)
+        current_messages=current_messages, current_message_ids=current_message_ids,current_refs=current_refs,source_channels=source_channels, reply_version=handle.reply_version)
 
 
 async def assemble_routed_prompt(raw, *, user_id, environment_id, sessions, deadline, check_execution, trace=None, mode="runtime_path"):
@@ -39,12 +40,15 @@ async def assemble_routed_prompt(raw, *, user_id, environment_id, sessions, dead
     credential = Secret(environment.get_volc_api_key())
     endpoint = environment.get_volc_endpoint()
     counter = OfficialTextCounter.from_config(config, credential, deadline=deadline)
+    rewrite_config = config.for_model(environment.LITE_MODEL)
+    rewrite_counter = counter if rewrite_config is config else OfficialTextCounter.from_config(rewrite_config, credential, deadline=deadline)
     shared = await freeze_chat_context(raw, counter, deadline=deadline)
     rewrite_deadline = min(deadline, time.monotonic()+config.profiles["timeouts_ms"]["rewrite_stage"]/1000)
     if mode == "retrieval_only":
         router = RouterResult(None, "retrieval", "retrieval_only", 0, 0)
     else:
-        router = await route_query(shared, counter=counter, provider=RouterProvider.from_config(config.router, config.reply_model),
+        router_context = shared if rewrite_config is config else replace(shared, raw=replace(raw, config=rewrite_config))
+        router = await route_query(router_context, counter=rewrite_counter, provider=RouterProvider.from_config(config.router, environment.get_volc_model()),
             check_execution=check_execution, original_deadline=deadline, rewrite_deadline=rewrite_deadline,
             test_disabled=mode=="router_only")
     if trace:
@@ -55,11 +59,11 @@ async def assemble_routed_prompt(raw, *, user_id, environment_id, sessions, dead
     if router.path == "skip":
         retrieval = empty_retrieval_result(config, rewrite_deadline=rewrite_deadline, original_deadline=deadline)
     else:
-        retrieval = await execute_memory_retrieval(config=config,session_factory=sessions,environment_id=environment_id,
+        retrieval = await execute_memory_retrieval(config=rewrite_config,session_factory=sessions,environment_id=environment_id,
             partition="default",user_id=user_id,original_deadline=deadline,rewrite_deadline=rewrite_deadline,
             rewrite_input=shared.current_input,persona_text=raw.persona.text,round_context=raw.round_context,
-            recent_conversations=(),shared_history=shared.history,counter=counter,check_execution=check_execution,
-            rewrite_provider=RewriteProvider(endpoint,config.reply_model,credential),source="main",
+            recent_conversations=(),shared_history=shared.history,counter=rewrite_counter,check_execution=check_execution,
+            rewrite_provider=RewriteProvider(endpoint,environment.LITE_MODEL,credential),source="main",
             allow_isolated=environment_id.startswith("isolated:"))
     await check_execution()
     result = await PromptBuilder(None).build_memory_prompt(config=config,retrieval=retrieval,counter=counter,
@@ -80,12 +84,17 @@ async def assemble_main_prompt(handle,*,raw_context=None,trace=None,bundled=None
         return assembled[:6]
     credential=Secret(environment.get_volc_api_key())
     async with async_session_maker() as db:
-        config=await resolve_active_memory_config(db,environment_id,allow_isolated=isolated)
+        from backend.services import step5_reply_config as replies
+        base=await resolve_active_memory_config(db,environment_id,allow_isolated=isolated)
+        selected = replies.resolve(*handle.reply_version) if getattr(handle, 'reply_version', None) is not None else await replies.active(db)
+        config = base.for_reply(selected)
+    rewrite_config = config.for_model(environment.LITE_MODEL)
     counter=OfficialTextCounter.from_config(config,credential,deadline=deadline)
-    retrieval=await execute_memory_retrieval(config=config,session_factory=async_session_maker,environment_id=environment_id,
+    rewrite_counter = counter if rewrite_config is config else OfficialTextCounter.from_config(rewrite_config, credential, deadline=deadline)
+    retrieval=await execute_memory_retrieval(config=rewrite_config,counter=rewrite_counter,session_factory=async_session_maker,environment_id=environment_id,
         partition='default',user_id=handle.user_id,original_deadline=deadline,rewrite_input=rewrite_input,
         persona_text=persona_text,round_context=round_context,recent_conversations=recent_conversations,
-        rewrite_provider=RewriteProvider(environment.get_volc_endpoint(),config.reply_model,credential),source='main',allow_isolated=isolated)
+        rewrite_provider=RewriteProvider(environment.get_volc_endpoint(),environment.LITE_MODEL,credential),source='main',allow_isolated=isolated)
     async with async_session_maker() as db:
         result=await PromptBuilder(db).build_memory_prompt(config=config,retrieval=retrieval,counter=counter,user_id=handle.user_id,
             user_input=bundled,recent_conversations=recent_conversations,relationship_info=relationship_info,
@@ -120,7 +129,10 @@ async def _prepare_main_prompt(handle, context, trace):
         consumer_kind="main", execution_id=handle.generation_id, owner_id=handle.owner, deadline_at=handle.deadline_at)
     if trace:
         await trace.record("assembled", prepared, retrieval)
-    client = GuardedModelClient(environment.get_volc_endpoint(), config.reply_model, credential)
+    settings = config.reply_settings
+    client = GuardedModelClient(environment.get_volc_endpoint(), config.reply_model, credential,
+                                thinking=settings.thinking_enabled, reasoning_effort=settings.reasoning_effort,
+                                web_search_enabled=settings.web_search_enabled)
     reply_deadline = min(deadline - config.profiles["timeouts_ms"]["commit_prepare_reserve"] / 1000,
                          time.monotonic() + config.profiles["timeouts_ms"]["reply_call"] / 1000)
     return prepared, guard, client, reply_deadline

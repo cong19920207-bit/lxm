@@ -93,7 +93,7 @@ export async function mountPage(module, context) {
     if (!page || typeof page.unmount !== 'function') throw new TypeError('页面必须返回unmount');
     context.cleanup(() => page.unmount(), { kind: 'page', priority: 100 });
     if (!context.valid()) { await context.scope.dispose('late-mount'); return null; }
-    return Object.freeze({ context, captureState: () => page.captureState?.(),
+    return Object.freeze({ context, captureState: () => page.captureState?.(), guardLeave: page.guardLeave,
       unmount: reason => context.scope.dispose(reason), invalidate: reason => context.scope.invalidate(reason) });
   } catch (error) { await context.scope.dispose('mount-failed'); throw error; }
 }

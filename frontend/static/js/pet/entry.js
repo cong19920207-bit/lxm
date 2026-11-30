@@ -2,12 +2,7 @@ import {mountPet} from './page.js';
 import {createPetApi,createPetRelease} from './api.js';
 export async function mount(context){
  const {root,scope,services}=context;
- if(services.audio&&services.shared){
-  await scope.adopt(services.resources.style('css/bgm.css'),release=>release());
-  for(const name of ['bgm-page','bgm-record','bgm-bubble']){await services.shared.script('js/'+name+'.js');if(!context.valid())return {unmount(){}};}
-  const audioPage=services.audio.attachPage(context,'content'),bubble=globalThis.BgmBubble.mount(audioPage);
-  if(bubble)context.cleanup(()=>bubble.destroy());
- }
+ services.audio?.attachPage(context,'content');
 
  const api=createPetApi({signal:context.signal,request:(path,options)=>services.auth.request(options.method,path,options.body?JSON.parse(options.body):undefined,{signal:context.signal,isCurrent:context.valid,routeEpoch:context.routeEpoch,routeCurrent:context.valid,authPolicy:'silent-visitor'})});
  const original=services.auth.requestContext({routeCurrent:()=>true});api.release=createPetRelease({token:original.token,request:services.auth.fetcher});

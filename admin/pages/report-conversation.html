@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>对话报表 · 数据报表 · 林小梦管理后台</title>
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=report-icons-2">
+  <link rel="stylesheet" href="/admin/static/css/usage-report.css?v=metric-help-2">
+  <link rel="stylesheet" href="/admin/static/css/report-pages.css?v=metric-help-2">
+  <script defer src="/admin/static/js/admin-api.js?v=report-icons-2"></script>
+  <script defer src="/admin/static/js/metric-help.js?v=metric-help-2"></script>
+  <script defer src="/admin/static/js/legacy-report.js"></script>
+  <script defer src="/admin/static/js/report-page.js"></script>
+</head>
+<body class="report-page" data-report="conversation">
+  <main class="admin-content" id="report-content" hidden>
+    <form class="report-filters report-toolbar">
+      <label>开始日期<input type="date" class="form-control" name="start_date" id="start-date" required></label>
+      <label>结束日期<input type="date" class="form-control" name="end_date" id="end-date" required></label>
+      <button type="submit" class="btn btn-primary" id="btn-query">查询</button>
+      <button type="button" class="btn btn-default" id="btn-export" data-write-action>导出 Excel</button>
+      <span class="report-status" role="status"></span>
+    </form>
+    <div class="grid-4">
+      <div class="stat-card">
+        <div class="stat-label">总对话轮次</div>
+        <div class="stat-value" id="cr-total-rounds">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">人均对话轮次</div>
+        <div class="stat-value" id="cr-avg-today">—</div>
+        <div class="stat-sub-today">(今日)</div>
+      </div>
+      <div class="stat-card" title="暂不支持，待系统采集时长数据">
+        <div class="stat-label">人均对话时长</div>
+        <div class="stat-value stat-value--muted" id="cr-avg-duration">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">期间对话总量</div>
+        <div class="stat-value" id="cr-period-rounds">—</div>
+      </div>
+    </div>
+    <div class="page-card" style="margin-bottom:16px">
+      <div style="font-weight:500;margin-bottom:12px">每日对话轮次趋势</div>
+      <div id="chart-conv-line" class="chart-block"></div>
+    </div>
+    <div class="page-card">
+      <div style="font-weight:500;margin-bottom:12px">情绪分布</div>
+      <div id="chart-conv-pie" class="chart-block chart-block--pie"></div>
+    </div>
+  </main>
+</body>
+</html>

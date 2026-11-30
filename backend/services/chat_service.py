@@ -236,7 +236,7 @@ async def _reset_proactive_times(user_id: int) -> None:
         logger.exception("proactive_times 清零失败: user_id=%d", user_id)
 
 
-async def submit(user_id, db, operation, request_id, run_bundle, *, content=None, channel='h5'):
+async def submit(user_id, db, operation, request_id, run_bundle, *, content=None, channel='h5', visitor_reference=None):
     from backend.services import chat_lifecycle as life
     if request_id is not None:
         repeated = await life.duplicate(db,user_id,operation,request_id,content)
@@ -248,7 +248,8 @@ async def submit(user_id, db, operation, request_id, run_bundle, *, content=None
         if not safety['ok']:raise life.AdmissionError(safety['code'])
     admission = await life.admit(db,user_id,operation,request_id,content=safety.get('content'),
         persona_risk_flag=safety.get('persona_risk_flag',False),
-        persona_risk_type=safety.get('persona_risk_type'),channel=channel)
+        persona_risk_type=safety.get('persona_risk_type'),channel=channel,
+        **({"visitor_reference": visitor_reference} if visitor_reference else {}))
     if not admission.repeated:
         from backend.services.chat_lifecycle_runtime import dispatch, admission_confirmed
         from backend.config import get_chat_debounce_ms

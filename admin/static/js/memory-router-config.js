@@ -5,7 +5,7 @@
   const status=message=>{el('status').textContent=message;};
   const key=()=> 'router_publication:'+getAdminUsername();
   let active,draft,clock,loaded=false,busy=false,page=1,sequence=0;
-  const modelLabel=id=>id==='deepseek-flash'?'DeepSeek Flash':'豆包 Lite';
+  const modelLabel=id=>id==='deepseek-flash'?'DeepSeek Flash':'跟随环境默认模型（'+(active?.environment_model || '—')+'）';
   const thinkingLabel=enabled=>enabled?'思考开启':'思考关闭';
   const sameConfig=(a,b)=>Boolean(a&&b)&&Object.keys({...a,...b}).every(k=>
     k==='thinking_enabled'?Boolean(a[k])===Boolean(b[k]):a[k]===b[k]);

@@ -128,7 +128,11 @@ async def _result(config, modules, selected, initial, removed, counter, claim_id
     for name in ('memory','character_knowledge'):
         modules[name] = render_memory([s for s in selected if memory_module(s.candidate.route)==name], name)
     prompt = compose(modules)
-    measured = await measure_rendered_budget(prompt, config.prompt['max_total'], counter)
+    profile = config.profiles['counter']
+    limit = config.prompt['max_total']
+    if 'context_window' in profile:
+        limit = min(limit, profile['input_limit'], profile['context_window'] - profile['output_context_reserve'])
+    measured = await measure_rendered_budget(prompt, limit, counter)
     measured.update(id=counter.id, model=counter.model)
     nonempty = {name:text for name,text in modules.items() if text}
     charges = dict(zip(nonempty,await counter.count_many(nonempty.values())))

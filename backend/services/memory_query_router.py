@@ -5,6 +5,8 @@ import json
 import time
 
 from backend import config as environment
+from backend.utils.model_observation import observe
+from backend.services.step5_reply_config import MODELS
 from backend.services.memory_config_schema import FLASH_MODEL
 from backend.services.memory_effective_config import Secret
 from backend.services.memory_router_trace import observe_call, observe_usage
@@ -67,7 +69,7 @@ class RouterProvider:
         return cls(endpoint, router.effective_model(reply_model), Secret(key), thinking_enabled=router.thinking_enabled)
 
     async def __call__(self, prompt):
-        if self.model not in {"doubao-seed-2-0-lite-260428", FLASH_MODEL}:
+        if self.model not in (*MODELS, FLASH_MODEL):
             raise ProviderError("router_profile_unverified")
         if not self.credential.reveal().strip():
             raise ProviderError("router_credential_missing")
@@ -86,6 +88,7 @@ class RouterProvider:
             body = await _request(active, "post", self.endpoint + "/chat/completions",
                 headers={"Authorization": "Bearer " + self.credential.reveal()}, json=payload)
         observe_usage("router",self.model,body)
+        observe("router", self.model, payload["thinking"]["type"], body)
         try:
             return body["choices"][0]["message"]["content"]
         except (TypeError, KeyError, IndexError):

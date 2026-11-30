@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AI 性能 · 数据报表 · 林小梦管理后台</title>
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=report-icons-2">
+  <link rel="stylesheet" href="/admin/static/css/usage-report.css?v=metric-help-2">
+  <link rel="stylesheet" href="/admin/static/css/report-pages.css?v=metric-help-2">
+  <script defer src="/admin/static/js/admin-api.js?v=report-icons-2"></script>
+  <script defer src="/admin/static/js/metric-help.js?v=metric-help-2"></script>
+  <script defer src="/admin/static/js/legacy-report.js"></script>
+  <script defer src="/admin/static/js/report-page.js"></script>
+</head>
+<body class="report-page" data-report="ai_performance">
+  <main class="admin-content" id="report-content" hidden>
+    <form class="report-filters report-toolbar">
+      <label>开始日期<input type="date" class="form-control" name="start_date" id="start-date" required></label>
+      <label>结束日期<input type="date" class="form-control" name="end_date" id="end-date" required></label>
+      <button type="submit" class="btn btn-primary" id="btn-query">查询</button>
+      <button type="button" class="btn btn-default" id="btn-export" data-write-action>导出 Excel</button>
+      <span class="report-status" role="status"></span>
+    </form>
+    <div class="grid-4">
+      <div class="stat-card">
+        <div class="stat-label">平均响应时长</div>
+        <div class="stat-value" id="ai-llm-ms">—</div>
+        <div class="stat-sub-today">(今日)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">LLM成功率</div>
+        <div class="stat-value" id="ai-llm-ok">—</div>
+        <div class="stat-sub-today">(今日)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">人格偏离率</div>
+        <div class="stat-value" id="ai-persona">—</div>
+        <div class="stat-sub-today">(今日)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">内容安全拦截率</div>
+        <div class="stat-value" id="ai-block">—</div>
+        <div class="stat-sub-today">(今日)</div>
+      </div>
+    </div>
+    <div class="page-card">
+      <div style="font-weight:500">人格偏离率趋势（%）</div>
+      <div class="chart-title-sub">LLM响应时长按日趋势待系统支持后补充（TD-008）</div>
+      <div id="chart-ai-line" class="chart-block"></div>
+    </div>
+    <div class="alert alert-info ai-footnote">
+      📊 人格偏离率计算说明：<br>
+      数据来源：conversation_log 表中 persona_risk_flag=True 的记录数<br>
+      计算公式：偏离记录数 / 当日 role=assistant 的 AI 回复条数 × 100%<br>
+      正常基线：&lt; 0.5%，超过 1% 建议检查 Prompt 配置
+    </div>
+  </main>
+</body>
+</html>

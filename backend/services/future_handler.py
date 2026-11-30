@@ -101,5 +101,6 @@ class FutureSlotHandler:
             result=await life.reconcile(uid,cid)
             if result.terminal=='success':await life.recover_effects(uid,cid)
             elif result.terminal in ('failed','superseded'):await self._clear_future_slot(slot)
+        await life.scan_lost_step6(sessions=async_session_maker)
 
 future_handler=FutureSlotHandler()

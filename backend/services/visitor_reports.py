@@ -5,7 +5,7 @@ from datetime import date, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
 
-from backend.models.visitor import VisitorActivation, VisitorDay, VisitorDevice, VisitorEvent, VisitorVisit
+from backend.models.visitor import VisitorActivation, VisitorChatFact, VisitorCohortDay, VisitorDay, VisitorStarAction, VisitorDevice, VisitorEvent, VisitorVisit
 from backend.services.visitor_events import beijing_day, DEVICE_TTL, lock_activation
 
 DETAIL_TTL = timedelta(days=30)
@@ -26,12 +26,15 @@ def aggregate_floor(today):
 def clean(db, now):
     lock_activation(db)
     cutoff = now - DETAIL_TTL
+    db.execute(delete(VisitorStarAction).where(VisitorStarAction.occurred_at <= cutoff))
+    db.execute(delete(VisitorChatFact).where(VisitorChatFact.accepted_at <= cutoff))
     db.execute(delete(VisitorEvent).where(VisitorEvent.occurred_at <= cutoff))
     db.execute(delete(VisitorVisit).where(VisitorVisit.started_at <= cutoff))
     db.execute(update(VisitorDevice).where(VisitorDevice.last_at <= cutoff,
                VisitorDevice.network.is_not(None)).values(network=None))
     db.execute(delete(VisitorDevice).where(VisitorDevice.last_at <= now - DEVICE_TTL))
     db.execute(delete(VisitorDay).where(VisitorDay.day < aggregate_floor(beijing_day(now))))
+    db.execute(delete(VisitorCohortDay).where(VisitorCohortDay.day < aggregate_floor(beijing_day(now))))
 
 
 def iso(at):

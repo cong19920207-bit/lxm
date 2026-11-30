@@ -24,6 +24,7 @@ from backend.services.memory_llm_service import (
 )
 from backend.services.relationship_service import RelationshipService
 from backend.utils.llm_client import llm_client
+from backend.config import LITE_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +135,7 @@ async def _step6_pipeline(snapshot: Step6Snapshot, *, writer=None) -> dict:
 
     # 3. 调用 LLM（非流式，timeout=_STEP6_LLM_TIMEOUT_SEC，默认 45s）
     _diagnose_step6("stage", stage="llm")
-    raw_output = await llm_client.chat_sync(prompt, timeout_sec=_STEP6_LLM_TIMEOUT_SEC)
+    raw_output = await llm_client.chat_sync(prompt, timeout_sec=_STEP6_LLM_TIMEOUT_SEC, model=LITE_MODEL, stage="step6")
 
     # 4. 解析 Step6 JSON 输出
     _diagnose_step6("stage", stage="parse")

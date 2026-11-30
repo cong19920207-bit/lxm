@@ -3,6 +3,8 @@ import asyncio
 import hashlib
 import time
 
+from backend.services.step5_reply_config import MODELS
+from backend.utils.model_observation import observe
 from backend.services.memory_config_schema import PROMPT_TOTAL_MAX
 from backend.services.memory_router_trace import observe_call
 import httpx
@@ -16,7 +18,7 @@ class BudgetUnverified(RuntimeError):
 class OfficialTextCounter:
     """One request's frozen Ark counter. Never logs credentials or provider payloads."""
     def __init__(self, endpoint, model, api_key, *, client=None, deadline=None):
-        if model != "doubao-seed-2-0-lite-260428" or endpoint.rstrip('/') != "https://ark.cn-beijing.volces.com/api/v3":
+        if model not in MODELS or endpoint.rstrip('/') != "https://ark.cn-beijing.volces.com/api/v3":
             raise BudgetUnverified()
         self.endpoint = endpoint.rstrip('/')
         self.model = model
@@ -71,18 +73,21 @@ class OfficialTextCounter:
                         continue
                     raise BudgetUnverified()
                 data = response.json()
-                if not isinstance(data, dict):
+                if not isinstance(data, dict) or data.get('model', self.model) != self.model:
                     raise BudgetUnverified()
                 rows = data.get('data')
                 if not isinstance(rows, list) or len(rows) != len(texts):
                     raise BudgetUnverified()
                 mapped = {}
                 for row in rows:
-                    if (not isinstance(row,dict) or type(row.get('index')) is not int
+                    if (not isinstance(row,dict) or row.get('model', self.model) != self.model
+                            or type(row.get('index')) is not int
                             or not 0 <= row['index'] < len(texts) or row['index'] in mapped
                             or type(row.get('total_tokens')) is not int or row['total_tokens'] < 0):
                         raise BudgetUnverified()
                     mapped[row['index']] = row['total_tokens']
+                if self.request_count == 1:
+                    observe('tokenization', self.model, None, {'model': data.get('model') or rows[0].get('model')})
                 return tuple(mapped[i] for i in range(len(texts)))
             except (httpx.TransportError, TimeoutError):
                 if attempt == 0:

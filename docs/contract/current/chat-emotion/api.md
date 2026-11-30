@@ -38,6 +38,8 @@
 - **关联与权威**：conversation_log、emotion_log 与 [SQL lifecycle](data.md#chat-lifecycle)；generation owner/epoch/dispatch/终态由 SQL 决定，Redis 仅保留实际防抖、情绪等辅助用途。Step6 在确认成功后后台异步写四类记忆及原关系标量/Future；失败或作废不派发 Step6，后置收尾不能反转已确认成功。
 - **状态**：已实现
 
+H5 调用 `POST /api/chat/send` 可附 `visitor_reference={event_id, visitor_id}`，两项均为 UUID，指向本次登录发言的统计收件。缺少引用时仍按原业务契约受理。发言引用支持收件先于或晚于业务成功，最终可统计性取决于受理事实与当前来访身份一致。[统计绑定](data.md#h5-usage-chat)
+
 #### POST /api/chat/resend
 
 - **所属端**：H5
@@ -99,6 +101,8 @@ H5调用内部get_timeline时固定`include_calls=True`；**include_calls不是�
 
 ---
 
+H5 与 OpenAPI 的发送及合格重发在执行领取时冻结已发布 Step 5 的正文、回复模型、思考开关及强度、联网策略和版本。同一轮在首次模型请求之前遇到执行器换手时，通过领取记录恢复原版本。历史清理保留尚可由新执行器接手的版本。之后新发起的轮次读取新的生效配置。生成前按该型号官方计数并复核预算，实际请求显式传 `thinking.type=enabled|disabled`。指定强度时发送 `reasoning_effort`，允许联网时发送 `web_search_options={}`，搜索由供应方按需决定。关闭联网时省略该参数。同一模型适用于生成和对应的官方分词。Turbo 上下文上限为 256K token，并受业务预算和输出预留约束。路由跟随项独立取环境型号。需要查询时用新 Lite 关闭思考改写，落库后异步 Step 6 使用新 Lite 和润色前的原始 Step 5 消息。客户端沿用原消息格式与重发资格。
+
 <a id="m8-retrieval-consumption"></a>
 ### 新文字链的同源召回与 Prompt 消费
 
@@ -110,7 +114,7 @@ H5 与 OpenAPI 在同一 generation/lease 冻结本轮包、配置与可见上�
 
 每路按自身 final_top_k；角色三路按 character_global→character_private→character_knowledge 逐名次轮转，user 独立预算。计数覆盖整条正文、标题、标签和分隔符，首条放不下即停该路；总超限沿原裁剪优先级，角色逆成功选入序删尾，保留前缀且不补位。最终身份/代/当前正文核验失效时，同路后缀一并淘汰，重新渲染及计数。候选正文是数据，控制字符及模块分隔符转义；标签与 key:value 由可信 metadata 得出，ID/归属保留结构化 DTO，不将正文/Prompt 放入 repr 或日志。[Prompt 结果与身份结构](../memory-knowledge/data.md)不以候选命中替代最终选入。
 
-`reserve_prompt` 在SQL最终核验、持久 claim 和原 D 下重计数，返回 `use_claim_id/use_deadline_at`。`GuardedModelClient.send` 核原 claim、模型及预算，使用原 datetime D 与 monotonic D 较早者；body.complete 后持久确认 handoff，无合法原预留结果不得发送。上下文、检索、回复、安全/5.5及提交均受原D约束；回复模型及人格保持原冻结 profile。诊断只消费同源读取/改写/召回/重排/选入，不调用回复模型、不触发Step6、不写聊天业务状态，诊断操作与历史规则见[记忆后台契约](../memory-knowledge/api.md)。
+`reserve_prompt` 在SQL最终核验、持久 claim 和原 D 下重计数，返回 `use_claim_id/use_deadline_at`。`GuardedModelClient.send` 核原 claim、模型及预算，使用原 datetime D 与 monotonic D 较早者；body.complete 后持久确认 handoff，无合法原预留结果不得发送。生成调用最多 60 秒，并受原 D 扣除 5 秒提交预留的时限约束。对同一持久使用凭据只做一次模型发送，响应超时沿原生成失败或核实流程处理。上下文、检索、回复、安全/5.5及提交均受原D约束；回复模型及人格保持原冻结 profile。诊断只消费同源读取/改写/召回/重排/选入，不调用回复模型、不触发Step6、不写聊天业务状态，诊断操作与历史规则见[记忆后台契约](../memory-knowledge/api.md)。
 
 `PromptBuilder.build_memory_prompt` 返回结构化结果。后台旧 Prompt Test 固定走 `build_legacy_mock_prompt -> str`，保留当前/草稿/override、原角色、原回复模型及 len 文本语义，不调用真实索引；三个只读预览不启用外部调用或业务写，不能由客户端借 mock 开关豁免真实候选身份。普通 Agent 保留原 helper/读取算法。
 

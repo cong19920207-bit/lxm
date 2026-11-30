@@ -79,6 +79,8 @@ def get_admin_jwt_secret() -> str:
 
 # ============ 火山引擎（豆包 LLM） ============
 
+LITE_MODEL = "doubao-seed-2-1-lite-260915"
+
 def get_volc_api_key() -> str:
     """获取火山引擎 API Key"""
     return os.getenv("VOLC_ACCESS_KEY", "")
@@ -96,7 +98,7 @@ def get_volc_endpoint() -> str:
 
 def get_volc_model() -> str:
     """获取火山引擎模型名称"""
-    return os.getenv("VOLC_MODEL", "doubao-seed-1-8-251228")
+    return os.getenv("VOLC_MODEL", "").strip() or LITE_MODEL
 
 
 def get_llm_timeout_seconds() -> float:

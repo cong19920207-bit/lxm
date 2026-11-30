@@ -61,18 +61,23 @@
 
 ### `admin/pages/data-report.html`（数据报表）
 
-原 `?tab=visitors` 链接转入设备信息的日期筛选表。常规报表提供用户、对话、功能使用和 AI 性能四个页签。
+侧栏「数据报表」展开后有五个独立页面，各入口在名称前显示不同图标。每页可直接访问、收藏和刷新，当前页在侧栏高亮。原 `data-report.html` 默认进入主站使用统计，带旧页签参数时转入对应报表。`?tab=visitors` 继续进入设备信息并保留日期。
 
-- **实现状态**：已实现。`activeKey='report'`，顶栏标题「数据报表」。`super_admin` / `ops_admin` / `observer` 可访问，observer 不可导出；**`ai_trainer` / `tech_ops`** 跳转 `error.html?type=403`。
-- **聚合卡片**：`GET /api/admin/stats/dashboard`，按 **嵌套字段** 读取（`retention` / `conversation` / `ai_performance` 等）；字段为 `null` 时统一展示「—」；标注「(今日)」的指标与后端「当日」统计一致。
-- **总注册用户数**：`GET /api/admin/users?page=1&page_size=1` 的 `data.total`（与日期筛选无关，首屏一次）。
-- **报表明细与图表**：`GET /api/admin/stats/report?report_type=...&start_date=...&end_date=...&page=1&page_size=100`；Tab 切换后延迟 `onQuery` 刷新当前类型数据；**用户** Tab 期间新增/对话期间总量等由 `list[]` 前端求和。
-- **功能使用 Tab**：后端 `feature` 行字段仅 `date` / `agent_sent` / `agent_opened` / `reply_rate`；缺按日 `open_rate` / `agent_replied` 见 **TD-009**。
-- **AI 性能 Tab**：折线图为 **人格偏离率按日**（`list[].deviation_rate`），非 LLM 响应时长；见 **TD-008**。
-- **导出 Excel**：`adminRequest('POST', url)` **不传 `data` 参数**，URL 含 `report_type`、`start_date`、`end_date` Query，由 `admin-api.js` 识别 `spreadsheetml` 触发 blob 下载。
-- **图表**：ECharts；`chartInstances` + `getChart`；`window.resize` 时 `resize()`。
-- **Tab 切换与「查询」**：`initTabs` 切换后 **`setTimeout(0, onQuery)`**，且 **`onQuery()` 返回的 Promise 完成后再 `setTimeout(50ms, resizeAllCharts)`**，避免请求未完成时提前 `resize` 导致图表尺寸异常；「查询」按钮同样 **`onQuery().then` → 延迟 `resize`**。首屏加载同逻辑。
-- **用户报表饼图**：`extra.level_distribution` 为全量用户等级分布，**与日期筛选无关**；页面饼图标题下灰色说明与接口语义一致。
+| 二级页面 | 页面文件 | 主要内容 |
+| --- | --- | --- |
+| 主站使用统计 | `report-usage.html` | 主站设备与停留总览、七项功能排行、首访留存、最后观测页面、文字聊天、单帖阅读与互动、设备时长明细 |
+| 用户报表 | `report-user.html` | 总注册账号、期间新增、注册账号登录留存、新增和发过消息的账号趋势、全量用户关系等级分布 |
+| 对话报表 | `report-conversation.html` | 对话轮次、期间总量、每日趋势和情绪分布 |
+| 功能使用 | `report-feature.html` | 每日主动消息发送数、打开数、回复率和趋势。打开率及回复数待 TD-009 |
+| AI 性能 | `report-ai.html` | 当日 AI 指标、按日人格偏离率。LLM 响应时长按日趋势待 TD-008 |
+
+- 超级管理员、运营管理员和观察者可查看五页。观察者可查询和查看明细，导出仅对超级管理员和运营管理员开放。AI 训练师、技术运维直达时进入 403 页，未登录时进入登录页。
+- 看板、报表、设备和每日星语共用指标问号。问号在圆圈内居中，触屏点击区域大于可见圆圈。说明框在当前视口居中，关闭后焦点回到原问号。
+- 主站使用统计默认近 7 天，支持今天、近 30 天和北京截止日。总览优先展示访问设备、业务访问设备、业务覆盖率及平均停留，其余分析共用所选周期。页内导航可定位到排行、留存与末页、聊天与阅读或设备明细。设备列表默认收起，展开后可分页并查看单设备时长。
+- 主站页读取 `GET /api/admin/stats/usage`。部分周期指标可点开查看实际采集区间及北京时间。指标名称或共用表头旁的「？」说明单位、去重及分子分母，支持键盘和触屏。未采集、未到期、观察中分别展示，读取失败可重试。关闭说明或设备详情后保留原筛选。[主站报表接口](api.md#h5-usage-v1)
+- 其余四页通过 `GET /api/admin/stats/report` 分别请求 `user`、`conversation`、`feature`、`ai_performance`。筛选写入地址栏，在五个报表间往返时分别保留主站的周期和截止日，以及常规报表共用的开始和结束日期。数据按页内的 ECharts 图表及明细呈现，用户和对话页的期间总量由当期明细求和。
+- 用户、对话和 AI 性能页从 `GET /api/admin/stats/dashboard` 读取各自的聚合卡片，缺值显示「—」。用户页另从 `GET /api/admin/users?page=1&page_size=1` 读取总注册数。总注册数与关系等级分布覆盖全部用户。
+- 四页各自按当前报表类型及日期发起 `POST /api/admin/stats/report/export`，参数放入查询串，由共用请求层下载 Excel。
 
 ---
 

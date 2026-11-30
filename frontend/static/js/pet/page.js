@@ -7,10 +7,7 @@ import {mountReturn} from './return.js';
 import {mountExpression} from './expression.js';
 import {mountActivity} from './activity.js';
 import {mountBirthday} from './birthday.js';
-import {renderPetView,asset} from './views.js';
-const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const button=(text,action)=>`<button type="button" data-action="${action}">${text}</button>`;
-
+import {renderPetView,portraitURI,stageDescription} from './views.js';
 /** Isolated formal component. The application entry/router is wired by STEP-026. */
 export async function mountPet({root,api,principalId=null,scope=new PageScope(),login=()=>{},onFirstTouch=()=>{},storage=sessionStorage,sharedAvailable=true,onHome=()=>location.assign('/pages/index.html')}) {
   let pet=null,route='loading',draft='',requestKey=null,busy=false,scene=null,firstGuide=false,previewScope=null,preferenceDetail=null,intro={adoption_enabled:true},renameDraft=null;
@@ -27,9 +24,9 @@ export async function mountPet({root,api,principalId=null,scope=new PageScope(),
     panel.innerHTML=renderPetView({route,pet,draft,principalId,preferenceDetail,intro,renameDraft,renamePending});
     if(route==='growth'){
       previewScope=new PageScope({current:()=>scope.active});
-      mountStagePreview(panel.querySelector('[data-stage-preview]'),scene,previewScope,{resources:pet?.appearance?.resources,onSelect(stage){
-        panel.querySelector('.pet-growth-portrait img').src=pet?.appearance?.resources?.[stage==='growing'?'juvenile':stage]||asset(stage);
-        panel.querySelector('[data-stage-description]').textContent={puppy:'软软的垂耳，圆圆的额头和短腿。现在的每一天，都在慢慢长大。',growing:'腿和身体慢慢拉长，耳朵开始立起来，胸颈的毛还没有完全丰满。',adult:'耳朵自然立起，体态更结实，胸颈的毛也变得丰厚。'}[stage];
+      mountStagePreview(panel.querySelector('[data-stage-preview]'),scene,previewScope,{onSelect(stage){
+        panel.querySelector('.pet-growth-portrait img').src=portraitURI(pet,stage);
+        panel.querySelector('[data-stage-description]').textContent=stageDescription[stage];
       }});
     }
     const retry=panel.querySelector('[data-scene-retry]');if(retry)retry.hidden=scene?.inspect().available!==false;
@@ -64,7 +61,7 @@ export async function mountPet({root,api,principalId=null,scope=new PageScope(),
       else if(action==='recover-rename')await recoverRename();
       else if(action==='retry-rename'&&renamePending)await submitRename();
       else if(action==='read')await read();
-      else if(action.startsWith('preference:')){preferenceDetail=await api.call('/preferences/'+action.split(':')[1]);route='preference';render();}
+      else if(action.startsWith('preference:')){const key=action.split(':')[1];preferenceDetail={...await api.call('/preferences/'+key),key};route='preference';render();}
     }catch(error){notify(error.message);}finally{busy=false;}
   }
   scope.listen(panel,'click',event=>{const target=event.target.closest('[data-action]');if(target)void action(target.dataset.action);});

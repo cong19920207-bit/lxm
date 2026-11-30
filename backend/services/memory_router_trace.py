@@ -9,6 +9,7 @@ import logging
 import os
 import time
 
+from backend.config import get_volc_model
 from sqlalchemy import func, select, update
 from backend.models.chat_lifecycle import ChatGeneration, ChatUserState, ChatSubmission, ChatSubmissionMessage
 from backend.services.memory_config_schema import ROUTER_KEY
@@ -118,7 +119,7 @@ class ChatTrace:
             history_render_version="shanghai-json-v1", application_revision=os.getenv("APP_REVISION") or None,
             token_config_version=conf.versions.get("prompt_token_config",{}).get("version"),
             retrieval_config_version=conf.versions.get("vector_retrieval_config",{}).get("version"),
-            model_profile_id=conf.router.model_profile_id, effective_model=conf.router.effective_model(conf.reply_model),
+            model_profile_id=conf.router.model_profile_id, effective_model=conf.router.effective_model(get_volc_model()),
             provider=conf.router.provider_name, thinking_enabled=conf.router.thinking_enabled,
             behavior_profile_id=conf.router.behavior_profile_id, enabled=conf.router.enabled,
             decision=router.decision,execution_path=router.path, controlled_reason=router.reason,

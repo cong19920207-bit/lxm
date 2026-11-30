@@ -14,6 +14,8 @@ from typing import Any, Mapping
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from backend.config import LITE_MODEL
+from backend.services.step5_reply_config import CHARACTER_MODEL, TURBO_MODEL, ReplyConfig
 from backend.services.memory_config_schema import DEFAULT_ROUTER, ROUTER_KEY, MemoryQueryRouterConfig
 
 TARGET_COLLECTION = "new_lxm_memory_long_collection"
@@ -119,6 +121,18 @@ class EffectiveMemoryConfig:
     profiles: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     router: MemoryQueryRouterConfig = DEFAULT_ROUTER
 
+    reply_settings: ReplyConfig | None = field(default=None, repr=False)
+
+    def for_model(self, model):
+        if self.reply_model == model:
+            return self
+        return replace(self, reply_model=model, profiles=_freeze({**self.profiles, 'counter': counter_profile(model)}))
+
+    def for_reply(self, selected):
+        bound = self.for_model(selected.model_id)
+        return replace(bound, reply_settings=selected, versions=_freeze({**self.versions,
+                       'step5_system_prompt': {'version': selected.version, **selected.model_settings()}}))
+
     def public(self) -> dict:
         return {"config_snapshot_id": self.config_snapshot_id, "retrieval": _plain(self.retrieval),
                 "prompt": _plain(self.prompt), "router": self.router.model_dump(),
@@ -128,14 +142,19 @@ class EffectiveMemoryConfig:
                 "encoder_version": self.encoder_version, "profiles": _plain(self.profiles)}
 
 
-def _request_profiles(reply_model, encoder, rerank_model):
-    if reply_model != 'doubao-seed-2-0-lite-260428':
+def counter_profile(model):
+    windows = {LITE_MODEL: 1024 * 1024, CHARACTER_MODEL: 128 * 1024, TURBO_MODEL: 256 * 1024}
+    if model not in windows:
         raise EffectiveConfigError('counter_profile_unverified')
+    return {'id': f'ark-tokenization:{model}:render-v1', 'model': model,
+            'endpoint': 'https://ark.cn-beijing.volces.com/api/v3/tokenization',
+            'envelope_reserve': 64, 'output_context_reserve': 4096,
+            'input_limit': windows[model], 'context_window': windows[model], 'timeout_ms': 5000, 'max_retry': 1}
+
+
+def _request_profiles(reply_model, encoder, rerank_model):
     return _freeze({
-        'counter': {'id': f'ark-tokenization:{reply_model}:render-v1', 'model': reply_model,
-                    'endpoint': 'https://ark.cn-beijing.volces.com/api/v3/tokenization',
-                    'envelope_reserve': 64, 'output_context_reserve': 4096,
-                    'input_limit': 224000, 'context_window': 256000, 'timeout_ms': 5000, 'max_retry': 1},
+        'counter': counter_profile(reply_model),
         'bm25': {'encoder_version': encoder.encoder_version,
                  'statistics_sha256': encoder.profile['statistics_sha256'],
                  'corpus_sha256': encoder.profile.get('corpus_sha256')},

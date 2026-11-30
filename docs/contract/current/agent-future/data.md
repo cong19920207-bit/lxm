@@ -41,6 +41,12 @@ Redis Lua将effect marker、INCR及EXPIRE原子执行；`agent:future:effect:{co
 
 原worker持快照时同步登记原效果，effect lease和进程任务标识保护恢复扫描不抢先判未知。跨进程丢失Step6/decay快照且保护期结束后记unverified，不重新生成/伪报done；仍可由原身份恢复的Handler数值防重执行。未承诺完整历史异步重放。
 
+正常预约的 Step 6 开始提取时，在 `chat_lifecycle_effect.lease_owner` 记录本次提取的独立 UUID。原任务先在专用 MySQL 连接上取得对应的会话锁，再提交 `running`，直至终态写回结束。慢任务可以跨过原租约，其他进程也能用同一把锁确认它仍在执行。终态写回须同时核对任务状态、提取 UUID 和当前连接的持锁身份。
+
+定时扫描只在保护期已过、原会话锁已释放，并在事务中重新核对原消费与效果记录后，将遗留的 `running` 记为 `unverified`，原因记为 `execution_lost`。保留原提取次数、成功投递和消息 ID。此项核实仅更新 Step 6 状态，不重新提取、投递或计数。旧版 `running` 沿用消费的 owner，缺少独立会话锁。核实该旧进程已经退出后，可按原消费 ID 和准确的旧 owner 收尾。
+
+预约 Step 6 的效果行与实际记忆写入分别核实。原提取回调正常退出时，效果行记为 `done`。业务提取内部重试耗尽也可能正常返回并结束效果，因此 `done` 只证明原回调已退出。提取结果和源写入以 Step 6 诊断与源回执为准。重试属于同一次效果领取，`attempts` 记录领取次数。
+
 经授权S15保留consume成功审计/效果锚点，slot_action清为空串、agent_message_id清NULL；正常事务仍需真实同owner消息，CHECK保留已批准清后例外。以reset resource fixed_scope/cursor确认原cleared身份并拒恢复/重放，不能仅看空正文/FK推断。对外terminal=cleared不修改SQL success；未决phase/effect仍阻断清理。业务清理范围及保护唯一见[记忆数据](../memory-knowledge/data.md)。
 
 <a id="future-consumption"></a>

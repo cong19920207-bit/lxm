@@ -16,7 +16,10 @@ from backend.database import get_db
 from backend.models.admin_user import AdminUser
 from backend.schemas.common import ApiResponse
 from backend.services.stats_service import stats_service
-from backend.services import visitor_events, visitor_reports
+from backend.services import analytics_coverage, visitor_cohorts, visitor_events, visitor_reports
+from backend.services.analytics_chat import chat_report
+from backend.services.analytics_feed import post_report
+from backend.services.analytics_visits import VisitFacts
 from backend.utils.admin_auth import (
     deny_observer_export,
     get_current_admin,
@@ -34,11 +37,57 @@ _REPORT_READ_ROLES = ("super_admin", "ops_admin", "observer")
 _LIBLIB_READ_ROLES = ("super_admin", "ai_trainer", "tech_ops", "observer")
 
 
+@router.get("/stats/coverage", dependencies=[require_role(*_REPORT_READ_ROLES)])
+async def metric_coverage(metric: str, start_day: datetime.date, end_day: datetime.date,
+                          db: AsyncSession = Depends(get_db)):
+    now = visitor_events.utc_now()
+    if metric not in analytics_coverage.METRICS or not start_day <= end_day <= visitor_events.beijing_day(now):
+        raise HTTPException(400, "指标或日期无效")
+    def read(session):
+        window = analytics_coverage.CoverageWindow(session, start_day, end_day, now)
+        return window.for_metric(metric).describe()
+    return ApiResponse.ok(await db.run_sync(read))
+
+
 @router.get("/stats/visitors", dependencies=[require_role(*_REPORT_READ_ROLES)])
 async def visitor_report(day: datetime.date | None = None, order: Literal["asc", "desc"] = "desc",
                          page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                          db: AsyncSession = Depends(get_db)):
     return ApiResponse.ok(await db.run_sync(visitor_reports.report, day, visitor_events.utc_now(), order, page, page_size))
+
+
+@router.get("/stats/foreground", dependencies=[require_role(*_REPORT_READ_ROLES)])
+async def foreground_duration(days: int = 7, day: datetime.date | None = None,
+                              visitor_id: UUID | None = None, db: AsyncSession = Depends(get_db)):
+    now = visitor_events.utc_now()
+    end = day or visitor_events.beijing_day(now)
+    if days not in (1, 7, 30) or end > visitor_events.beijing_day(now):
+        raise HTTPException(400, "日期超出可查范围")
+    start = end - datetime.timedelta(days=days-1)
+    def read(session):
+        return VisitFacts(session, start, end, now, str(visitor_id) if visitor_id else None).duration()
+    return ApiResponse.ok(await db.run_sync(read))
+
+
+@router.get("/stats/usage", dependencies=[require_role(*_REPORT_READ_ROLES)])
+async def usage_report(days: int = 7, day: datetime.date | None = None, post_page: int = Query(1, ge=1),
+                       device_page: int = Query(1, ge=1), db: AsyncSession = Depends(get_db)):
+    now = visitor_events.utc_now()
+    last = day or visitor_events.beijing_day(now)
+    if days not in (1, 7, 30) or last > visitor_events.beijing_day(now):
+        raise HTTPException(400, "日期超出可查范围")
+    first = last - datetime.timedelta(days=days-1)
+
+    def read(session):
+        facts = VisitFacts(session, first, last, now)
+        devices = sorted(facts.devices(facts.coverage("main.devices")))
+        offset = (device_page-1)*30
+        return {"first": str(first), "last": str(last), "as_of": visitor_reports.iso(facts.window.end),
+                "overview": facts.overview(), "features": facts.feature_rows(), "duration": facts.duration(),
+                "ends": facts.ends(), "retention": visitor_cohorts.retention(session, first, last, now),
+                "chat": chat_report(facts), "posts": post_report(facts, post_page),
+                "devices": {"rows": devices[offset:offset+30], "total": len(devices), "page": device_page, "page_size": 30}}
+    return ApiResponse.ok(await db.run_sync(read))
 
 
 @router.get("/stats/visitors/summary", dependencies=[require_role(*_REPORT_READ_ROLES)])

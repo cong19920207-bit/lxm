@@ -3,7 +3,7 @@
 - 文档 ID：`contract-index`
 - 权威状态：`canonical`（只负责路由；规则正文以 `contract/current/` 为准）
 - 最后迁移：2026-07-19
-- 最后更新：2026-11-29（养宠房间互动操作客户端约定）
+- 最后更新：2026-11-30（每日星语客户端、数据与后台契约）
 - 机器入口：[llm-manifest.json](llm-manifest.json)
 
 原单文件正文已无损保存在 `.doc-migration-baseline/snapshots/2026-07-19/contract.original.md`。该基线不参与默认扫描，未经用户明确要求不得读取、覆盖或删除。
@@ -16,6 +16,7 @@
 | `shared-auth-rbac` | [auth-rbac.md](contract/current/_shared/auth-rbac.md) |
 | `core-user-auth` | [data.md](contract/current/core-user-auth/data.md)、[api.md](contract/current/core-user-auth/api.md) |
 | `h5-app` | [api.md](contract/current/h5-app/api.md) |
+| `daily-star` | [客户端与接口](contract/current/daily-star/api.md) · [数据与运行](contract/current/daily-star/data.md) · [管理后台](contract/current/daily-star/admin-ui.md) |
 | `pet-system` | [接口与客户端](contract/current/pet-system/api.md) · [数据](contract/current/pet-system/data.md) · [管理后台](contract/current/pet-system/admin-ui.md) |
 | `realtime-voice` | [data.md](contract/current/realtime-voice/data.md)、[api.md](contract/current/realtime-voice/api.md)、[admin-ui.md](contract/current/realtime-voice/admin-ui.md) |
 | `chat-emotion` | [data.md](contract/current/chat-emotion/data.md)、[api.md](contract/current/chat-emotion/api.md) |

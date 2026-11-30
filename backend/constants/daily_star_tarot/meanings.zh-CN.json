@@ -1,0 +1,449 @@
+{
+  "version": "lxm-zh-v1",
+  "source": "Tarotoo-com/tarotoo-tarot-dataset",
+  "source_release": "v2.0.0",
+  "license": "MIT",
+  "status": "draft",
+  "cards": {
+    "major-00": {
+      "upright": {
+        "keywords": [
+          "启程",
+          "新鲜感"
+        ],
+        "meaning": "愚者背着轻便的行囊，对尚未看见的路怀有好奇。",
+        "inspiration": "给今天留十分钟，试一件一直好奇的小事。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "犹豫",
+          "莽撞"
+        ],
+        "meaning": "迈出第一步之前，兴奋和顾虑有时会一起出现。",
+        "inspiration": "看看出门还缺哪一样准备，做完再决定动身。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-01": {
+      "upright": {
+        "keywords": [
+          "专注",
+          "巧思"
+        ],
+        "meaning": "魔术师把散落的工具放回手边，也把念头变成可以尝试的动作。",
+        "inspiration": "选一件手边已有材料就能完成的小事。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "分心",
+          "潜力"
+        ],
+        "meaning": "桌上的东西太多时，熟悉的本领也容易被忘在角落。",
+        "inspiration": "先收起暂时用不到的工具，只留今天要用的一件。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-02": {
+      "upright": {
+        "keywords": [
+          "直觉",
+          "静听"
+        ],
+        "meaning": "女祭司守着一本尚未翻开的书，让感受有时间慢慢成形。",
+        "inspiration": "安静坐一会儿，写下此刻真正想问的一个问题。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "疏离",
+          "倾听"
+        ],
+        "meaning": "外面的声音很响时，自己的想法可能还来不及说完。",
+        "inspiration": "放下屏幕片刻，试着用自己的话描述一个感受。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-03": {
+      "upright": {
+        "keywords": [
+          "滋养",
+          "创造"
+        ],
+        "meaning": "园中的麦穗和新芽提醒人，细微的照料也值得珍惜。",
+        "inspiration": "给植物浇水，或为自己认真准备一顿简单的饭。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "留白",
+          "自顾"
+        ],
+        "meaning": "一直忙着照顾四周，可能会错过自己也需要休息的信号。",
+        "inspiration": "翻翻今天的安排，给自己腾出一小段空白。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-04": {
+      "upright": {
+        "keywords": [
+          "边界",
+          "秩序"
+        ],
+        "meaning": "沉稳的石拱把空间托起来，清晰的边界也能让人放心。",
+        "inspiration": "为一件杂乱的小事定一个简单、可执行的规则。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "松动",
+          "倾听"
+        ],
+        "meaning": "规则太紧，有时会让原本合适的节奏变得吃力。",
+        "inspiration": "问问一起做事的人，哪一个步骤可以更灵活。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-05": {
+      "upright": {
+        "keywords": [
+          "传承",
+          "指引"
+        ],
+        "meaning": "一把钥匙从老师手里递出，也带着前人积累下来的经验。",
+        "inspiration": "挑一件不熟悉的小事，向有经验的人请教一个具体问题。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "追问",
+          "自主"
+        ],
+        "meaning": "沿用很久的做法也可以重新理解，再判断它是否适合自己。",
+        "inspiration": "记下一个常听到的说法，找找它原本适用的情境。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-06": {
+      "upright": {
+        "keywords": [
+          "联结",
+          "契合"
+        ],
+        "meaning": "两个人一起看向一枝花，也可以各自说明为什么愿意停留。",
+        "inspiration": "和在意的人分享一件小喜好，听听对方怎样回答。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "分歧",
+          "选择"
+        ],
+        "meaning": "站在岔路口时，彼此的期待可能暂时指向不同方向。",
+        "inspiration": "写下你愿意坚持的一点，再留出一个可以商量的地方。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-07": {
+      "upright": {
+        "keywords": [
+          "方向",
+          "决心"
+        ],
+        "meaning": "两匹马找到同一节奏，车轮才容易朝选好的方向前进。",
+        "inspiration": "为今天想完成的事写下第一个动作。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "调整",
+          "节奏"
+        ],
+        "meaning": "使力的方向不同，即使很忙，也可能觉得原地打转。",
+        "inspiration": "暂缓一项次要安排，为最重要的一件事留出时间。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-08": {
+      "upright": {
+        "keywords": [
+          "耐心",
+          "勇气"
+        ],
+        "meaning": "温和的手掌与狮子的目光相遇，力量也可以安静地表现。",
+        "inspiration": "面对一件急事时，先放慢语速再开口。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "自疑",
+          "情绪"
+        ],
+        "meaning": "情绪抢在想法前面时，也可以给自己一点缓冲。",
+        "inspiration": "遇到催促时先喝口水，想好一句要表达的话。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-09": {
+      "upright": {
+        "keywords": [
+          "独处",
+          "反思"
+        ],
+        "meaning": "隐士手里的灯照亮眼前一小段路，提醒人细看自己的脚步。",
+        "inspiration": "找片安静的地方，记下今天想保留的一次发现。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "孤单",
+          "联系"
+        ],
+        "meaning": "独处久了，也许会开始想念另一盏灯的回应。",
+        "inspiration": "给一位让你安心的人发个问候，聊一件近来的小事。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-10": {
+      "upright": {
+        "keywords": [
+          "变化",
+          "周期"
+        ],
+        "meaning": "轮上的刻度从不同位置转过，日常也有快慢交替的时候。",
+        "inspiration": "回顾最近一周，找出一个让你更舒服的作息习惯。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "适应",
+          "重复"
+        ],
+        "meaning": "熟悉的循环里，常有一个可以轻轻调整的小环节。",
+        "inspiration": "把偶尔会卡住的步骤拆小一点，换一种顺序试试看。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-11": {
+      "upright": {
+        "keywords": [
+          "公平",
+          "担当"
+        ],
+        "meaning": "平衡的秤盘让事实与感受各有位置，也提醒人说明自己的依据。",
+        "inspiration": "做决定前，把已知道的事实和仍待确认的事各写一条。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "偏差",
+          "复核"
+        ],
+        "meaning": "秤盘倾斜时，换一个角度观察往往能补上遗漏的信息。",
+        "inspiration": "听完另一方的说法，再决定是否修改原先的判断。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-12": {
+      "upright": {
+        "keywords": [
+          "停顿",
+          "换位"
+        ],
+        "meaning": "倒悬的视角让熟悉的风景改变方向，一次暂停也可以带来发现。",
+        "inspiration": "把手头的问题画出来，试着从旁观者的位置看一遍。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "停滞",
+          "界限"
+        ],
+        "meaning": "等待太久时，原本的休息也可能悄悄变成负担。",
+        "inspiration": "给一件搁置的事定个回看的时间，到时再做小决定。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-13": {
+      "upright": {
+        "keywords": [
+          "告别",
+          "转变"
+        ],
+        "meaning": "蜕去的旧壳与新开的花，描绘了阶段之间的交替。",
+        "inspiration": "整理一个抽屉，给想留下的东西重新安排位置。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "留恋",
+          "过渡"
+        ],
+        "meaning": "告别熟悉的安排需要时间，放慢一点也有意义。",
+        "inspiration": "为一件已经结束的事写一句感想，收好相关纪念。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-14": {
+      "upright": {
+        "keywords": [
+          "平衡",
+          "调和"
+        ],
+        "meaning": "两只杯子之间流动的水，象征不断微调的分寸感。",
+        "inspiration": "在专注工作和休息之间安排一次短短的停顿。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "过量",
+          "调整"
+        ],
+        "meaning": "当有些事情占满杯子，别的需要就不容易被看见。",
+        "inspiration": "从今天的安排里减去一个可推迟的小任务。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-15": {
+      "upright": {
+        "keywords": [
+          "依附",
+          "习惯"
+        ],
+        "meaning": "盒边松开的链环提醒人，熟悉的吸引力也可以被认真观察。",
+        "inspiration": "留意一次下意识打开手机的时刻，想想当时真正想做什么。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "觉察",
+          "自主"
+        ],
+        "meaning": "看清一个反复出现的模式，就多了一次自己选择的机会。",
+        "inspiration": "为一个想调整的习惯准备方便执行的替代动作。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-16": {
+      "upright": {
+        "keywords": [
+          "发现",
+          "重整"
+        ],
+        "meaning": "观星塔顶透进一道光，让习以为常的结构显出了新的轮廓。",
+        "inspiration": "检查一项计划原先所依赖的条件，把变化的部分标出来。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "迟疑",
+          "修补"
+        ],
+        "meaning": "面对结构上的变化，人有时需要先找到一个稳妥的着手处。",
+        "inspiration": "挑一个可以轻松修补的小问题，约好处理的具体时间。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-17": {
+      "upright": {
+        "keywords": [
+          "希望",
+          "更新"
+        ],
+        "meaning": "池边的星光落在缓缓扩散的水纹上，让安静也有了方向。",
+        "inspiration": "睡前记下一件今天仍让你愿意期待的小事。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "低落",
+          "陪伴"
+        ],
+        "meaning": "薄云遮住星点时，仍可以从很小的事情里获得一点支撑。",
+        "inspiration": "从一首熟悉的歌或一段轻松的散步开始休息。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-18": {
+      "upright": {
+        "keywords": [
+          "朦胧",
+          "想象"
+        ],
+        "meaning": "月光下的小路轮廓柔和，提醒人给尚不明确的事情留一点空间。",
+        "inspiration": "把猜测记在一边，列出一个可以实际核对的小问题。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "明朗",
+          "释怀"
+        ],
+        "meaning": "雾慢慢散开，原先混在一起的感受也有机会逐渐分清。",
+        "inspiration": "重读一段让你困惑的信息，标出如今更清楚的地方。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-19": {
+      "upright": {
+        "keywords": [
+          "明快",
+          "活力"
+        ],
+        "meaning": "向日葵把花盘朝向光亮，画面里有自然流露的欢喜。",
+        "inspiration": "和朋友分享今天让你忍不住笑的一件小事。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "放缓",
+          "小确幸"
+        ],
+        "meaning": "活力有高低，安静日子里的快乐也可能很细小。",
+        "inspiration": "找个有自然光的位置坐一会儿，给自己留一段轻松的时间。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-20": {
+      "upright": {
+        "keywords": [
+          "回顾",
+          "觉醒"
+        ],
+        "meaning": "远处的号声像一次邀请，让人停下来回看走过的路。",
+        "inspiration": "翻看以前的一条笔记，写下今天与当时想法的一个差别。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "宽容",
+          "自省"
+        ],
+        "meaning": "回想过去时，为当时的自己留一点理解，可以听见更多细节。",
+        "inspiration": "把对自己的一句苛责，改写成一条具体、温和的提醒。",
+        "translation": "lxm-zh-v1"
+      }
+    },
+    "major-21": {
+      "upright": {
+        "keywords": [
+          "圆满",
+          "整合"
+        ],
+        "meaning": "环形枝叶围起一支完整的舞，让沿途的片段有了共同的位置。",
+        "inspiration": "完成一件小事后，花一分钟记录哪些做法值得保留。",
+        "translation": "lxm-zh-v1"
+      },
+      "reversed": {
+        "keywords": [
+          "收尾",
+          "衔接"
+        ],
+        "meaning": "圆环还留着一小段空处，也给最后的整理留出了时间。",
+        "inspiration": "从待办里挑一件只差最后一步的事，为它收个尾。",
+        "translation": "lxm-zh-v1"
+      }
+    }
+  }
+}

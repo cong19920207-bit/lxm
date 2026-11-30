@@ -1,0 +1,58 @@
+.metric-help {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #395a72;
+  cursor: pointer;
+}
+.metric-help > span {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #9bafbd;
+  border-radius: 50%;
+  background: white;
+  font: 600 13px/1 Arial, sans-serif;
+  letter-spacing: normal;
+}
+.metric-help:hover > span, .metric-help:focus-visible > span {
+  border-color: currentColor;
+  background: #edf5fa;
+}
+.metric-help:focus-visible { outline: 2px solid currentColor; }
+@media (pointer: coarse) {
+  .metric-help { width: 30px; height: 30px; }
+}
+
+.metric-help-dialog {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100% - 32px));
+  height: fit-content;
+  max-height: 85vh;
+  max-height: 85dvh;
+  overflow: auto;
+  padding: 22px;
+  border: 0;
+  border-radius: 12px;
+  background: white;
+  color: #273344;
+  box-shadow: 0 10px 45px #14213c40;
+  line-height: 1.7;
+}
+.metric-help-dialog::backdrop { background: #13223b68; }
+.metric-help-dialog h3 { margin: 0; }
+.metric-help-dialog p { margin: 10px 0; }

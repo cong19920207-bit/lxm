@@ -8,10 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGES_DIR = ROOT / "admin" / "pages"
 
 EXPECTED_PAGES = {
-    "accounts.html", "agent-aware.html", "agent-rules.html",
+    "accounts.html", "agent-aware.html", "agent-rules.html", "bgm.html",
     "chat-prompt-agent.html", "chat-prompt-step15.html",
     "chat-prompt-step3.html", "chat-prompt-step8.html", "dashboard.html",
-    "data-report.html", "diary-history.html", "diary-rules.html",
+    "data-report.html", "report-usage.html", "report-user.html", "report-conversation.html",
+    "report-feature.html", "report-ai.html", "visitor-devices.html", "diary-history.html", "diary-rules.html",
     "error.html", "feed-comments.html", "feed-posts.html", "knowledge.html",
     "life-feed-global.html", "life-feed-prompts.html", "life-feed-system.html",
     "life-plan.html", "login.html", "memory-rules.html", "operation-logs.html",
@@ -26,19 +27,31 @@ PUBLIC_PAGES = {"login.html", "error.html"}
 
 def _source(page: str) -> str:
     source = (PAGES_DIR / page).read_text(encoding="utf-8")
+    if page.startswith("report-"):
+        report_script = "usage-report" if page == "report-usage.html" else "legacy-report"
+        for script in ("report-page", report_script):
+            source += (ROOT / "admin/static/js" / f"{script}.js").read_text(encoding="utf-8")
+    if page == "visitor-devices.html":
+        source += (ROOT / "admin/static/js/visitor-analytics.js").read_text(encoding="utf-8")
     if page == "voice-config.html":
         source += (ROOT / "admin/static/js/voice-config-admin.js").read_text(
             encoding="utf-8"
         )
+    if page == "bgm.html":
+        source += (ROOT / "admin/static/js/bgm-admin.js").read_text(encoding="utf-8")
+        source += (ROOT / "admin/static/js/bgm-upload-admin.js").read_text(encoding="utf-8")
+        source += (ROOT / "admin/static/js/bgm-directory-admin.js").read_text(encoding="utf-8")
+        source += (ROOT / "admin/static/js/bgm-cover-admin.js").read_text(encoding="utf-8")
     return source
 
 
 def test_step040_exact_36_page_inventory_and_public_page_boundary():
     actual = {path.name for path in PAGES_DIR.glob("*.html")}
     assert actual == EXPECTED_PAGES
-    assert len(actual) == 37
+    assert len(actual) == 43  # Includes the five data report destinations.
 
-    for page in actual - PUBLIC_PAGES:
+    assert "location.replace(" in _source("data-report.html")
+    for page in actual - PUBLIC_PAGES - {"data-report.html"}:
         source = _source(page)
         assert "/admin/static/js/admin-api.js" in source, page
         assert "checkAdminLogin" in source or "initLifeFeedPage" in source, page
@@ -55,7 +68,7 @@ def test_step040_observer_accounts_denied_and_other_business_pages_readable():
     crisis = _source('voice-crisis.html')
     assert "if (getAdminRole() !== 'super_admin')" in crisis
     assert "error.html?type=403" in crisis
-    for page in EXPECTED_PAGES - PUBLIC_PAGES - {"accounts.html", "voice-crisis.html"}:
+    for page in EXPECTED_PAGES - PUBLIC_PAGES - {"accounts.html", "voice-crisis.html", "data-report.html"}:
         source = _source(page)
         assert (
             "adminRequest('GET'" in source
@@ -79,10 +92,10 @@ def test_step040_all_26_non_account_write_pages_have_observer_markers():
         ):
             write_pages.add(page)
 
-    assert len(write_pages) == 27
+    assert len(write_pages) == 31  # Four exporting pages replace the original exporter.
     assert "accounts.html" in write_pages
     business_write_pages = write_pages - {"accounts.html"}
-    assert len(business_write_pages) == 26
+    assert len(business_write_pages) == 30
     for page in business_write_pages:
         assert "data-write-action" in _source(page), page
 

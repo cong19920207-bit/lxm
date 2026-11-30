@@ -166,12 +166,34 @@ async def _run_inactive_reset() -> None:
 
 
 @fenced_scheduler
+async def _run_analytics_coverage():
+    from backend.services.analytics_runtime import check_release
+    from backend.database import async_session_maker
+    await check_release(async_session_maker)
+
+
+@fenced_scheduler
 async def _run_visitor_retention():
     from backend.database import async_session_maker
     from backend.services.visitor_events import utc_now
     from backend.services.visitor_reports import clean
     async with async_session_maker.begin() as db:
         await db.run_sync(clean, utc_now())
+
+
+@fenced_scheduler
+async def _run_daily_star_retention():
+    from backend.database import async_session_maker
+    from backend.services.daily_star_retention import expire
+    async with async_session_maker.begin() as db:
+        await expire(db)
+
+
+@fenced_scheduler
+async def _run_daily_star():
+    from backend.database import async_session_maker
+    from backend.services.daily_star_schedule import tick
+    await tick(async_session_maker)
 
 
 def start_scheduler(diary_hour: int = 0, diary_minute: int = 15) -> None:
@@ -367,9 +389,17 @@ def start_scheduler(diary_hour: int = 0, diary_minute: int = 15) -> None:
         id='pet_birthday_scan_task', name='养宠生日纪念扫描', replace_existing=True,
         max_instances=1, coalesce=True,
     )
+    scheduler.add_job(_run_analytics_coverage, trigger=IntervalTrigger(seconds=45),
+                      id="h5_analytics_coverage", name="核对已验收统计来源", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_run_visitor_retention, trigger=IntervalTrigger(minutes=10),
                       id="h5_visitor_retention", name="访客数据分期清理",
                       replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(_run_daily_star_retention, trigger=CronTrigger(second=0, timezone=ZoneInfo("Asia/Shanghai")),
+                      id="daily_star_retention", name="每日星语跨日清理", replace_existing=True,
+                      max_instances=1, coalesce=True, misfire_grace_time=60)
+    scheduler.add_job(_run_daily_star, trigger=CronTrigger(second=0, timezone=ZoneInfo("Asia/Shanghai")),
+                      id="daily_star_tick", name="每日星语预生成与日切", replace_existing=True,
+                      max_instances=1, coalesce=True, misfire_grace_time=60)
     scheduler.start()
     jobs = scheduler.get_jobs()
     logger.info("[定时任务] 调度器已启动，已注册 %d 个任务", len(jobs))

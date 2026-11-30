@@ -70,7 +70,10 @@ async def create_all_tables() -> None:
     from backend.models.feed_video import FEED_VIDEO_TABLE_NAMES
     from backend.models.feed_video_upload import UPLOAD_TABLE_NAMES
     from backend.models.visitor import VISITOR_TABLE_NAMES, VisitorActivation
+    from backend.models.daily_star_private import STAR_PRIVATE_TABLES
+    from backend.models.daily_star import STAR_PUBLIC_TABLES
     managed_tables = VISITOR_TABLE_NAMES | FEED_VIDEO_TABLE_NAMES | UPLOAD_TABLE_NAMES | VOICE_TABLE_NAMES | memory_tables | CHAT_LIFECYCLE_TABLE_NAMES | BGM_TABLE_NAMES | PET_TABLE_NAMES
+    managed_tables |= STAR_PRIVATE_TABLES | STAR_PUBLIC_TABLES
 
     runtime_tables = [
         table

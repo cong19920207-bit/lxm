@@ -74,7 +74,7 @@ def _relationship(row, instant):
 
 
 async def read_raw_chat_context(*, sessions, environment_id, user_id, identity, current_messages,
-                                current_message_ids=(), current_refs=(), source_channels=(), now=None):
+                                current_message_ids=(), current_refs=(), source_channels=(), now=None, reply_version=None):
     """Close the read session before the first official count, guard or model wait."""
     instant = local_time(now if now is not None else datetime.now(timezone.utc))
     errors = []
@@ -83,7 +83,10 @@ async def read_raw_chat_context(*, sessions, environment_id, user_id, identity, 
         builder = prompts.PromptBuilder(db)
         persona = await builder.resolve_persona()
         errors.extend(persona.errors)
-        system = await builder._load_step5_system_template_raw(errors=errors)
+        from backend.services import step5_reply_config as replies
+        selected = replies.resolve(*reply_version) if reply_version is not None else await replies.active(db)
+        config = config.for_reply(selected)
+        system = selected.content
         row = await db.scalar(select(Relationship).where(Relationship.user_id == user_id))
         history = await read_completed_history(db, user_id, current_message_ids)
         emotion = await read_for_prompt(user_id, db, await get_redis(), errors=errors)

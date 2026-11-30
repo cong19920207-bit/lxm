@@ -29,6 +29,120 @@
   ],
   "documents": [
     {
+      "id": "contract-daily-star-api",
+      "path": "docs/contract/current/daily-star/api.md",
+      "status": "current",
+      "authority": "canonical",
+      "scopes": [
+        "daily-star"
+      ],
+      "keywords": [
+        "每日星语",
+        "星座",
+        "塔罗",
+        "心愿簿",
+        "个人寄语",
+        "星语清理",
+        "xingyu"
+      ],
+      "code_paths": [
+        "backend/routers/daily_star.py",
+        "frontend/pages/xingyu.html",
+        "frontend/templates/xingyu.html",
+        "frontend/static/js/daily-star",
+        "frontend/static/js/pages/xingyu.js"
+      ],
+      "route_prefixes": [
+        "/api/daily-star"
+      ],
+      "depends_on": [
+        "contract-shared-conventions"
+      ],
+      "related_documents": [
+        "contract-daily-star-data",
+        "contract-daily-star-admin",
+        "contract-h5-app-api",
+        "contract-core-user-auth-api",
+        "contract-observability-api"
+      ],
+      "related_td": [],
+      "max_lines": 150,
+      "legacy_order": 1084
+    },
+    {
+      "id": "contract-daily-star-data",
+      "path": "docs/contract/current/daily-star/data.md",
+      "status": "current",
+      "authority": "canonical",
+      "scopes": [
+        "daily-star"
+      ],
+      "keywords": [
+        "star_",
+        "天象快照",
+        "星座预生成",
+        "转写清除",
+        "每日一抽",
+        "心愿统计"
+      ],
+      "code_paths": [
+        "backend/models/daily_star.py",
+        "backend/models/daily_star_private.py",
+        "backend/services/daily_star_runtime.py",
+        "backend/services/daily_star_schedule.py",
+        "backend/services/daily_star_eligibility.py"
+      ],
+      "route_prefixes": [],
+      "depends_on": [
+        "contract-shared-conventions"
+      ],
+      "related_documents": [
+        "contract-daily-star-api",
+        "contract-daily-star-admin",
+        "contract-observability-api"
+      ],
+      "related_td": [],
+      "max_lines": 130,
+      "legacy_order": 1085
+    },
+    {
+      "id": "contract-daily-star-admin",
+      "path": "docs/contract/current/daily-star/admin-ui.md",
+      "status": "current",
+      "authority": "canonical",
+      "scopes": [
+        "daily-star"
+      ],
+      "keywords": [
+        "星语后台",
+        "公共星语发布",
+        "牌库撤回",
+        "敏感词库",
+        "试跑",
+        "星语审计"
+      ],
+      "code_paths": [
+        "admin/pages/daily-star.html",
+        "backend/routers/admin/daily_star.py",
+        "backend/services/daily_star_admin.py"
+      ],
+      "route_prefixes": [
+        "/api/admin/daily-star"
+      ],
+      "depends_on": [
+        "contract-shared-auth-rbac",
+        "contract-shared-conventions"
+      ],
+      "related_documents": [
+        "contract-daily-star-api",
+        "contract-daily-star-data",
+        "contract-admin-security-api"
+      ],
+      "related_td": [],
+      "max_lines": 140,
+      "legacy_order": 1086
+    },
+    {
       "id": "docs-index",
       "path": "docs/INDEX.md",
       "status": "current",

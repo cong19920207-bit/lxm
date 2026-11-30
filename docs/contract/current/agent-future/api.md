@@ -64,6 +64,8 @@ VOICE_FOLLOWUP由独立voice_followup_job产生，通过既有agent_message未�
 
 正常保存及独立 fallback 均经 future_lifecycle.commit_success：准入起点+180秒固定，原owner/epoch/marker/槽资格和新鲜DB UTC最终CAS。正常ACK在异步清理前同步通知；未知仅同marker及D前decision权威确认后，在结果/效果metadata写与退出await前通知；原worker快照回调保留至外层核实。未确认不清槽、不重新生成。
 
+到期领取时冻结当时已发布的 Step 5 正文、型号、思考开关及强度、联网策略和版本。创建槽后的发布可在领取时生效，已领取的消费沿用原版本至投递。预约改写固定为 `doubao-seed-2-1-lite-260915` 并显式关闭思考，生成按冻结型号计数并发送相应思考参数。允许联网时使用同版的按需搜索设置。普通投递用 `success_kind=normal` 关联同次消费与用户时间线。预约生成与文字回复共用模型请求时限及受控发送规则，见[文字生成契约](../chat-emotion/api.md#m8-retrieval-consumption)。预约投递与后续 Step 6 的结果分别记录，见[效果恢复及清后保护](data.md#future-effects)。
+
 `step8_memory_pipeline` 使用自身 future_action，source=step8，接四路改写/双召回/重排、同源Prompt、官方counter、SQL reserve及GuardedModelClient，45+45各取原D较早者；共享最终选入/正文/使用保护见[召回消费](../chat-emotion/api.md#m8-retrieval-consumption)。普通Agent/P0～P4保留原算法、预算、TopK、模型及兜底用途。
 
 normal 成功保持Step6一次、normal_decay原概率与pt上限3、Handler独立pt上限3以及原agent计数；fallback只有原Handler pt/计数，原人格风险文案/触发不改。SQL effect唯一身份及对应数值写同事务，成功不因后置收尾失败反转；持久恢复边界见[Future数据](data.md#future-effects)。

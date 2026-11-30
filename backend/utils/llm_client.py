@@ -3,6 +3,8 @@
 
 import json
 import logging
+from backend.utils.ark_reply_options import reply_options
+from backend.utils.model_observation import observe
 import time
 from collections.abc import AsyncGenerator
 
@@ -113,7 +115,7 @@ class LLMClient:
 
         raise last_error or RuntimeError("LLM 流式调用失败")
 
-    async def chat_sync(self, prompt: str, timeout_sec: float | None = None) -> str:
+    async def chat_sync(self, prompt: str, timeout_sec: float | None = None, *, model=None, stage=None) -> str:
         """
         非流式调用 LLM，返回完整文本。
         自动重试2次，指数退避。
@@ -122,12 +124,26 @@ class LLMClient:
             prompt: 完整 prompt
             timeout_sec: 单次请求超时（秒）；None 时使用 get_llm_timeout_seconds()（默认 45）
         """
+        data = await self.chat_completion(prompt, timeout_sec=timeout_sec, model=model)
+        if stage:
+            observe(stage, model, None, data)
+        choices = data.get("choices", [])
+        return choices[0].get("message", {}).get("content", "") if choices else ""
+
+    async def chat_completion(self, prompt: str, *, model=None, thinking=None, reasoning_effort='default',
+                              web_search_enabled=False, timeout_sec=None):
+        """Return the provider envelope. Shared callers keep their original request shape."""
+        body = self._build_body(prompt, stream=False)
+        if model is not None:
+            body["model"] = model
+        body.update(reply_options(thinking, reasoning_effort, web_search_enabled))
         effective_timeout = (
             timeout_sec if timeout_sec is not None else get_llm_timeout_seconds()
         )
         last_error: Exception | None = None
 
-        for attempt in range(1 + LLM_MAX_RETRIES):
+        # A search may already have executed when the response times out.
+        for attempt in range(1 if web_search_enabled else 1 + LLM_MAX_RETRIES):
             if attempt > 0:
                 delay = LLM_RETRY_BASE_DELAY * attempt
                 logger.warning(
@@ -143,7 +159,7 @@ class LLMClient:
                 response = await client.post(
                     f"{get_volc_endpoint()}/chat/completions",
                     headers=self._build_headers(),
-                    json=self._build_body(prompt, stream=False),
+                    json=body,
                     timeout=effective_timeout,
                 )
                 response.raise_for_status()
@@ -151,10 +167,7 @@ class LLMClient:
                 elapsed = time.monotonic() - start_time
                 logger.info("LLM 非流式调用完成，耗时 %.2fs", elapsed)
 
-                choices = data.get("choices", [])
-                if choices:
-                    return choices[0].get("message", {}).get("content", "")
-                return ""
+                return data
 
             except (httpx.HTTPStatusError, httpx.RequestError, httpx.TimeoutException) as e:
                 elapsed = time.monotonic() - start_time

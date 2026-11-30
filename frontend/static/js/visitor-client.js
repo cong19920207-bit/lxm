@@ -6,6 +6,10 @@
   let opening, channel, connection, readyId, retryTimer, draining = false;
   let hidden = document.hidden, lastReturn = 0, lastAction = 0, trailingAction, trailingTimer, restoreReload = false;
   const outstanding = new Map();
+  let firstNavigation, initialReceipt, documentOpenId, currentPage, reference;
+  let arrivalEpoch = 0, observedEpoch = -1;
+  let foregroundStart = null;
+  let browserId = null;
   function uuid() {
     const bytes = new Uint8Array(16);
     if (window.crypto?.getRandomValues) window.crypto.getRandomValues(bytes);
@@ -65,7 +69,7 @@
   }
   function entry() {
     if (channel === 'public') return 'public/feed';
-    const match = location.pathname.match(/^\/pages\/(index|chat|feed|diary|memory|relationship|settings|login|pet)\.html$/);
+    const match = location.pathname.match(/^\/pages\/(index|chat|feed|diary|memory|relationship|settings|login|pet|xingyu)\.html$/);
     return 'main/' + (match ? match[1] : (document.querySelector('meta[name="lxm-initial-page"]')?.content || 'index'));
   }
   function profile() {
@@ -151,6 +155,7 @@
   async function openPage() {
     const token = accessToken(), at = new Date().toISOString(), page = entry(), sampled = profile();
     const reference = { event_id: uuid(), occurred_at: at, entry: page, visitor_id: await readyId };
+    documentOpenId = reference.event_id;
     const row = { ...reference, kind: 'open', profile: sampled, nextAttempt: Date.now() + 12000 };
     await save(row);
     // Captured credentials live only in this call. Retries carry the original
@@ -158,9 +163,99 @@
     const context = await post('open-context', reference, token);
     if (context?.witness) { row.witness = context.witness; await save(row); }
     if (!(await deliver(row, false, token))) schedule();
+    else if (!reference.visitor_id) {
+      try { sessionStorage.setItem('lxm-visitor-document-open', reference.event_id); } catch (_) {}
+    }
+  }
+  function foreground() {
+    return !document.hidden && !document.prerendering;
+  }
+  function visiblePage() {
+    return foreground() && currentPage && !window.AppShell?.services.entry?.pending;
+  }
+  function beginForeground() {
+    if (!foreground() || initialReceipt) return;
+    initialReceipt = firstNavigation === 'open' ? openPage().catch(() => {}) : signal(firstNavigation);
+  }
+  function pageVisible(page) {
+    finishInterval(false);
+    currentPage = page;
+    reference = null;
+    arrivalEpoch++;
+    window.dispatchEvent(new Event('lxm-visitor-context'));
+    scheduleArrival();
+  }
+  function scheduleArrival() {
+    if (!visiblePage()) return;
+    const epoch = arrivalEpoch;
+    requestAnimationFrame(() => {
+      if (epoch !== arrivalEpoch || observedEpoch === epoch || !visiblePage()) return;
+      observedEpoch = epoch;
+      reference = sendArrival(currentPage, accessToken(), Date.now());
+      window.dispatchEvent(new Event('lxm-visitor-arrival'));
+      beginInterval();
+    });
+  }
+  function beginInterval() {
+    if (foregroundStart === null && reference && visiblePage() && document.hasFocus() && channel === 'main') {
+      foregroundStart = Date.now();
+    }
+  }
+  function finishInterval(continueReading) {
+    const start = foregroundStart, end = Date.now();
+    const anchor = reference, page = currentPage;
+    foregroundStart = null;
+    if (start !== null && end > start && end - start <= 45000 && anchor) {
+      // Never invent an interval across a suspended or throttled timer.
+      const eventId = uuid();
+      void Promise.resolve(anchor).then(ref => {
+        if (!ref) return;
+        return post('events', {event_id: eventId, kind: 'observe', action: 'foreground', entry: page,
+          visitor_id: ref.visitor_id, parent_event_id: ref.event_id,
+          occurred_at: new Date(end).toISOString(), interval_start: new Date(start).toISOString()}, null);
+      });
+    }
+    if (continueReading) beginInterval();
+  }
+  async function sendArrival(page, token, at) {
+    const visitor = await readyId;
+    const row = { event_id: uuid(), visitor_id: visitor, kind: 'observe', action: 'page_seen',
+      entry: page, occurred_at: new Date(at).toISOString() };
+    if (!visitor) {
+      if (!token) return null;
+      await initialReceipt;
+      let parent = documentOpenId;
+      if (!parent) {
+        try { parent = sessionStorage.getItem('lxm-visitor-document-open'); } catch (_) {}
+      }
+      if (!parent) return null;
+      row.parent_event_id = parent;
+    }
+    const response = await post('events', row, token);
+    return response?.received && visitor ? { event_id: row.event_id, visitor_id: visitor, entry: page } : null;
+  }
+  async function observe(action, subjectId) {
+    if (!visiblePage()) return false;
+    const at = new Date().toISOString(), page = currentPage, token = accessToken();
+    const visitor = await readyId;
+    if (!visitor) return false;
+    const row = { event_id: uuid(), visitor_id: visitor, kind: 'observe', action, entry: page, occurred_at: at };
+    if (subjectId !== undefined) row.subject_id = subjectId;
+    return !!(await post('events', row, token))?.received;
+  }
+  function chatReference() {
+    const token = accessToken();
+    if (!browserId || !token || !visiblePage() || currentPage !== 'main/chat') return undefined;
+    const eventId = uuid(), at = Date.now();
+    void signal('interaction', token, at, currentPage);
+    void post('events', {event_id: eventId, visitor_id: browserId, kind: 'observe', action: 'chat_speech',
+      entry: currentPage, occurred_at: new Date(at).toISOString()}, token);
+    return {event_id: eventId, visitor_id: browserId};
   }
   async function signal(kind, token = accessToken(), at = Date.now(), page = entry()) {
-    if (!opening || (channel === 'public' && kind === 'identity')) return false;
+    if (!opening || (!foreground() && kind !== 'identity' && kind !== 'interaction') ||
+        (channel === 'public' && kind === 'identity')) return false;
+    if (kind === 'identity') window.dispatchEvent(new Event('lxm-visitor-context'));
     const visitor = await readyId;
     if (!visitor) return false;
     const result = await post('events', { event_id: uuid(), visitor_id: visitor, kind, entry: page,
@@ -188,7 +283,9 @@
   function returned() {
     if (restoreReload) return;
     const now = Date.now();
-    if (now - lastReturn > 500) void signal('return');
+    if (!initialReceipt) beginForeground();
+    else if (now - lastReturn > 500) void signal('return');
+    if (now - lastReturn > 500 && currentPage) pageVisible(currentPage);
     lastReturn = now;
     void drain();
   }
@@ -220,13 +317,21 @@
     opening = true;
     channel = mode;
     connection = openStorage();
-    readyId = persistentId();
-    const first = priorNavigation();
-    if (first === 'open') void openPage().catch(() => {});
-    else void signal(first);
+    readyId = persistentId().then(value => { browserId = value; return value; });
+    firstNavigation = priorNavigation();
+    beginForeground();
+    if (!window.AppShell) pageVisible(entry());
+    addEventListener('home-startup-change', scheduleArrival);
+    document.addEventListener('prerenderingchange', () => { beginForeground(); scheduleArrival(); });
+    if (mode === 'main') {
+      addEventListener('focus', beginInterval);
+      addEventListener('blur', () => finishInterval(false));
+      setInterval(() => finishInterval(true), 15000);
+    }
     void drain();
     addEventListener('online', () => void drain());
     addEventListener('pagehide', () => {
+      finishInterval(false);
       flushAction();
       try { sessionStorage.setItem('lxm-visitor-departed', location.pathname); } catch (_) {}
     });
@@ -236,7 +341,7 @@
       if (!document.hidden) returned();
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { hidden = true; flushAction(); }
+      if (document.hidden) { hidden = true; finishInterval(false); flushAction(); }
       else if (hidden) { hidden = false; returned(); }
     });
     for (const name of ['pointerup', 'keydown', 'wheel']) document.addEventListener(name, action, { passive: true });
@@ -249,7 +354,8 @@
       restoreReload = true;
     } catch (_) { /* A restored document can still report its foreground transition. */ }
   }
-  window.LxmVisitor = { start, signal, profile, prepareRestoreReload };
+  window.LxmVisitor = { start, signal, observe, pageVisible, chatReference, currentReference: () => reference,
+    profile, prepareRestoreReload };
   const mode = document.currentScript?.dataset.visitorEntry;
   if (mode === 'main' || mode === 'public') start(mode);
 })();

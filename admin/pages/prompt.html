@@ -45,15 +45,6 @@
       <a class="btn btn-default btn-sm" href="/admin/pages/step5-5-switch.html">Step5.5 总开关</a>
       <button type="button" class="btn btn-default" id="btn-test-open" data-write-action>在线测试（模拟记忆）</button>
     </div>
-    <p class="hint-mini">
-      Step5 System 对应 <code>step5_system_prompt</code>；Step5.5 六段对应 <code>step5_5_prompt_fragments</code>。
-      在线测试使用旧版 Prompt 构建器和模拟记忆；可勾选 Step5 System 草稿。路由判定请使用「记忆查询路由」中的真实诊断。
-    </p>
-    <p class="hint-mini" style="color:#d46b08;background:#fff7e6;padding:8px 10px;border-radius:4px;border:1px solid #ffd591">
-      <strong>关于「发布」按钮：</strong>仅保存草稿不会启用发布。请先点击上方「<strong>在线测试（模拟记忆）</strong>」，填写测试输入并点「开始测试」；右侧出现<strong>非空的 AI 回复</strong>后，「发布 Step5」与「发布 Step5.5」才会自动变为可点。
-      若您再次编辑 Step5 正文或 Step5.5 任意片段，发布会重新锁定，需再跑一次在线测试。
-    </p>
-
     <section id="pane-router" role="tabpanel" aria-labelledby="tab-router" style="display:none">
       <section class="router-card router-overview" aria-labelledby="router-overview-title">
         <div class="router-section-heading">
@@ -70,7 +61,7 @@
           <div class="router-model-fields">
             <div><label class="router-model-label" for="router-model-profile">判定模型</label>
               <select class="form-control" id="router-model-profile">
-                <option value="inherit_reply">豆包 Lite（跟随主回复模型）</option>
+                <option value="inherit_reply">跟随环境默认模型</option>
                 <option value="deepseek-flash">DeepSeek Flash</option>
               </select>
             </div>
@@ -135,6 +126,19 @@
         <span id="st5-left">加载中…</span>
         <span id="st5-right"></span>
       </div>
+      <p id="step5-active-model"></p>
+      <details><summary>当前生效正文</summary><pre id="step5-active-content" style="white-space:pre-wrap"></pre></details>
+      <div class="router-model-fields">
+        <div><label for="step5-model">回复模型</label><select id="step5-model" class="form-control" data-write-action></select></div>
+        <div><label for="step5-thinking">思考档位</label><select id="step5-thinking" class="form-control" data-write-action>
+          <option value="off">关闭</option><option value="default">开启 · 模型默认</option>
+          <option value="low">低</option><option value="medium">中</option><option value="high">高</option>
+        </select></div>
+        <label><input id="step5-search" type="checkbox" data-write-action> 允许按需联网搜索</label>
+      </div>
+      <p class="hint-mini">文字主回复和到期预约消息共用以上设置。启用联网的草稿需用公开资料问题测出实际搜索次数后发布。</p>
+      <p class="hint-mini" id="step5-edit-state" role="status"></p>
+      <label for="ta-step5">系统正文</label>
       <textarea id="ta-step5" data-write-action class="form-control" rows="22" style="font-family:monospace;font-size:13px"></textarea>
       <div class="form-actions" style="margin-top:12px">
         <button type="button" class="btn btn-default" id="btn-save-step5" data-write-action>保存 Step5 草稿</button>
@@ -185,17 +189,17 @@
 <div id="prompt-test-modal" class="modal-overlay" aria-hidden="true">
   <div class="modal-content modal-prompt-test" onclick="event.stopPropagation()">
     <div class="modal-header">
-      <h3>在线测试 · 旧版 Prompt 与模拟记忆</h3>
+      <h3>在线测试 · 模拟记忆</h3>
       <button type="button" class="btn btn-link" id="prompt-test-close">✕</button>
     </div>
     <div class="modal-body">
       <div class="prompt-test-grid">
         <div class="prompt-test-col">
           <div class="form-item">
-            <label>使用草稿中的 Step5 System</label>
-            <label><input type="radio" name="prompt-use-draft" data-write-action value="1"> 是</label>
+            <label>测试配置</label>
+            <label><input type="radio" name="prompt-use-draft" data-write-action value="1"> 已保存草稿</label>
             &nbsp;
-            <label><input type="radio" name="prompt-use-draft" data-write-action value="0" checked> 否（当前生效）</label>
+            <label><input type="radio" name="prompt-use-draft" data-write-action value="0" checked> 当前生效版</label>
           </div>
           <div class="form-item">
             <label>关系等级</label>
@@ -266,7 +270,8 @@
   var meta5 = { version: 0, has_draft: false };
   var meta55 = { version: 0, has_draft: false };
   var frag55 = {};
-  var snap5 = '';
+  var saved5 = null;
+  var canPublish5 = false;
   var snap55 = {};
   var activeF55 = 'system';
   var testPassed = false;
@@ -279,7 +284,6 @@
 
   function setTestPassed(v) {
     testPassed = !!v;
-    document.getElementById('btn-pub-step5').disabled = !testPassed;
     document.getElementById('btn-pub-f55').disabled = !testPassed;
   }
 
@@ -374,24 +378,46 @@
     }
   }
 
+  function edit5() {
+    var mode = document.getElementById('step5-thinking').value;
+    return {content: document.getElementById('ta-step5').value,
+      model_id: document.getElementById('step5-model').value, thinking_enabled: mode !== 'off',
+      reasoning_effort: mode === 'off' ? 'default' : mode, web_search_enabled: document.getElementById('step5-search').checked};
+  }
+
+  function replyModeLabel(config) {
+    var effort = {default:'开启 · 模型默认', low:'低', medium:'中', high:'高'};
+    return '思考 ' + (config.thinking_enabled ? effort[config.reasoning_effort || 'default'] : '关闭') +
+      ' · 联网 ' + (config.web_search_enabled ? '允许按需搜索' : '关闭');
+  }
+
+  function refreshPublish5() {
+    var edits = edit5();
+    var changed = saved5 && Object.keys(edits).some(k => edits[k] !== saved5[k]);
+    var writable = getAdminRole() !== 'observer';
+    document.getElementById('btn-pub-step5').disabled = !writable || !canPublish5 || !!changed;
+    document.getElementById('step5-edit-state').textContent = changed ? '有未保存的修改' :
+      meta5.has_draft ? (canPublish5 ? '已保存草稿 · 测试通过' : '已保存草稿 · 需要测试') : '当前显示生效配置';
+  }
+
   async function loadStep5() {
     var r = await adminRequest('GET', '/api/admin/prompt/step5');
-    var d = r && r.data;
-    if (!d) return;
-    meta5.version = d.version || 0;
-    meta5.has_draft = !!d.has_draft;
-    document.getElementById('ta-step5').value = d.content || '';
-    snap5 = document.getElementById('ta-step5').value;
+    if (!r || r.code !== 0 || !r.data) return;
+    var d = r.data;
+    meta5 = d;
+    saved5 = d.draft ? d.draft.config_value : d;
+    canPublish5 = !!(d.draft && d.draft.tested);
+    var select = document.getElementById('step5-model');
+    select.replaceChildren(...d.models.map(m => new Option(m,m)));
+    select.value = saved5.model_id;
+    document.getElementById('step5-thinking').value = saved5.thinking_enabled ? (saved5.reasoning_effort || 'default') : 'off';
+    document.getElementById('step5-search').checked = saved5.web_search_enabled;
+    document.getElementById('ta-step5').value = saved5.content;
+    document.getElementById('step5-active-content').textContent = d.content;
+    document.getElementById('step5-active-model').textContent = d.model_id + ' · ' + replyModeLabel(d);
+    document.querySelector('input[name="prompt-use-draft"][value="1"]').disabled = !d.has_draft;
     bar5();
-    var dr = await adminRequest('GET', '/api/admin/prompt/step5/draft');
-    if (dr && dr.code === 0 && dr.data && dr.data.config_value) {
-      var cv = dr.data.config_value;
-      var c = typeof cv === 'object' && cv.content != null ? cv.content : '';
-      if (c) {
-        document.getElementById('ta-step5').value = String(c);
-        snap5 = document.getElementById('ta-step5').value;
-      }
-    }
+    refreshPublish5();
   }
 
   async function loadStep55() {
@@ -413,12 +439,15 @@
     }
   }
 
-  document.getElementById('ta-step5').addEventListener('input', function () { setTestPassed(false); });
+  ['ta-step5','step5-model','step5-thinking','step5-search'].forEach(id => {
+    document.getElementById(id).addEventListener('input', refreshPublish5);
+    document.getElementById(id).addEventListener('change', refreshPublish5);
+  });
 
   document.getElementById('btn-save-step5').onclick = async function () {
     var c = document.getElementById('ta-step5').value.trim();
     if (!c) { showToast('内容不能为空', 'error'); return; }
-    var r = await adminRequest('PUT', '/api/admin/prompt/step5/draft', { content: c });
+    var r = await adminRequest('PUT', '/api/admin/prompt/step5/draft', edit5());
     if (r && r.code === 0) { showToast('Step5 草稿已保存。需先完成顶部「在线测试」后，发布按钮才会启用', 'success'); await loadStep5(); }
   };
 
@@ -453,9 +482,10 @@
   };
 
   function publishStep5() {
-    showConfirmInput('发布 Step5', '将立即影响主链 Step5 System 模块', '确认发布', async function () {
-      var r = await adminRequest('POST', '/api/admin/prompt/step5/publish', { confirm_text: 'CONFIRM', test_passed: true });
+    showConfirmInput('发布 Step5', '新开始的文字回复和到期预约消息将使用此版本。', '确认发布', async function () {
+      var r = await adminRequest('POST', '/api/admin/prompt/step5/publish', { confirm_text: 'CONFIRM', test_passed: true, revision: meta5.draft.revision });
       if (r && r.code === 0) { showToast('发布成功', 'success'); location.reload(); }
+      else { canPublish5 = false; refreshPublish5(); showToast(r?.message || '发布失败，请重新加载草稿并测试', 'error'); }
     });
   }
 
@@ -501,7 +531,9 @@
     var r = await adminRequest('GET', url);
     if (!r || r.code !== 0) return;
     document.getElementById('prompt-view-title').textContent = 'V' + ver;
-    document.getElementById('prompt-view-pre').textContent = JSON.stringify(r.data.content, null, 2);
+    var v = r.data.content;
+    document.getElementById('prompt-view-pre').textContent = prefix === '5' ?
+      v.model_id + ' · ' + replyModeLabel(v) + '\n\n' + v.content : JSON.stringify(v, null, 2);
     document.getElementById('prompt-view-modal').classList.add('show');
   }
 
@@ -527,6 +559,7 @@
 
   /* ----- 在线测试（复用原逻辑） ----- */
   function openTestModal() {
+    document.querySelector('input[name="prompt-use-draft"][value="'+(meta5.has_draft ? '1' : '0')+'"]').checked = true;
     document.getElementById('prompt-test-modal').classList.add('show');
     document.getElementById('prompt-test-placeholder').style.display = 'block';
     document.getElementById('prompt-test-result').style.display = 'none';
@@ -546,6 +579,19 @@
     document.getElementById('prompt-test-placeholder').style.display = 'none';
     var box = document.getElementById('prompt-test-result');
     box.style.display = 'block';
+    var info = d.test_result || {};
+    var label = (info.source === 'draft' ? '已保存草稿' : '生效 V' + info.version) +
+      ' · 请求 ' + (info.request_model || '—') + ' · ' + replyModeLabel(info) +
+      ' · 搜索次数 ' + (info.web_search_count == null ? (info.web_search_enabled ? '供应方未返回' : '未请求') : info.web_search_count) +
+      ' · 供应方返回 ' + (info.provider_model || '未返回') +
+      (info.reasoning_tokens == null ? '' : ' · 思考用量 ' + info.reasoning_tokens + ' token');
+    canPublish5 = !!(info.publish_ready && meta5.draft && meta5.draft.revision === info.revision);
+    refreshPublish5();
+    setTestPassed(info.success === true && !info.error);
+    if (!info.success) {
+      box.textContent = label + ' · ' + (info.error || '测试未通过');
+      return;
+    }
     var pm = d.persona_match || {};
     var total = pm.total_score != null ? pm.total_score : 0;
     var level = pm.level || '低';
@@ -553,6 +599,11 @@
     var tok = Math.ceil((d.full_prompt || '').length * 1.5);
     var safe = d.content_safety || {};
     var html = '';
+    html += '<p>' + escapeHtml(label) + '</p>';
+    if (info.error) html += '<p>' + escapeHtml(info.error) + '</p>';
+    (info.search_sources || []).forEach(source => {
+      html += '<p>引用来源 · ' + escapeHtml(source.title) + ' ' + escapeHtml(source.url) + '</p>';
+    });
     html += '<div class="ai-reply-bubble"><strong>AI 回复（messages 合并）</strong><br>' + escapeHtml(d.ai_reply || '') + '</div>';
     html += '<div style="margin-bottom:8px"><span class="tag ' + tagClass + '">' + escapeHtml(level) + '</span> 总分 ' + total + '</div>';
     html += (safe.is_safe === false) ? '<div style="color:var(--danger)">内容安全：' + escapeHtml(safe.reason || '') + '</div>' : '<div style="color:#52c41a">内容安全：通过</div>';
@@ -565,13 +616,13 @@
       var open = pre.style.display !== 'block';
       pre.style.display = open ? 'block' : 'none';
     };
-    if (d.ai_reply != null && String(d.ai_reply).trim() !== '') setTestPassed(true);
-    else setTestPassed(false);
+
   }
 
   document.getElementById('btn-run-test').onclick = async function () {
     var input = (document.getElementById('prompt-test-input').value || '').trim();
     if (!input) { showToast('请填写测试输入', 'error'); return; }
+    canPublish5 = false; refreshPublish5();
     setTestPassed(false);
     var btn = document.getElementById('btn-run-test');
     btn.disabled = true;
@@ -588,7 +639,7 @@
     if (!r || r.code !== 0) {
       document.getElementById('prompt-test-placeholder').style.display = 'none';
       document.getElementById('prompt-test-result').style.display = 'block';
-      document.getElementById('prompt-test-result').innerHTML = '<div class="alert alert-error">测试失败</div>';
+      document.getElementById('prompt-test-result').textContent = r?.message || '测试失败';
       return;
     }
     renderTestResult(r.data || {});
@@ -688,6 +739,6 @@
 })();
 </script>
 <script src="/admin/static/js/memory-admin-common.js"></script>
-<script src="/admin/static/js/memory-router-config.js?v=20261113-3"></script>
+<script src="/admin/static/js/memory-router-config.js?v=20261130-1"></script>
 </body>
 </html>

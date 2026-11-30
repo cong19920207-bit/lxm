@@ -287,8 +287,10 @@ async def _execute_llm_bundle(user_id: int, generation_id: str) -> None:
     from backend.services.memory_business_guard import enter_business_epoch, business_epoch
     token = business_epoch.set(await enter_business_epoch(async_session_maker))
     try:
-        handle = await life.claim(user_id,generation_id)
+        handle = await life.claim(user_id,generation_id, freeze_reply=True)
         if handle is None:return
+        from backend.utils.model_observation import execution
+        scope = execution.set((handle.generation_id, handle.reply_version[1]))
         worker=asyncio.current_task()
         pulse=asyncio.create_task(heartbeat(handle,worker))
         try:
@@ -303,6 +305,7 @@ async def _execute_llm_bundle(user_id: int, generation_id: str) -> None:
             await life.reconcile(user_id,generation_id)
             logger.warning('chat generation failed user=%s generation=%s reason=%s',user_id,generation_id,reason)
         finally:
+            execution.reset(scope)
             pulse.cancel()
             with suppress(asyncio.CancelledError):await pulse
     finally:business_epoch.reset(token)
@@ -600,7 +603,8 @@ async def chat_send(
 ):
     from backend.services import chat_lifecycle as life
     try:
-        admission=await chat_service.submit(user_id,db,'send',req.client_message_id,_execute_llm_bundle,content=req.content)
+        attribution = {"visitor_reference": req.visitor_reference} if req.visitor_reference else {}
+        admission=await chat_service.submit(user_id,db,'send',req.client_message_id,_execute_llm_bundle,content=req.content,**attribution)
     except life.AdmissionError as exc:return ApiResponse.fail(exc.code,data=exc.status)
     generation_id=admission.generation_id
 

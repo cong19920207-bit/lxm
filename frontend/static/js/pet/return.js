@@ -8,12 +8,14 @@ export async function mountReturn(view,{root,api,principalId}){
   const host=root.querySelector('[data-return-slot]');if(host&&panel.parentElement!==host)host.append(panel);panel.hidden=!host;
   if(!data||!['home','return','return-review'].includes(view.route)){panel.innerHTML='';return;}
   const intro=data.show_intro&&!dismissed;
-  panel.innerHTML=(intro?'<h2>'+escape(data.welcome)+'</h2>':'')+(intro&&data.highlights?.length?'<article aria-label="这段时间的近况"><h3>这段时间的近况</h3><ul>'+data.highlights.map(f=>'<li data-source-event="'+escape(f.event_id)+'">'+escape(f.title)+(f.source==='rule_settlement'?' · 规则记录':'')+'</li>').join('')+'</ul></article>':'')+'<button type="button" class="text-button return-review-link" data-return="read">看看这段时间</button>'+(intro?'<button type="button" class="primary" data-return="home">回到日常</button>':'');
-  if(expanded){
-   panel.innerHTML+='<article aria-label="离开期间"><h3>离开期间</h3><p>'+escape(data.past_body)+'</p></article>';
-   if(data.current_body)panel.innerHTML+='<article aria-label="本次回来后的互动"><h3>本次回来后的互动</h3><p>'+escape(data.current_body)+'</p></article>';
-   panel.innerHTML+='<button type="button" class="text-button" data-return="close">收起回顾</button>';
-  }
+  const read='<button type="button" class="primary" data-return="read">看看这段时间</button>';
+  if(!intro&&!expanded){panel.innerHTML='<button type="button" class="quiet return-review-link" data-return="read">看看这段时间</button>';return;}
+  const highlights=intro&&data.highlights?.length?'<article aria-label="这段时间的近况"><h3>这段时间的近况</h3><ul>'+data.highlights.map(f=>'<li data-source-event="'+escape(f.event_id)+'">'+escape(f.title)+(f.source==='rule_settlement'?' · 规则记录':'')+'</li>').join('')+'</ul></article>':'';
+  const past=expanded?'<article aria-label="离开期间"><h3>离开期间</h3><p>'+escape(data.past_body)+'</p></article>':'';
+  const current=expanded&&data.current_body?'<article aria-label="本次回来后的互动"><h3>本次回来后的互动</h3><p>'+escape(data.current_body)+'</p></article>':'';
+  const control=expanded?'<button type="button" class="primary" data-return="close">收起回顾</button>':read;
+  panel.innerHTML='<section class="room-sheet">'+(intro&&!expanded?'<h2>'+escape(data.welcome)+'</h2>':'')+highlights+past+current+control+(intro?'<button type="button" class="quiet" data-return="home">回到日常</button>':'')+'</section>';
+
  }
  async function refresh(){
   if(!data||busy||!scope.active)return;busy=true;const ticket=epoch;

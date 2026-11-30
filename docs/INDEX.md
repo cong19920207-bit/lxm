@@ -19,6 +19,7 @@
 | 用户、登录、设置、密码 | [接口](contract/current/core-user-auth/api.md) · [数据](contract/current/core-user-auth/data.md) | [账号与认证](tech-debt/active/core-user-auth.md) |
 | 未登录开放、登录弹窗、访客态 | [H5 页面策略](contract/current/h5-app/api.md) · [Feed 可选鉴权](contract/current/life-feed/api.md) | [总索引](tech-debt.md) |
 | BGM 背景音乐、管理库与处理操作 | [接口与播放器](contract/current/bgm/api.md) · [数据](contract/current/bgm/data.md) · [后台](contract/current/bgm/admin-ui.md)；[V1.3 版本完结与保留项](design/bgm_music/steps-verified.md#bgm-v13-closure) | — |
+| 每日星语、星座、塔罗、心愿簿、个人寄语 | [客户端与接口](contract/current/daily-star/api.md) · [数据与运行](contract/current/daily-star/data.md) · [管理后台](contract/current/daily-star/admin-ui.md) | — |
 | 聊天未读与单条回执 | [接口](contract/current/chat-emotion/api.md#chat-unread) · [阅读判定](contract/current/h5-app/api.md#chat-unread) | — |
 | H5 应用入口 | [接口](contract/current/h5-app/api.md) | [总索引](tech-debt.md) |
 | 实时语音、结束、占用残留、异常结算恢复 | [接口](contract/current/realtime-voice/api.md) · [数据](contract/current/realtime-voice/data.md) · [后台](contract/current/realtime-voice/admin-ui.md) | [实时语音 TD-038](tech-debt/active/realtime-voice.md#td-038) |
@@ -49,6 +50,7 @@
 |---|---|
 | `/api/voice`、`/api/admin/voice`、`voice_*`、`realtime_voice_*` | [语音接口](contract/current/realtime-voice/api.md) · [语音数据](contract/current/realtime-voice/data.md) · [语音后台](contract/current/realtime-voice/admin-ui.md) |
 | `/api/admin/bgm`、`bgm_*`、`admin/pages/bgm.html` | [BGM接口](contract/current/bgm/api.md) · [数据](contract/current/bgm/data.md) · [后台](contract/current/bgm/admin-ui.md) |
+| `/api/daily-star`、`/api/admin/daily-star`、`star_*`、`xingyu.html` | [客户端](contract/current/daily-star/api.md) · [数据](contract/current/daily-star/data.md) · [后台](contract/current/daily-star/admin-ui.md) |
 | `/api/chat`、`conversation_log`、`emotion_log`、`backend/routers/chat.py` | [聊天接口](contract/current/chat-emotion/api.md) · [聊天数据](contract/current/chat-emotion/data.md) |
 | `/api/memory`、`memory`、`step6_orchestrator.py` | [记忆接口](contract/current/memory-knowledge/api.md) · [记忆数据](contract/current/memory-knowledge/data.md) |
 | `/api/diary`、`ai_diary`、`ai_diary_task.py` | [日记接口](contract/current/diary/api.md) · [日记数据](contract/current/diary/data.md) |

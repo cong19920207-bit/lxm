@@ -1,3 +1,6 @@
+@import "./star-bar.css";
+@import "./settings-star-cleanup.css";
+
 /* Approved light cards and duotone icons, scoped to Settings. */
 html[data-app-route="settings"]:has(> body.settings-soft-page.h5-skin),
 html[data-app-route="settings"] body.settings-soft-page.h5-skin {
@@ -15,44 +18,13 @@ body.settings-soft-page {
   --settings-icon-edge: #e9e0f3;
   --settings-icon-fill: #ddd0ed;
 }
-html[data-app-route="settings"] body.settings-soft-page.h5-skin .top-bar {
-  height: calc(62px + env(safe-area-inset-top, 0px));
-  background: #fff;
-  border: 0;
-  box-shadow: none;
-}
-html[data-app-route="settings"] body.settings-soft-page.h5-skin .top-bar .bar-center {
-  color: var(--settings-text);
-  font-weight: 500;
-  letter-spacing: .08em;
-}
 :where([data-app-page="settings"]) .settings-page-body {
   max-width: 440px;
   margin: 0 auto;
-  padding: calc(82px + env(safe-area-inset-top, 0px)) 20px calc(24px + var(--safe-area-bottom));
+  padding: calc(80px + env(safe-area-inset-top, 0px)) 20px calc(24px + var(--safe-area-bottom));
   color: var(--settings-text);
 }
 :where([data-app-page="settings"]) [hidden] { display: none !important; }
-:where([data-app-page="settings"]) .profile-card {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  margin-bottom: 22px;
-  padding: 2px 0 0;
-}
-:where([data-app-page="settings"]) .profile-avatar-wrap { width: 54px; height: 54px; flex-shrink: 0; }
-:where([data-app-page="settings"]) .profile-avatar-wrap img {
-  width: 100%; height: 100%; object-fit: cover; border: 3px solid #fff; border-radius: 19px;
-}
-:where([data-app-page="settings"]) .profile-info { flex: 1; min-width: 0; }
-:where([data-app-page="settings"]) .profile-name-row { display: flex; align-items: center; gap: 8px; }
-:where([data-app-page="settings"]) .profile-name { font-size: 18px; font-weight: 500; line-height: 1.5; }
-:where([data-app-page="settings"]) .profile-online-dot { width: 6px; height: 6px; border-radius: 50%; background: #769b83; }
-:where([data-app-page="settings"]) .profile-status-text {
-  margin-top: 3px; color: var(--settings-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere;
-}
-:where([data-app-page="settings"]) .profile-flower { color: var(--settings-purple); opacity: .65; flex-shrink: 0; }
-:where([data-app-page="settings"]) .profile-flower svg { width: 26px; height: 26px; stroke-width: 1.3; fill: var(--settings-icon-fill); fill-opacity: .28; }
 :where([data-app-page="settings"]) .settings-section { margin-bottom: 20px; }
 :where([data-app-page="settings"]) .settings-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 3px 9px; }
 :where([data-app-page="settings"]) .settings-section-label { font-size: 12px; font-weight: 500; color: var(--settings-muted); letter-spacing: .06em; margin: 0; line-height: 1.5; }

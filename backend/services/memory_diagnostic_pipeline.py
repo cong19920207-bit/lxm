@@ -1,4 +1,5 @@
 """Concrete read-only business loading, retrieval, selection and local handoff."""
+from backend import config as environment
 from dataclasses import asdict, replace
 from datetime import datetime
 from types import SimpleNamespace, MappingProxyType
@@ -132,7 +133,7 @@ async def _execute(row, sessions, environment_id, observation, versions, context
             rewrite_input_truncated=shared.reply_input_truncated,reply_input_truncated=shared.reply_input_truncated,
             relationship_source="relationship.level / fixed definitions",visible_background_modules=list(shared.visible_background))
         router_detail=dict(decision=router.decision,reason=router.reason,enabled=config.router.enabled,
-            model=config.router.effective_model(config.reply_model), provider=config.router.provider_name,
+            model=config.router.effective_model(environment.get_volc_model()), provider=config.router.provider_name,
             thinking_enabled=config.router.thinking_enabled, timeout_ms=config.router.timeout_ms,model_profile_id=config.router.model_profile_id,
             duration_ms=router.duration_ms if observation.counts["router"] else None,
             suggested_path=router.path if row.mode=="router_only" else None,
@@ -143,6 +144,9 @@ async def _execute(row, sessions, environment_id, observation, versions, context
     for route,route_result in (retrieval.routes.items() if retrieval else ()):
         snapshots.extend(candidate_snapshot(item,i) for i,item in enumerate(route_result.candidate_snapshots or route_result.candidates))
     queries={route:asdict(query) for route,query in retrieval.queries.routes.items()} if retrieval else {}
+    context_meta.update(generation_model=config.reply_model, rewrite_model=environment.LITE_MODEL,
+                        thinking_enabled=config.reply_settings.thinking_enabled if config.reply_settings else False,
+                        step5_version=config.reply_settings.version if config.reply_settings else None)
     output=dict(frozen_versions=versions,context_sources={**context_meta,'rewrite_source':'step8' if row.source=='step8' else 'main',
         'recent_message_ids':message_ids,
         'input_semantics':'future_action' if row.source=='step8' else 'single_input','future_consumed':False},

@@ -1,3 +1,4 @@
+import {mountCleanup} from '../daily-star/cleanup.js';
 import { tiltUnavailable, requestTiltPermission } from '../app/tilt-permission.js';
 
 export async function mount(context) {
@@ -12,6 +13,7 @@ export async function mount(context) {
   });
   const showToast = (...args) => { if (context.valid()) services.ui.toast(...args); };
   const settingsToken = () => services.auth.readToken();
+  const collapseCleanup = mountCleanup(root, context.signal);
   const isSettingsAuthenticated = () => context.valid() && services.auth.snapshot().authenticated;
   const openSettingsLoginModal = () => services.ui.openLogin();
   await context.scope.adopt(services.resources.style('css/bgm.css'), release => release());
@@ -242,7 +244,7 @@ export async function mount(context) {
     const button = event.target.closest('[data-settings-action]');
     if (!button || !root.contains(button)) return;
     const action = button.dataset.settingsAction;
-    if (action === 'back') return context.router.back();
+    if (action === 'back') return collapseCleanup?.() || context.router.back();
     if (action === 'password') return togglePasswordForm();
     if (action === 'eye') {
       const input = byId(button.dataset.input), hidden = input.type === 'password';

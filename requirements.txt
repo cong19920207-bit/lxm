@@ -30,6 +30,9 @@ httpx>=0.26.0
 # 定时任务
 APScheduler>=3.10.0
 
+# 每日星语使用内置星历离线计算
+astronomy-engine==2.1.19
+
 # 阿里云 DashVector 向量库
 dashvector>=0.0.5
 # 固定中文 BM25 统计/字典（STEP-004）

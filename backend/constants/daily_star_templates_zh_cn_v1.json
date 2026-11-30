@@ -1,0 +1,7 @@
+{
+  "version": "lxm-lifestyle-cn-1",
+  "status": "draft",
+  "source": "LXM 项目原创中文文案，供运营按用途复核",
+  "template-fallback": {"text": "今天，挑一件手边的小事，给它十分钟专心的时间。做完后看看窗外，记下一处刚注意到的细节。"},
+  "template-blessing": {"text": "小梦收到了。愿你在忙碌的日子里，也能给这份期待留一点时间。"}
+}

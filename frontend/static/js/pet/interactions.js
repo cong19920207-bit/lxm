@@ -1,8 +1,8 @@
 import {petReason} from './api.js';
 import {clientToPetScene,petSceneToClient} from './scene-viewport.js';
-import {dockAction} from './views.js';
-/* 小梦邀请气泡锚点（原画坐标）：位于小梦脸部左侧，避免遮挡人物面部 */
-const OFFER_ANCHOR={x:440,y:560};
+import {dockAction,icon} from './views.js';
+/* Align the invitation beside Xiaomeng using the same painting coordinates as the scene. */
+const OFFER_ANCHOR={x:808,y:705};
 /** Pointer proof is collected only while an explicit interaction mode owns the canvas. */
 export function mountInteractions(view,{root,api,principalId,storage=sessionStorage,sharedAvailable=true}){
  const scope=view.scope,scene=view.scene,canvas=root.querySelector('canvas'),panel=document.createElement('div');
@@ -30,7 +30,7 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
   doneTimer?.();doneTimer=scope.timeout(()=>{doneTimer=null;if(current())endShared();},8000);
  }
  function endShared(){doneTimer?.();doneTimer=null;clear();attempt=null;save();view.go('home');render();}
- const hint=(text,altText,altAction,closeLabel='先歇一会儿')=>'<div class="pet-hint"><p>'+escape(text)+'</p>'+(altText?button(altText,altAction,'hint-alt'):'')+'<button type="button" class="hint-close" data-pet-action="cancel" aria-label="'+escape(closeLabel)+'">×</button></div>';
+ const hint=(text,altText,altAction,closeLabel='先歇一会儿')=>'<div class="pet-hint"><p>'+escape(text)+'</p>'+(altText?button(altText,altAction,'hint-alt'):'')+'<button type="button" class="hint-close" data-pet-action="cancel" aria-label="'+escape(closeLabel)+'">'+icon('close')+'</button></div>';
  function denial(action){
   const p=view.pet,a=p?.availability||{};
   if(p?.interactions_enabled===false)return petReason('interactions_disabled');
@@ -44,14 +44,18 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
   const p=view.pet,full=p?.state_labels?.satiety==='吃饱了',sleepy=p?.availability?.play?.reason==='low_energy';
   let html=dockAction({label:'摸摸',icon:'touch',attr:'data-pet-action="touch"',main:true,reason:denial('touch')})
    +dockAction({label:'喂食',icon:'feed',attr:'data-pet-action="feed"',note:full?'吃饱了':'',reason:denial('feed')})
-   +dockAction({label:'玩球',icon:'play',attr:'data-pet-action="play" aria-haspopup="menu" aria-expanded="'+chooser+'"',note:sleepy?'它困了':jointOffered()?'可邀小梦':'',reason:denial('play')});
-  if(chooser){const why=denial('joint-invite');html+='<div class="play-chooser" role="menu" aria-label="怎么玩球">'+button('自己玩','play-solo','chooser-option')+'<button type="button" class="chooser-option" data-pet-action="joint-invite"'+(why?' aria-disabled="true" data-reason="'+escape(why)+'"':'')+'>和小梦一起</button></div>';}
+   +dockAction({label:'玩球',icon:'play',attr:'data-pet-action="play" aria-expanded="'+chooser+'"',note:sleepy?'它困了':jointOffered()?'可邀小梦':'',reason:denial('play')});
+  if(chooser){const why=denial('joint-invite');html+='<div class="play-chooser" role="group" aria-label="怎么玩球"><h2>怎么玩球</h2>'+button('自己玩','play-solo','chooser-option')+'<button type="button" class="chooser-option" data-pet-action="joint-invite"'+(why?' aria-disabled="true" data-reason="'+escape(why)+'"':'')+'>和小梦一起</button></div>';}
   return html;
  }
  function positionOffer(){
   if(offer.hidden)return;
   const rect=root.getBoundingClientRect(),point=petSceneToClient(canvas,OFFER_ANCHOR);
-  offer.style.right=Math.max(12,rect.right-point.x)+'px';offer.style.top=Math.max(0,point.y-rect.top)+'px';offer.style.maxWidth=Math.max(150,point.x-rect.left-12)+'px';
+  const meters=root.querySelector('.state-meters'),dock=root.querySelector('.pet-dock');
+  const minTop=(meters?.getBoundingClientRect().bottom??rect.top)-rect.top+6;
+  const maxTop=(dock?.getBoundingClientRect().top??rect.bottom)-rect.top-offer.offsetHeight-8;
+  offer.style.right=Math.max(12,rect.right-point.x)+'px';
+  offer.style.top=Math.max(minTop,Math.min(point.y-rect.top,maxTop))+'px';
  }
  function updateControls(){
   const sceneState=scene.inspect();
@@ -67,18 +71,18 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
  function render(){
   if(!scope.active)return;
   const idleHome=view.route==='home'&&!mode&&!unknown;if(!idleHome)chooser=false;
-  const canOffer=idleHome&&offerReady&&!offerDismissed&&!chooser&&!view.photos?.inspect().prompt&&sharedAvailable&&view.pet?.availability?.joint_invitation?.allowed===true&&scene.inspect().available;offer.hidden=!canOffer;if(canOffer){const copy=view.pet?.messages?.invite;offer.innerHTML='<p>小梦：'+escape(copy&&copy!=='邀请小梦玩球'?copy:'你递球，我来接应它。要一起玩一会儿吗？')+'</p><div class="offer-actions">'+button('好呀','joint-proposal')+button('等会儿','offer-later','text-button')+'</div>';positionOffer();}
-  const host=root.querySelector('[data-interaction-slot]');if(host&&panel.parentElement!==host)host.append(panel);root.dataset.interactionMode=mode||'idle';
-  if(unknown)panel.innerHTML='<div class="pet-hint"><p>结果正在确认</p>'+button('查询结果','recover','hint-alt')+'<button type="button" class="hint-close" data-pet-action="cancel" aria-label="先歇一会儿">×</button></div>';
+  const canOffer=idleHome&&!view.photos?.inspect().unknown&&offerReady&&!offerDismissed&&!chooser&&!view.photos?.inspect().prompt&&sharedAvailable&&view.pet?.availability?.joint_invitation?.allowed===true&&scene.inspect().available;offer.hidden=!canOffer;if(canOffer){const copy=view.pet?.messages?.invite;offer.innerHTML='<h2>小梦</h2><p>'+ escape(copy&&copy!=='邀请小梦玩球'?copy:'你递球，我来接应它。要一起玩一会儿吗？')+'</p><div class="offer-actions">'+button('好呀','joint-proposal')+button('等会儿','offer-later','text-button')+'</div>';positionOffer();}
+  const host=root.querySelector('[data-interaction-slot]');if(host&&panel.parentElement!==host)host.append(panel);root.dataset.interactionMode=unknown?'unknown':mode||'idle';
+  if(unknown)panel.innerHTML='<div class="pet-hint"><p>结果正在确认</p>'+button('查询结果','recover','hint-alt')+'<button type="button" class="hint-close" data-pet-action="cancel" aria-label="先歇一会儿">'+icon('close')+'</button></div>';
   else if(mode==='touch')panel.innerHTML=hint('在它身上轻轻滑动','帮我摸一下','auxiliary');
   else if(mode==='play')panel.innerHTML=hint('拖动小球，陪它玩一会儿','帮我滚一下','play-auxiliary');
-  else if(mode==='invited')panel.innerHTML='<div class="pet-hint"><p>'+escape(view.pet?.messages?.invite&&view.pet.messages.invite!=='邀请小梦玩球'?view.pet.messages.invite:'你把球递过来，我来接应它。')+'</p>'+button('好呀','joint-accept','hint-main')+'<button type="button" class="hint-close" data-pet-action="cancel" aria-label="一会儿再玩">×</button></div>';
+  else if(mode==='invited')panel.innerHTML='<section class="room-sheet"><h2>'+escape(view.pet?.messages?.invite&&view.pet.messages.invite!=='邀请小梦玩球'?view.pet.messages.invite:'你把球递过来，我来接应它。')+'</h2>'+button('好呀','joint-accept')+button('一会儿再玩','cancel','quiet')+'</section>';
   else if(mode==='joint')panel.innerHTML=hint('把球拖到小梦手边','帮我递过去','joint-pass','结束');
-  else if(mode==='joint_done')panel.innerHTML='<div class="pet-result"><p>'+escape(attempt?.result?.display_body||view.pet?.messages?.joint_ball||'你和小梦一起陪它玩了一次球。')+'</p><div class="result-actions">'+(sharedPlaying?button('跳过演出','skip-shared','text-button'):'')+button('再来一次','joint-again','result-chip')+button('好啦','joint-end','result-chip')+'</div></div>';
+  else if(mode==='joint_done')panel.innerHTML='<div class="pet-result"><h2>一起完成了</h2><p>'+escape(attempt?.result?.display_body||view.pet?.messages?.joint_ball||'你和小梦一起陪它玩了一次球。')+'</p><div class="result-actions">'+button('再来一次','joint-again','result-chip')+button('好啦','joint-end','result-chip')+(sharedPlaying?button('跳过演出','skip-shared','text-button'):'')+'</div></div>';
   else panel.innerHTML=view.route==='home'?renderDock():'';
   panel.classList.toggle('is-dock',idleHome);
   panel.hidden=!host;grip.hidden=!['play','joint'].includes(mode);grip.dataset.drag=mode==='joint'?'joint':'play';grip.setAttribute('aria-label',mode==='joint'?'拖动小球到小梦手边':'拖动小球陪它玩');resetGrip();
-  if(mode==='joint')panel.querySelector('.pet-hint')?.insertAdjacentHTML('afterend','<div class="shared-steps"><span class="'+(mode==='joint_done'||attempt?.payload?.progress>=1?'done':'')+'">你来递球</span><span class="'+(mode==='joint_done'||attempt?.payload?.progress>=2?'done':'')+'">小梦接应</span><span class="'+(mode==='joint_done'?'done':'')+'">一起完成</span></div>');
+  if(mode==='joint')panel.querySelector('.pet-hint')?.insertAdjacentHTML('beforebegin','<div class="shared-steps"><span class="'+(mode==='joint_done'||attempt?.payload?.progress>=1?'done':'')+'">你来递球</span><span class="'+(mode==='joint_done'||attempt?.payload?.progress>=2?'done':'')+'">小梦接应</span><span class="'+(mode==='joint_done'?'done':'')+'">一起完成</span></div>');
   updateControls();
   view.photos?.render?.();
 

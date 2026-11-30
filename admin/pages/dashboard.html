@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>数据看板 - 林小梦管理后台</title>
-  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=observer-v1-20260716">
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=report-icons-2">
   <link rel="stylesheet" href="/admin/static/css/visitor-analytics.css?v=device-table-3">
   <style>
     .admin-header { margin-left: 0; }
@@ -137,10 +137,12 @@
       }
     }
   </style>
+<link rel="stylesheet" href="/admin/static/css/usage-report.css?v=metric-help-2">
+<script src="/admin/static/js/metric-help.js?v=metric-help-2" defer></script>
 </head>
 <body>
 
-<script src="/admin/static/js/admin-api.js?v=visitor-dashboard-v1"></script>
+<script src="/admin/static/js/admin-api.js?v=report-icons-2"></script>
 <script>checkAdminLogin();</script>
 
 <script>
@@ -162,9 +164,9 @@
   /* ─── 卡片配置 ─── */
   var ALL_CARDS = [
     { key: 'new_users',          label: '今日新增用户',     icon: '👤', bg: '#e6f7ff', color: '#1890ff', unit: '人' },
-    { key: 'active_users',       label: '今日活跃用户',     icon: '🔥', bg: '#fff7e6', color: '#fa8c16', unit: '人' },
-    { key: 'retention_1d',       label: '次日留存率',       icon: '📈', bg: '#f6ffed', color: '#52c41a', unit: '%', isPercent: true },
-    { key: 'retention_7d',       label: '7日留存率',        icon: '📊', bg: '#f9f0ff', color: '#722ed1', unit: '%', isPercent: true },
+    { key: 'active_users',       label: '今日活跃账号（发过消息）',     icon: '🔥', bg: '#fff7e6', color: '#fa8c16', unit: '人' },
+    { key: 'retention_1d',       label: '注册账号次日登录留存率',       icon: '📈', bg: '#f6ffed', color: '#52c41a', unit: '%', isPercent: true },
+    { key: 'retention_7d',       label: '注册账号7日登录留存率',        icon: '📊', bg: '#f9f0ff', color: '#722ed1', unit: '%', isPercent: true },
     { key: 'llm_success_rate',   label: 'LLM成功率',       icon: '🤖', bg: '#e6fffb', color: '#13c2c2', unit: '%', isPercent: true },
     { key: 'persona_risk_rate',  label: '人格偏离率',       icon: '🎭', bg: '#fff0f6', color: '#eb2f96', unit: '%', isPercent: true },
     { key: 'agent_messages',     label: '今日主动消息',     icon: '💬', bg: '#f0f5ff', color: '#2f54eb', unit: '条' },
@@ -247,7 +249,7 @@
         '<div class="stat-card">' +
           '<div class="stat-icon" style="background:' + c.bg + '">' + c.icon + '</div>' +
           '<div class="stat-value" style="color:' + c.color + '">' + escapeAdminHtml(display) + '<span style="font-size:14px;margin-left:2px">' + c.unit + '</span></div>' +
-          '<div class="stat-label">' + c.label + '</div>' +
+          '<div class="stat-label" data-metric="old.' + c.key + '">' + c.label + '</div>' +
         '</div>';
     }
     return html;
@@ -270,7 +272,7 @@
     }
 
     if (typeof data.retention_1d === 'number' && data.retention_1d < 20) {
-      alerts.push({ level: 'warning', msg: '📉 次日留存率 ' + data.retention_1d.toFixed(1) + '% 偏低，建议优化新用户引导' });
+      alerts.push({ level: 'warning', msg: '📉 注册账号次日登录留存率 ' + data.retention_1d.toFixed(1) + '% 偏低，建议优化新用户引导' });
     }
 
     if (!alerts.length) return '';
@@ -310,7 +312,7 @@
             '<div class="chart-container" id="chartNewUsers"></div>' +
           '</div>' +
           '<div class="chart-box">' +
-            '<div class="chart-box-title">近7天活跃用户</div>' +
+            '<div class="chart-box-title">近7天活跃账号（发过消息）</div>' +
             '<div class="chart-container" id="chartActiveUsers"></div>' +
           '</div>' +
         '</div>';
@@ -373,7 +375,7 @@
     if (showVisitors) VisitorAnalytics.overview(document.getElementById('visitorOverview'), function (data) {
       return VISITOR_CARDS.map(function (c) {
         return '<div class="summary-metric"><span class="stat-icon" aria-hidden="true" style="background:' + c.bg + '">' + c.icon + '</span>' +
-          '<div><div class="stat-label">' + c.label + '</div><strong class="stat-value" style="color:' + c.color + '">' +
+          '<div><div class="stat-label" data-metric="old.' + c.key + '">' + c.label + '</div><strong class="stat-value" style="color:' + c.color + '">' +
           escapeAdminHtml(data[c.key] ?? '--') + '<small>' + c.unit + '</small></strong></div></div>';
       }).join('');
     });

@@ -7,19 +7,27 @@ No retry lives here: business generation/terminal state remains M6's concern.
 import asyncio
 from contextlib import suppress
 from datetime import datetime, timezone
+import logging
 import time
 
 import httpx
+from backend.utils.ark_reply_options import reply_options
+from backend.utils.model_observation import observe
 
+logger = logging.getLogger(__name__)
 
 class ModelHandoffError(RuntimeError):
     pass
 
 
 class GuardedModelClient:
-    def __init__(self, endpoint, model, credential, *, transport=None):
+    def __init__(self, endpoint, model, credential, *, transport=None, thinking=None,
+                 reasoning_effort='default', web_search_enabled=False):
         self.endpoint, self.model, self.credential = endpoint.rstrip('/'),model,credential
         self.transport = transport
+        self.thinking = thinking
+        self.reasoning_effort = reasoning_effort
+        self.web_search_enabled = web_search_enabled
 
     async def send(self, result, *, guard, owner_id, deadline):
         if result.use_deadline_at is None:
@@ -55,11 +63,15 @@ class GuardedModelClient:
                 await bounded_receipt(guard.confirm_handoff)
                 delivered.set()
 
+        body = {'model': self.model, 'messages': [{'role': 'user', 'content': result.prompt}], 'stream': False}
+
+        body.update(reply_options(self.thinking, self.reasoning_effort, self.web_search_enabled))
+
         async def request():
             if deadline <= time.monotonic(): raise TimeoutError()
             return await client.post(self.endpoint+'/chat/completions',
                 headers={'Authorization':'Bearer '+self.credential.reveal()},
-                json={'model':self.model,'messages':[{'role':'user','content':result.prompt}],'stream':False},
+                json=body,
                 extensions={'trace':trace},timeout=max(.001,deadline-time.monotonic()))
 
         try:
@@ -79,6 +91,10 @@ class GuardedModelClient:
                 raise ModelHandoffError('model_response_unavailable')
             data = response.json()
             if not isinstance(data,dict): raise ModelHandoffError('model_response_invalid')
+            observe('reply', body['model'], (body.get('thinking') or {}).get('type'), data,
+                    effort=self.reasoning_effort, search=self.web_search_enabled)
+            logger.info("reply_model_response claim=%s request_model=%s provider_model=%s thinking=%s",
+                        result.use_claim_id, body['model'], data.get('model'), body.get('thinking'))
             return data
         except asyncio.CancelledError:
             raise

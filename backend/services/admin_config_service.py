@@ -204,6 +204,7 @@ class AdminConfigService:
         target_description: str = None,
         audit_after_value: str | None | object = _AUDIT_VALUE_UNSET,
         audit_action: str = "publish",
+        locked_active=_AUDIT_VALUE_UNSET,
     ) -> dict:
         """
         发布配置标准流程（原子性执行）：
@@ -211,13 +212,16 @@ class AdminConfigService:
         更新 Redis → 清理超限历史 → 写操作日志 → 设监控标记。
         """
         # a. 获取当前生效版本的 version 号
-        stmt = select(AdminConfig).where(
-            AdminConfig.config_key == config_key,
-            AdminConfig.is_active == True,   # noqa: E712
-            AdminConfig.is_draft == False,    # noqa: E712
-        )
-        result = await db.execute(stmt)
-        current_active = result.scalars().first()
+        if locked_active is _AUDIT_VALUE_UNSET:
+            stmt = select(AdminConfig).where(
+                AdminConfig.config_key == config_key,
+                AdminConfig.is_active == True,   # noqa: E712
+                AdminConfig.is_draft == False,    # noqa: E712
+            )
+            result = await db.execute(stmt)
+            current_active = result.scalars().first()
+        else:
+            current_active = locked_active
         current_version = current_active.version if current_active else 0
 
         # b. 当前生效版本设为非活跃
@@ -276,6 +280,16 @@ class AdminConfigService:
             oldest_ids = [row[0] for row in oldest_result.fetchall()]
             if oldest_ids:
                 del_stmt = delete(AdminConfig).where(AdminConfig.id.in_(oldest_ids))
+                if config_key == "step5_system_prompt":
+                    from backend.models.chat_lifecycle import ChatGeneration
+                    pinned = select(ChatGeneration.generation_id).where(
+                        ChatGeneration.state == "pending",
+                        ChatGeneration.remote_started_at.is_(None),
+                        ChatGeneration.deadline_at > now,
+                        ChatGeneration.memory_router_trace["step5_at_claim"]["version"].as_integer()
+                        == AdminConfig.version,
+                    ).correlate(AdminConfig).exists()
+                    del_stmt = del_stmt.where(~pinned)
                 await db.execute(del_stmt)
                 await db.flush()
 

@@ -12,6 +12,7 @@
 - Body：`OpenChatSendRequest` `{ "content": "1-2000" }`
 - 成功 `data`：`{ messages, emotion, round_id }`。每个 `messages[]` 含 `id, sort_seq, type, content, is_read`，序号为十进制字符串，来自已保存的气泡。在请求身份保留期内，重放同一成功请求会返回原气泡 ID 和当前已读状态。过期标识清理后，用原键再次提交可能生成新回复并增加未读。[请求身份与提交状态](#submission-status)
 - 业务码：10101/10102/10104/10108 等同 H5 规则
+- 发送及合格重发均由服务端在该轮领取时确定已发布的正文、模型和思考模式。下一次发布或回滚只影响新开始的轮次。[文字轮次与模型](../chat-emotion/api.md#m8-retrieval-consumption)
 
 ### POST `/api/open/v1/chat/resend`
 

@@ -63,12 +63,20 @@ export async function createPetScene({canvas,scope=new PageScope(),stage='puppy'
  return scope.adopt(load().then(()=>adapter),value=>value.dispose(),{kind:'pet-scene'});
 }
 
-export function mountStagePreview(container,adapter,scope,{onSelect=()=>{},resources=DEFAULT_RESOURCES}={}){
+export function mountStagePreview(container,adapter,scope,{onSelect=()=>{}}={}){
  const buttons=[];container.replaceChildren();
  for(const stage of Object.keys(engineStage)){
   const button=document.createElement('button');button.type='button';button.dataset.stage=stage;container.append(button);buttons.push(button);
   scope.listen(button,'click',()=>{adapter.previewStage(stage);onSelect(stage);});
  }
- const render=()=>{const view=adapter.inspect();for(const button of buttons){const current=button.dataset.stage===view.actualStage;button.dataset.current=String(current);button.innerHTML='<img src="'+base+({growing:'juvenile'}[button.dataset.stage]||button.dataset.stage)+'.webp" alt=""><span>'+labels[button.dataset.stage]+(current?' · 现在':'')+'</span>';button.setAttribute('aria-pressed',String(button.dataset.stage===(view.previewStage||view.actualStage)));}};
+ function render(){
+  const state=adapter.inspect();
+  for(const button of buttons){
+   const stage=button.dataset.stage,current=stage===state.actualStage;
+   button.dataset.current=String(current);
+   button.textContent=labels[stage]+(current?' · 现在':'');
+   button.setAttribute('aria-pressed',String(stage===(state.previewStage||state.actualStage)));
+  }
+ }
  const unsubscribe=adapter.subscribe(render);scope.own(unsubscribe,{kind:'pet-stage-preview'});render();return unsubscribe;
 }

@@ -39,12 +39,18 @@ def lease_match(row, trace):
     return "earlier"
 
 
+def observed_trace(row):
+    trace = row.memory_router_trace
+    return None if trace and trace.keys() == {'step5_at_claim'} else trace
+
+
 def summary_item(row):
-    trace=row.memory_router_trace or {}
+    observed = observed_trace(row)
+    trace=observed or {}
     duration=(row.terminal_at-row.accepted_at).total_seconds()*1000 if row.terminal_at else None
     return dict(id=row.generation_id,generation_id=row.generation_id,user_id=str(row.user_id),accepted_at=iso(row.accepted_at),
                 terminal_at=iso(row.terminal_at),state=row.state,phase=row.phase,reason=row.reason,round_id=row.round_id,
-                elapsed_ms=int(duration) if duration is not None else None,trace_available=row.memory_router_trace is not None,
+                elapsed_ms=int(duration) if duration is not None else None,trace_available=observed is not None,
                 lease_match=lease_match(row,trace),current_epoch=str(row.lease_epoch),trace_epoch=trace.get("lease_epoch"),
                 decision=trace.get("decision"),execution_path=trace.get("execution_path"),controlled_reason=trace.get("controlled_reason"),
                 router_duration_ms=trace.get("router_duration_ms"),stats_completeness=trace.get("stats_completeness"),
@@ -78,7 +84,7 @@ async def list_records(db, *, start=None,end=None,user_id=None,generation_id=Non
     matching=0
     async for row in stream:
         counts["total"]+=1
-        trace=row.memory_router_trace
+        trace=observed_trace(row)
         counts["missing" if trace is None else "covered"]+=1
         filters=((path,"execution_path"),(reason,"controlled_reason"),(version,"router_config_version"))
         if any(v is not None and (trace is None or str(trace.get(k))!=str(v)) for v,k in filters):
@@ -234,7 +240,8 @@ async def record_detail(db,generation_id,role):
     row=await db.get(Generation,generation_id)
     if row is None:
         raise AdminMemoryError(codes.ADMIN_ERR_MEMORY_NOT_FOUND,"generation_unavailable")
-    trace=row.memory_router_trace or {}
+    observed = observed_trace(row)
+    trace=observed or {}
     effects=await db.scalars(select(ChatLifecycleEffect).where(ChatLifecycleEffect.owner_kind=="chat",
                              ChatLifecycleEffect.owner_id==generation_id,ChatLifecycleEffect.user_id==row.user_id))
     tasks=[dict(kind=e.effect_kind,state=e.state,attempts=e.attempts,completed_at=iso(e.completed_at),reason=e.last_reason) for e in effects]
@@ -243,7 +250,7 @@ async def record_detail(db,generation_id,role):
         changes=[str(i) for i in await db.scalars(select(RelationshipChangeHistory.id).where(
             RelationshipChangeHistory.user_id==row.user_id,RelationshipChangeHistory.round_id==row.round_id,
             RelationshipChangeHistory.trigger_source=="step6"))]
-    return {**summary_item(row),"trace":row.memory_router_trace,"config_reference":await config_reference(db,trace),
+    return {**summary_item(row),"trace":observed,"config_reference":await config_reference(db,trace),
             "source_reference":await source_reference(db,row,trace,role),"effects":tasks,
             "reason_text":REASONS.get(trace.get("controlled_reason")),"business_evidence":{
                 "relationship_change_ids":changes,"relationship_status":"rows_verified" if changes else "unverified",

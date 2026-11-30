@@ -705,7 +705,7 @@ export async function mount(pageContext) {
       try {
         const response=await fetch(API_BASE+'/api/chat/'+operation,{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+services.auth.readToken(),'Idempotency-Key':id},
-          body:JSON.stringify(operation==='send'?{content,client_message_id:id}:{client_resend_id:id}),signal:controller.signal
+          body:JSON.stringify(operation==='send'?{content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}:{client_resend_id:id}),signal:controller.signal
         })
         if (!isCurrentChatSubmission(context) || !chatSubmissions.active()) return
         if (response.status===401) {

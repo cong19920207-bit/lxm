@@ -69,7 +69,7 @@ async def get_active(db=Depends(get_db), actor=read):
         result = await configs.active(db)
         config = MemoryQueryRouterConfig.model_validate(result["config"])
         provider = RouterProvider.from_config(config, environment.get_volc_model())
-        result.update(effective_model=provider.model, effective_provider=config.provider_name,
+        result.update(environment_model=environment.get_volc_model(), effective_model=provider.model, effective_provider=config.provider_name,
                       thinking_enabled=config.thinking_enabled, credential_configured=bool(provider.credential.reveal().strip()),
                       fixed_rules=FIXED_RULES, output_schema={"need_memory_query": "boolean"},
                       history_round_limit=30, history_timezone="Asia/Shanghai", prompt_max_chars=ROUTER_PROMPT_MAX_CHARS,

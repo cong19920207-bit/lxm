@@ -1,12 +1,20 @@
 # -*- coding: utf-8 -*-
 # 对话模块的 Pydantic 请求/响应模型
 
-from pydantic import BaseModel, Field
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ChatVisitorReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: UUID
+    visitor_id: UUID
 
 
 class ChatSendRequest(BaseModel):
     """发送消息请求体"""
     content: str = Field(..., min_length=1, max_length=2000, description="用户消息内容")
+    visitor_reference: ChatVisitorReference | None = None
     client_message_id: str | None = Field(
         default=None,
         max_length=64,

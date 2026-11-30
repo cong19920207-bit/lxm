@@ -1,0 +1,10 @@
+{
+  "version": "lxm-themes-cn-1",
+  "content_status": "项目原创生活灵感候选稿",
+  "source_note": "天体位置由 Astronomy Engine 离线计算并与 NASA JPL Horizons 同口径样本核对。以下中文主题是项目编辑文案。",
+  "signs": ["aries","taurus","gemini","cancer","leo","virgo","libra","scorpio","sagittarius","capricorn","aquarius","pisces"],
+  "planets": {"Sun":"说清自己的想法","Moon":"留意当下的心情","Mercury":"把来回沟通的事记清楚","Venus":"欣赏身边的小细节","Mars":"把想做的事拆出第一步","Jupiter":"试着了解新的视角","Saturn":"把精力留给能照料的事"},
+  "houses": ["个人表达与感受","物品和日常预算","倾听与交谈","家庭与居住空间","兴趣与创作","作息与日常习惯","相处与协商","共享资源与边界","阅读与见闻","手头目标与计划","友伴与协作","独处与休息"],
+  "aspects": {"0":{"theme":"挑一件事专注一会儿","balance":false},"60":{"theme":"给互相配合留出余地","balance":false},"90":{"theme":"给不同需要分别留点时间","balance":true},"120":{"theme":"沿用一个已经顺手的办法","balance":false},"180":{"theme":"听听两边的想法再做决定","balance":true}},
+  "motion": {"direct":"试一个轻松的新步骤","retrograde":"回看已有安排","uncertain":"留待观察"}
+}

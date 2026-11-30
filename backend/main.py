@@ -99,6 +99,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="林小梦 AI 虚拟人", lifespan=lifespan)
+
+
+from backend.services.step5_reply_config import InvalidReplyConfig
+
+
+@app.exception_handler(InvalidReplyConfig)
+async def invalid_step5_config(request, exc):
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
 from backend.services.memory_business_guard import BusinessMaintenanceMiddleware
 app.add_middleware(BusinessMaintenanceMiddleware)
 from backend.services.realtime_voice_metric_service import ApplicationVoiceMetrics
@@ -316,5 +326,8 @@ app.include_router(admin_memory_diagnostics.router, prefix="/api/admin", tags=["
 app.include_router(admin_memory_index_maintenance.router, prefix="/api/admin", tags=["admin-memory-index-maintenance"])
 from backend.routers.admin import pet as admin_pet
 app.include_router(admin_pet.router, prefix="/api/admin/pets", tags=["admin-pets"])
-from backend.routers import pet
+from backend.routers import daily_star, pet
+from backend.routers.admin import daily_star as admin_daily_star
+app.include_router(daily_star.router)
+app.include_router(admin_daily_star.router)
 app.include_router(pet.router, prefix="/api/pet", tags=["pet"])

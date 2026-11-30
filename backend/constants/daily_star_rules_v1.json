@@ -1,0 +1,18 @@
+{
+  "version": "themes-test-1",
+  "content_status": "测试数据",
+  "signs": ["aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces"],
+  "planets": {
+    "Sun": "表达自我", "Moon": "照顾心情", "Mercury": "梳理想法", "Venus": "欣赏生活",
+    "Mars": "采取行动", "Jupiter": "打开视野", "Saturn": "安排节奏"
+  },
+  "houses": ["自我", "日常资源", "交流", "家与归属", "创作", "生活习惯", "相处", "共享", "探索", "目标", "朋友", "独处"],
+  "aspects": {
+    "0": {"theme": "专注一件事", "balance": false},
+    "60": {"theme": "试试配合", "balance": false},
+    "90": {"theme": "兼顾不同需要", "balance": true},
+    "120": {"theme": "顺手推进", "balance": false},
+    "180": {"theme": "留意双方感受", "balance": true}
+  },
+  "motion": {"direct": "向前尝试", "retrograde": "回看与整理", "uncertain": "暂缓判断"}
+}
