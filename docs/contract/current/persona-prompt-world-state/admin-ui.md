@@ -77,7 +77,10 @@
 - **Tab**：`initTabs('safety-tabs')` — 违规关键词 | 人格禁区关键词 | 语言风格禁忌词 | 危机干预关键词；`#crisis` 可直接定位第四个 Tab。
 - **标签云**：`min-height:120px` + `border:1px solid var(--border)` 容器；词条为 `span.safety-kw-tag`，`×` 仅从本地数组 `splice` 并重新渲染，**不立即请求**。
 - **输入**：各 Tab `input` 宽 240px，`Enter` → `trim` 后非空且不重复则 `push` 并清空输入框。
-- **保存**：对应 **PUT** `/api/admin/safety-rules/banned-keywords`、`.../persona-keywords`、`.../style-keywords`，Body `{ keywords }`；当前数组为空时页面先以 Toast 阻止提交（这三个旧接口的请求模型本身没有最少词数限制），成功 Toast「保存成功」。
+- **保存更新**（违规关键词、人格禁区关键词、语言风格禁忌词）
+  - 点击「保存更新」时，页面先去除当前输入框文本的首尾空白。若所得词非空且尚未收录，则追加到当前页签的词表。空表中的首词也可直接保存。
+  - 合并后词表仍为空时，页面提示「关键词列表不能为空，请至少保留一个词后再保存」并停止提交。最少词数由页面校验，三个接口的请求模型均允许空数组。
+  - 合并后词表非空时，以 `{ keywords }` 提交当前页签的完整词表。三个页签依次使用 **PUT** `/api/admin/safety-rules/banned-keywords`、`.../persona-keywords`、`.../style-keywords`。接口返回 `code=0` 后提示「保存成功」。
 - **违禁词 Tab**：「批量导入 Excel」触发隐藏 `file`，`accept=".xlsx,.xls"`；`FormData` 字段名 **`file`** + `adminRequest('POST','/api/admin/safety-rules/banned-keywords/import', formData, true)`；成功 Toast「成功导入{imported_count}个关键词，当前共{total_count}个」并 **GET 刷新**。
 - **首屏竞态**：首次 `GET /api/admin/safety-rules` 请求期间禁用四个输入框、四个发布或保存按钮与「批量导入 Excel」；成功加载并渲染四组词后启用，首次加载失败则锁定编辑并显示重试入口，避免不完整词表覆盖生效配置。
 - **导入与未保存**：维护 `lastSyncedSnapshot`（成功 GET 或任意一次保存成功后对四数组的 `JSON.stringify`）；`isDirty()` 为真时点「批量导入 Excel」先 `showConfirm`（文案：将重新加载全部关键词，未保存的修改会丢失…），确认后再打开文件选择；取消则不发起导入。

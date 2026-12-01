@@ -89,7 +89,7 @@
       <div id="cloud-banned" class="safety-tag-cloud"></div>
       <div class="flex-between safety-actions-row">
         <div class="safety-input-group">
-          <input type="text" id="input-banned" data-write-action class="form-control" style="width:240px;box-sizing:border-box" placeholder="输入关键词后按 Enter 添加" autocomplete="off">
+          <input type="text" id="input-banned" data-write-action class="form-control" style="width:240px;box-sizing:border-box" placeholder="可直接保存，或按回车继续添加" autocomplete="off">
           <button type="button" class="btn btn-primary" id="btn-save-banned" data-write-action>保存更新</button>
         </div>
         <div>
@@ -104,7 +104,7 @@
       <div id="cloud-persona" class="safety-tag-cloud"></div>
       <div class="flex-between safety-actions-row">
         <div class="safety-input-group">
-          <input type="text" id="input-persona" data-write-action class="form-control" style="width:240px;box-sizing:border-box" placeholder="输入关键词后按 Enter 添加" autocomplete="off">
+          <input type="text" id="input-persona" data-write-action class="form-control" style="width:240px;box-sizing:border-box" placeholder="可直接保存，或按回车继续添加" autocomplete="off">
           <button type="button" class="btn btn-primary" id="btn-save-persona" data-write-action>保存更新</button>
         </div>
         <div></div>
@@ -116,7 +116,7 @@
       <div id="cloud-style" class="safety-tag-cloud"></div>
       <div class="flex-between safety-actions-row">
         <div class="safety-input-group">
-          <input type="text" id="input-style" data-write-action class="form-control" style="width:240px;box-sizing:border-box" placeholder="输入关键词后按 Enter 添加" autocomplete="off">
+          <input type="text" id="input-style" data-write-action class="form-control" style="width:240px;box-sizing:border-box" placeholder="可直接保存，或按回车继续添加" autocomplete="off">
           <button type="button" class="btn btn-primary" id="btn-save-style" data-write-action>保存更新</button>
         </div>
         <div></div>
@@ -217,7 +217,7 @@
       var hint = document.createElement('span');
       hint.style.fontSize = '13px';
       hint.style.color = 'var(--text-secondary)';
-      hint.textContent = '暂无关键词，输入后按 Enter 添加';
+      hint.textContent = '暂无关键词';
       el.appendChild(hint);
       return;
     }
@@ -250,21 +250,26 @@
     renderTagCloud('cloud-crisis', crisisKeywords);
   }
 
-  function bindEnterInput(inputId, listRef, cloudId) {
-    var input = document.getElementById(inputId);
-    if (!input) return;
+  function addPendingKeyword(tab, keywords, warnOnDuplicate) {
+    var input = document.getElementById('input-' + tab);
+    var keyword = input.value.trim();
+    if (!keyword) return;
+    if (keywords.indexOf(keyword) < 0) {
+      keywords.push(keyword);
+      renderTagCloud('cloud-' + tab, keywords);
+    } else if (warnOnDuplicate) {
+      showToast('该关键词已存在', 'warning');
+      return;
+    }
+    input.value = '';
+  }
+
+  function bindEnterInput(tab, keywords) {
+    var input = document.getElementById('input-' + tab);
     input.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      var v = (input.value || '').trim();
-      if (!v) return;
-      if (listRef.indexOf(v) >= 0) {
-        showToast('该关键词已存在', 'warning');
-        return;
-      }
-      listRef.push(v);
-      input.value = '';
-      renderTagCloud(cloudId, listRef);
+      addPendingKeyword(tab, keywords, true);
     });
   }
 
@@ -332,12 +337,13 @@
     host.textContent = text;
   }
 
-  async function putKeywords(path, arr) {
-    if (!arr.length) {
+  async function putKeywords(tab, keywords) {
+    addPendingKeyword(tab, keywords, false);
+    if (!keywords.length) {
       showToast('关键词列表不能为空，请至少保留一个词后再保存', 'warning');
       return;
     }
-    var res = await adminRequest('PUT', path, { keywords: arr });
+    var res = await adminRequest('PUT', '/api/admin/safety-rules/' + tab + '-keywords', { keywords: keywords });
     if (res && res.code === 0) {
       showToast('保存成功', 'success');
       saveSnapshot();
@@ -389,15 +395,7 @@
 
   async function saveCrisisKeywords() {
     clearCrisisError();
-    var input = document.getElementById('input-crisis');
-    var pending = (input.value || '').trim();
-    if (pending) {
-      if (crisisKeywords.indexOf(pending) < 0) {
-        crisisKeywords.push(pending);
-        renderTagCloud('cloud-crisis', crisisKeywords);
-      }
-      input.value = '';
-    }
+    addPendingKeyword('crisis', crisisKeywords, false);
     if (!crisisKeywords.length) {
       showCrisisError(null, '危机关键词不能为空，请至少保留一个词');
       return;
@@ -493,19 +491,19 @@
       document.querySelector('[data-target="pane-crisis"]').click();
     }
 
-    bindEnterInput('input-banned', bannedKeywords, 'cloud-banned');
-    bindEnterInput('input-persona', personaKeywords, 'cloud-persona');
-    bindEnterInput('input-style', styleKeywords, 'cloud-style');
-    bindEnterInput('input-crisis', crisisKeywords, 'cloud-crisis');
+    bindEnterInput('banned', bannedKeywords);
+    bindEnterInput('persona', personaKeywords);
+    bindEnterInput('style', styleKeywords);
+    bindEnterInput('crisis', crisisKeywords);
 
     document.getElementById('btn-save-banned').onclick = function () {
-      putKeywords('/api/admin/safety-rules/banned-keywords', bannedKeywords);
+      putKeywords('banned', bannedKeywords);
     };
     document.getElementById('btn-save-persona').onclick = function () {
-      putKeywords('/api/admin/safety-rules/persona-keywords', personaKeywords);
+      putKeywords('persona', personaKeywords);
     };
     document.getElementById('btn-save-style').onclick = function () {
-      putKeywords('/api/admin/safety-rules/style-keywords', styleKeywords);
+      putKeywords('style', styleKeywords);
     };
     document.getElementById('btn-save-crisis').onclick = saveCrisisKeywords;
     document.getElementById('btn-refresh-crisis-history').onclick = loadCrisisHistory;

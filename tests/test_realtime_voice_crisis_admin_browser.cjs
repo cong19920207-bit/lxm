@@ -56,6 +56,12 @@ const {chromium} = require(process.env.VOICE_PLAYWRIGHT_PATH || 'playwright');
     const page = await browser.newPage();
     let published = [];
     const publishRequests = [];
+    const keywordFields = {
+      banned: 'banned_keywords',
+      persona: 'persona_boundary_keywords',
+      style: 'style_violation_keywords',
+    };
+    const savedKeywords = Object.fromEntries(Object.values(keywordFields).map(field => [field, []]));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -75,8 +81,14 @@ const {chromium} = require(process.env.VOICE_PLAYWRIGHT_PATH || 'playwright');
         return route.fulfill({json:{code:0,data:{version:1}}});
       }
       if (url.pathname.startsWith('/api/')) {
+        for (const [tab, field] of Object.entries(keywordFields)) {
+          if (url.pathname === '/api/admin/safety-rules/'+tab+'-keywords' && route.request().method() === 'PUT') {
+            savedKeywords[field] = route.request().postDataJSON().keywords;
+            return route.fulfill({json:{code:0,data:{}}});
+          }
+        }
         const data = url.pathname.endsWith('/history') ? {list:[],total:0} : {
-          banned_keywords:[], persona_boundary_keywords:[], style_violation_keywords:[],
+          ...savedKeywords,
           crisis_keywords:published,
           crisis_keywords_status:{publication_status:published.length ? 'published' : 'unpublished',
             active_version:published.length ? 1 : null,keyword_count:published.length,
@@ -101,8 +113,43 @@ const {chromium} = require(process.env.VOICE_PLAYWRIGHT_PATH || 'playwright');
     await page.getByText(/已发布 · V1/).waitFor();
     assert.equal(await page.locator('#input-crisis').inputValue(),'');
     assert.equal(await page.locator('#cloud-crisis .safety-kw-tag').count(),1);
+    for (const [tab, field] of Object.entries(keywordFields)) {
+      const selector = '[data-target="pane-'+tab+'"]';
+      await page.locator(selector).click();
+      const input = page.locator('#input-'+tab);
+      const save = page.locator('#btn-save-'+tab);
+      const tags = page.locator('#cloud-'+tab+' .safety-kw-tag > span');
+      const saveAndCheck = async expected => {
+        const [response] = await Promise.all([
+          page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/safety-rules/'+tab+'-keywords'
+            && r.request().method() === 'PUT', {timeout:3000}),
+          save.click(),
+        ]);
+        assert.deepEqual(response.request().postDataJSON(), {keywords:expected});
+        assert.deepEqual(await tags.allTextContents(), expected);
+        assert.equal(await input.inputValue(), '');
+      };
+      await page.locator('#cloud-'+tab).getByText('暂无关键词', {exact:true}).waitFor();
+      await input.fill('   ');
+      await save.click();
+      await page.locator('.toast-item').filter({hasText:'关键词列表不能为空'}).waitFor();
+      assert.deepEqual(await tags.allTextContents(), []);
+      await input.fill('  首词  ');
+      await saveAndCheck(['首词']);
+      await input.fill('回车词');
+      await input.press('Enter');
+      assert.deepEqual(savedKeywords[field], ['首词']);
+      await input.fill('追加词');
+      await saveAndCheck(['首词','回车词','追加词']);
+      await input.fill('  首词  ');
+      await saveAndCheck(['首词','回车词','追加词']);
+      await page.reload();
+      await page.locator(selector).click();
+      await tags.first().waitFor();
+      assert.deepEqual(await tags.allTextContents(), ['首词','回车词','追加词']);
+    }
     assert.deepEqual(errors,[]);
     await page.close();
-    console.log('crisis config page: health, roles, empty rejection and direct input publication');
+    console.log('safety rules page: roles, crisis publication, first keyword, append, Enter and duplicate saves passed');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
