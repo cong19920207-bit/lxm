@@ -191,12 +191,6 @@
 .tarot-draw { padding-top: calc(var(--safe-top) + 87px); }
 .tarot-screen .tarot-draw .tarot-title { margin-top: 13px; }
 .tarot-screen .tarot-draw .tarot-illustration { margin: 27px auto 0; }
-.tarot-screen .tarot-illustration figcaption {
-  color: var(--tarot-muted);
-  font-size: 10px;
-  line-height: 16px;
-}
-.tarot-draw figcaption { margin-top: 13px; }
 .tarot-screen .tarot-draw h3 {
   margin: 52px 18px 0;
   font: 500 22px/33px var(--tarot-serif);
@@ -285,7 +279,6 @@
 }
 .tarot-screen .tarot-reading .tarot-title { margin: 6px 18px 0; }
 .tarot-screen .tarot-reading .tarot-illustration { margin: 2px auto 0; }
-.tarot-reading figcaption { margin-top: 7px; }
 .tarot-screen .tarot-meaning {
   min-height: 137px;
   margin: 12px 21px 0;

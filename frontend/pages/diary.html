@@ -46,54 +46,6 @@
       pointer-events: none;
     }
 
-    /* 返回钮：位置/尺寸对齐 chat-top-bar，视觉为淡薰衣草紫 */
-    .diary-hero-bar {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 4;
-      box-sizing: border-box;
-      padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 10px;
-      display: flex;
-      align-items: center;
-    }
-
-    .diary-hero-bar .back-btn {
-      width: 36px;
-      height: 36px;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0;
-      cursor: pointer;
-      border: none;
-      border-radius: 18px;
-      background: rgba(184, 168, 240, 0.45);
-      color: rgba(255, 255, 255, 0.82);
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.32),
-        0 0 8px rgba(184, 168, 240, 0.2);
-      -webkit-backdrop-filter: blur(10px);
-      backdrop-filter: blur(10px);
-      transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
-    }
-
-    .diary-hero-bar .back-btn svg {
-      display: block;
-      width: 18px;
-      height: 18px;
-    }
-
-    .diary-hero-bar .back-btn:active {
-      background: rgba(184, 168, 240, 0.58);
-      transform: scale(0.96);
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.38),
-        0 0 10px rgba(184, 168, 240, 0.28);
-    }
-
     /* 列表与头图渐变叠压（相对原上提位置下移 60px） */
     .diary-main {
       flex: 1;
@@ -264,19 +216,33 @@
     body.diary-page .no-more-text {
       color: #9489b3;
     }
+    #diary-calendar { border: 1px solid #dfd6e8; border-radius: 20px; padding: 20px; background: #fffefd; color: #50495d; }
+    #diary-calendar::backdrop { background: #352a454d; }
+    #diary-calendar form { display: grid; gap: 14px; }
+    #diary-calendar label { font-weight: 600; }
+    #diary-calendar input { min-height: 44px; padding: 0 10px; font: inherit; }
+    #diary-calendar .calendar-actions { display: flex; justify-content: flex-end; gap: 12px; }
+    #diary-calendar button { min-height: 44px; padding: 0 12px; }
+    #diary-calendar-status:empty { display: none; }
   </style>
   <link rel="stylesheet" href="/static/css/bgm.css">
+  <link rel="stylesheet" href="/static/css/pages/star-bar.css?v=20261203-cover">
 </head>
 <body class="h5-skin diary-page">
   <div class="diary-page-wrap">
-    <header class="diary-hero" role="banner">
-      <div class="diary-hero-bar">
-        <button type="button" class="back-btn" onclick="history.back()" aria-label="返回">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M14 7L9 12l5 5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
+    <nav class="star-bar star-bar--cover" aria-label="日记导航">
+      <button type="button" class="star-bar-control" onclick="history.back()" aria-label="返回">
+        <img src="/static/images/daily-star/icon/back.svg" alt="">
+      </button>
+      <div class="star-bar-identity">
+        <img class="star-bar-avatar" src="/static/images/daily-star/public/avatar.webp" alt="">
+        <div class="star-bar-labels"><h1>日记</h1><p>林小梦</p></div>
       </div>
+      <button type="button" class="star-bar-control" id="diary-calendar-button" aria-controls="diary-calendar" aria-expanded="false" aria-haspopup="dialog" aria-label="打开日记日历">
+        <img src="/static/images/page-header/diary-calendar.svg" alt="">
+      </button>
+    </nav>
+    <header class="diary-hero" role="banner">
     </header>
 
     <main class="diary-main">
@@ -312,6 +278,17 @@
     </main>
   </div>
 
+  <dialog id="diary-calendar" aria-labelledby="diary-calendar-label">
+    <form id="diary-date-form">
+      <label for="diary-picked-date" id="diary-calendar-label">按日期查看日记</label>
+      <input id="diary-picked-date" type="date" required>
+      <p id="diary-calendar-status" role="status"></p>
+      <div class="calendar-actions">
+        <button type="button" id="diary-calendar-close">关闭</button>
+        <button type="submit">查看日记</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/static/js/api.js"></script>
   <script>
     var diaryPageAuthorized = requireProtectedPage()
@@ -325,6 +302,7 @@
     var loading = false
     var noMore = false
     var totalLoaded = 0
+    var pendingPage = null
     var relationLevel = diaryPageAuthorized
       ? (parseInt(localStorage.getItem('relationship_level') || '0', 10) || 0)
       : 0
@@ -371,6 +349,7 @@
       }
       var dateObj = new Date(y, m - 1, d)
       return {
+        dateKey: [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('-'),
         monthEn: MONTH_EN[m - 1] || '',
         day: String(d),
         weekdayZh: WEEKDAY_ZH[dateObj.getDay()],
@@ -388,7 +367,12 @@
       return icons[iconIndex % 4] || icons[0]
     }
 
-    async function loadDiaries(page) {
+    function loadDiaries(page) {
+      if (!pendingPage) pendingPage = fetchDiaryPage(page).finally(function () { pendingPage = null })
+      return pendingPage
+    }
+
+    async function fetchDiaryPage(page) {
       if (!diaryPageActive || loading || noMore) return
       loading = true
 
@@ -474,6 +458,7 @@
       const parts = parseDiaryDateParts(diary)
       card.className = 'diary-card' + (diary.is_read ? '' : ' unread')
       card.dataset.id = diary.id
+      if (parts.dateKey) card.dataset.date = parts.dateKey
 
       card.innerHTML =
         (diary.is_read ? '' : '<div class="unread-dot" aria-hidden="true"></div>') +
@@ -574,6 +559,46 @@
       initDiary()
     })
 
+    const calendar = document.getElementById('diary-calendar')
+    const calendarButton = document.getElementById('diary-calendar-button')
+    const dateField = document.getElementById('diary-picked-date')
+    const calendarStatus = document.getElementById('diary-calendar-status')
+    let searchVersion = 0
+    calendarButton.onclick = function () {
+      if (!diaryPageActive) return
+      calendarStatus.textContent = ''
+      if (!dateField.value) dateField.value = document.querySelector('.diary-card[data-date]')?.dataset.date || ''
+      calendar.showModal()
+      calendarButton.setAttribute('aria-expanded', 'true')
+    }
+    document.getElementById('diary-calendar-close').onclick = () => calendar.close()
+    calendar.onclose = function () {
+      searchVersion++
+      calendarButton.setAttribute('aria-expanded', 'false')
+    }
+    dateField.oninput = function () { searchVersion++; calendarStatus.textContent = '' }
+    document.getElementById('diary-date-form').onsubmit = async function (event) {
+      event.preventDefault()
+      const version = ++searchVersion
+      const selector = '.diary-card[data-date="' + CSS.escape(dateField.value) + '"]'
+      calendarStatus.textContent = '正在查找…'
+      while (diaryPageActive && calendar.open && version === searchVersion) {
+        const card = document.querySelector(selector)
+        if (card) {
+          calendar.close()
+          if (!card.classList.contains('expanded')) card.click()
+          card.scrollIntoView({block: 'center'})
+          return
+        }
+        if (noMore) { calendarStatus.textContent = '这一天没有日记'; return }
+        const before = totalLoaded
+        await loadDiaries(totalLoaded ? currentPage + 1 : 1)
+        if (!noMore && before === totalLoaded) {
+          if (version === searchVersion) calendarStatus.textContent = '日记加载失败，请重试'
+          return
+        }
+      }
+    }
     if (diaryPageAuthorized) startDiaryPrivateResources()
   </script>
   <script src="/static/js/home-preferences.js"></script>

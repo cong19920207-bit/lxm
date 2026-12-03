@@ -6,7 +6,9 @@
 - 必读依赖：`contract-shared-conventions`
 - 相关技术债：`TD-032`, `TD-033`, `TD-034`, `TD-035`, `TD-036`, `TD-037`
 
-### 生活流新增表（8）
+- 最近同步：2026-12-02，配图来源、批次、阶段、请求和逐图结果。
+
+### 生活流基础表（8）
 
 > 迁移：`v6a_step001_*`（建表+扩展）· `v6b_step019_026_*`（`agent_aware_queue.prompt_key/extra_context` + `feed_post.sse_broadcasted`）· `v6c_*`（`feed_comment.is_hidden`）· `v6d_*`（`reply_to_lxm`）· `v6e_*`（`base_comments`/`comment_multiplier`）。  
 > 时区：**帖子到点 / `last_feed_entered_at` / 计划发布时间** = **Asia/Shanghai 墙钟**（`feed_now()`）；**评论 `due_at`/`created_at`、感知队列 `due_at`** = **UTC**（刻意分离）。
@@ -69,7 +71,7 @@
 | content_text | Text | 是 | - | |
 | hashtags | JSON | 否 | NULL | |
 | image_urls | JSON | 否 | NULL | CDN WebP 数组 |
-| image_reference_url | String(512) | 否 | NULL | 人物参考图说明用；基准图本地 `/static/images/avatar/character-ref/base.png` |
+| image_reference_url | String(512) | 否 | NULL | 帖子层的参考图说明。方舟实际使用的人物参考取自 `FEED_IMAGE_REFERENCE_PUBLIC_URL` 并冻结于该批请求 |
 | image_type | String(16) | 否 | NULL | `selfie` / `daily` / `scenery` / `emotion` |
 | emotion | String(20) | 是 | - | |
 | city | String(50) | 是 | - | 场景城市 |
@@ -87,6 +89,33 @@
 视频编辑自迁移 `v10e_feed_video_fields_001` 起在 `feed_video_edit` 保存 `hashtags`（JSON）和 `emotion`（最长 20 字）。升级时，已有草稿继承关联帖的话题和情绪。提交草稿与切换发布版本在同一事务写入帖子字段。新视频首次提交时生成两组互动展示基数和倍率，历史已提交帖沿用已有数值。
 
 换片通过收件校验并写入草稿媒体选择时，更新 `last_edited_at`，草稿媒体从此次有效编辑起保留 7 天。旧草稿有接收记录时，同一草稿所选文件的 `received_at` 是到期计算的下限。重新处理任务或查看草稿均沿用原到期时间。
+
+<a id="feed-image-batch-v15"></a>
+
+#### 朋友圈配图批次与图片项（v1.5）
+
+迁移 `v10w_feed_image_001` 接续 `v10v_star_usage_001`。旧帖可没有来源及批次行，无需回填。时间字段以 UTC 保存；帖子的计划公开时间仍采用北京时间墙钟。
+
+| 表及标识 | 归属与实际数据 |
+|---|---|
+| `feed_image_origin`，post_id | 建帖时的 entry、正文来源、无图原因和冻结事实，账号请求幂等键唯一。displayed_batch_id 关联当前展示图片的正式批次。 |
+| `feed_image_batch`，id（UUID） | 归属 post_id。kind 区分 formal、trial、image_debug。两种手动重试均属 formal，inputs.image_run 为 retry（仅生图）或 pipeline_retry（配图全流程）。重试、独立生图调试以及使用正式上下文的文本试跑以 source_batch_id 关联本帖来源正式批次。保存 inputs、actor、类型、分支、状态、恢复点、结果及起止时间。 |
+| `feed_image_stage`，batch_id + name | route、extract、image 的 snapshot、状态、结果、请求次数和时间。阶段启动时冻结生效或草稿配置、各自版本及传入值。 |
+| `feed_image_attempt`，batch_id + stage + number | 文本真实请求、响应／错误、耗时和状态。单次最多 90 秒，正式或试跑各次路由最多 2 次、提炼最多 4 次。已保存回执的落库重试复用结果。 |
+| `feed_image_request`，batch_id | 一份已冻结的生图请求、首次提交时间、deadline、终态、可选 task_id、实际返回项与用量。方舟同步 HTTP 请求号、返回型号、HTTP 状态及原始 usage 见 image 阶段 provider_receipt。 |
+| `feed_image_item`，batch_id + position | 按供应商真实返回顺序记录标识、详情、状态和成功 URL。独立区分供应商、下载、压缩、上传失败。最终 WebP 键为 `lxm/posts/{post_id}/{batch_id}/{position:02d}.webp`。 |
+
+**配置与冻结。** 五个文本用途为 `route/person_single/person_group/env_single/env_group`，每项独立使用 `prompt_feed_image_{用途}` 和 `deepseek_model_feed_image_{用途}`。正式阶段取已发布值，试跑取已保存草稿。批次冻结最终正文、场景、N、人工设置与张数依据。自动可抽零，人工排除零桶，2～3 桶内等概率，人工所有非零桶权重为零时固定 1 并留原因。明确 N 直接使用。类型先比较主体再比较环境子类，保存原始十进制分数字符串、排序、理由，完全并列才用权重或等概率。人工选型跳过路由。提炼冻结中文要点、共同约束和 N 份含角度、景别、构图的中英计划。组图的具名共同约束整理为逐行文本，原返回保留在同次尝试。
+
+四个提炼分支中，每张的 `angle`（角度）、`shot`（景别）、`composition`（构图）都须用中文，允许数字和标点。含英文或中英混写的取景字段在提炼阶段判为无效，记录张序和字段名，沿用最多四次的文本调用预算。`description_en` 单独保存英文章景描述。旧批次已固定提炼结果、尚未生成请求时，再次拼装会检查取景字段。校验失败以提炼失败收尾，保留原回执和提交前的校验原因。
+
+正式生图按已发布的 `prompt_feed_image_request` 渲染最终提示词，保存请求和模板版本。无生效配置时使用中文内置模板 `builtin-v2`。新拼装请求取中文画面及构图，组图共用一次共同约束。兼容已有模板引用的英文字段，仅重试生图直接提交原批次冻结的整份请求，全流程重试使用新的提炼结果渲染中文请求。调试记录保存模板来源、版本、是否临时改词及本次请求。
+
+**实际生图与恢复。** 新请求按 3:4 竖图生成。方舟 1 张使用 `doubao-seedream-5-5-261028`、864×1152，2～4 张使用 `doubao-seedream-4-0-20260415`、1728×2304，每组一份总提示词并传 `sequential_image_generation=auto`、`max_images=N`。两款均传 `response_format=url` 和 `watermark=false`。仅人物分支传公开参考图，负向约束使用统一提示词。批次分别记录目标数、实际返回数、持久化成功数。用量取供应商 `usage.generated_images`，单位为张。正数 known、明确零 zero、缺失 not_provided、读值失败 read_failed；后两者值为空。原始 usage 各字段可追溯，账单实付另行核价。
+
+取得提交槽并落库后首次发出请求，15 分钟截止跨重启复用。方舟直接返回独立图片，AI MediaKit 可选。收到同步回执后可按已有返回项继续转存；中断允许丢失尚未保存的图片。缺少已确认回执时不重提，截止时按已存成功项收尾，0 张则纯文字。截止前已确认终态的转存可在截止后完成。每 15 秒扫描未结算的正式 generating 批次。MySQL 同批工作者由命名锁串行化，最终写回图片、类型、ready 与关闭批次同事务，保留运营编辑的正文。封闭后不追加。后台读取和复制追溯内容时移除密钥、签名及临时鉴权参数。
+
+仅重试生图和独立生图调试只建 image 阶段。全流程重试重新保存本批的路由、提炼和生图记录，冻结受理时的帖子正文，沿用原场景、张数和选型方式。仅重试生图逐项沿用失败批次的已存请求，模板新发布也只影响后续新拼装的请求。受理重试后以新批次跟踪进度，原帖保持 ready。成功转存且原帖仍符合回填条件时只补入图片、类型并递增帖子版本，保留原发布时间。期间更改媒体或在全流程重试期间编辑正文时保留更改，重试图片可在批次内查看。独立调试的图片只存于调试批次。恢复扫描覆盖尚未结算的正式重试和独立调试，同一批次只首次提交一次。已关闭的历史批次保留原结果。
 
 <a id="feed-video-storage"></a>
 

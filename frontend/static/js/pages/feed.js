@@ -1,6 +1,5 @@
 import '../feed-media-view.js';
 import { createPageTimers } from '../app/page-timers.js';
-import { PageScope } from '../app/page-context.js';
 
 export async function mount(context) {
   const {root,services}=context,byId=id=>root.querySelector('#'+id);
@@ -442,26 +441,9 @@ export async function mount(context) {
     function openPreview(urls, startIdx) {
       if (!urls || urls.length === 0) return
       closeActivePreview?.()
-      const previewScope = new PageScope({current:context.valid})
-      const listen = (target,type,fn,options)=>previewScope.listen(target,type,fn,options)
-      var idx = startIdx || 0
-      var scale = 1, startDist = 0, baseScale = 1
-      var startX = 0, moved = false, pinching = false
-
-      var overlay = document.createElement('div')
-      overlay.className = 'preview-overlay'
-      var img = document.createElement('img')
-      img.src = urls[idx]
-      var closeBtn = document.createElement('button')
-      closeBtn.className = 'preview-close'; closeBtn.textContent = '×'
-      var counter = document.createElement('div')
-      counter.className = 'preview-counter'
-      function updateCounter() { counter.textContent = (idx + 1) + ' / ' + urls.length }
-      updateCounter()
-      overlay.appendChild(img); overlay.appendChild(closeBtn); overlay.appendChild(counter)
+      const {overlay, closeBtn} = window.FeedMediaView.createImagePreview(urls, startIdx, closePreview)
       root.appendChild(overlay)
       mediaView.setImagePreviewOpen(true)
-      overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-modal','true');closeBtn.setAttribute('aria-label','关闭图片预览')
       const lease=services.overlays.register({kind:'image',ownerId:context.scope.ownerId,element:overlay,background:byId('feed-list')})
       lease.open(); closeBtn.focus()
       const release=context.cleanup(()=>closePreview('unmount'))
@@ -471,57 +453,12 @@ export async function mount(context) {
       var prevOverscroll = document.body.style.overscrollBehaviorX
       document.body.style.overscrollBehaviorX = 'contain'
 
-
-      function setScale(s) { scale = Math.min(3, Math.max(1, s)); img.style.transform = 'scale(' + scale + ')' }
-      function show(i) { idx = (i + urls.length) % urls.length; img.src = urls[idx]; setScale(1); updateCounter() }
-
-      function onTouchStart(e) {
-        if (e.touches.length === 2) {
-          pinching = true
-          startDist = dist(e.touches); baseScale = scale
-        } else if (e.touches.length === 1) {
-          startX = e.touches[0].clientX; moved = false
-        }
-      }
-      function onTouchMove(e) {
-        e.preventDefault()  // 阻断边缘返回 / 页面滚动
-        if (e.touches.length === 2) {
-          var d = dist(e.touches)
-          if (startDist > 0) setScale(baseScale * (d / startDist))
-        } else if (e.touches.length === 1 && !pinching) {
-          var dx = e.touches[0].clientX - startX
-          if (Math.abs(dx) > 8) moved = true
-        }
-      }
-      function onTouchEnd(e) {
-        if (pinching) { pinching = false; startDist = 0; return }
-        if (scale > 1.05) return  // 放大态下不切换
-        var endX = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : startX
-        var dx = endX - startX
-        if (moved && Math.abs(dx) > 50) {
-          if (dx < 0) show(idx + 1); else show(idx - 1)
-        } else if (!moved) {
-          // The overlay disappears before the synthetic click; keep that click off the page underneath.
-          if (e.cancelable) e.preventDefault()
-          closePreview()  // 单击关闭
-        }
-      }
-      function dist(t) {
-        var a = t[0], b = t[1]
-        return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
-      }
       let closed=false
       function closePreview(reason='user') {
-        if(closed)return;closed=true;previewScope.dispose();lease.close({reason});lease.dispose();overlay.remove();
+        if(closed)return;closed=true;lease.close({reason});lease.dispose();overlay.remove();
         document.body.style.overscrollBehaviorX=prevOverscroll;release();if(closeActivePreview===closePreview)closeActivePreview=null
         mediaView.setImagePreviewOpen(false)
       }
-      listen(overlay,'keydown',event=>{if(event.key==='Escape'){event.preventDefault();closePreview()}else if(event.key==='Tab'){event.preventDefault();closeBtn.focus()}else if(event.key==='ArrowRight')show(idx+1);else if(event.key==='ArrowLeft')show(idx-1)})
-
-      listen(overlay,'touchstart', onTouchStart, { passive: true })
-      listen(overlay,'touchmove', onTouchMove, { passive: false })
-      listen(overlay,'touchend', onTouchEnd, { passive: false })
-      listen(closeBtn,'click', function (e) { e.stopPropagation(); closePreview() })
     }
 
   const openFeedLoginModal=()=>services.ui.openLogin({reason:'feed-interaction'});

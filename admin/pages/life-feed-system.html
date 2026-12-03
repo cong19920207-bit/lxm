@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>发布 & 系统参数 - 林小梦管理后台</title>
-  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=observer-v1-20260716">
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
   <style>
     .lf-block { margin-bottom: 20px; }
     .lf-block h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: #333; }
@@ -115,9 +115,22 @@
     </div>
   </div>
 
+  <section class="page-card lf-block" aria-labelledby="seedream-heading">
+    <h3 id="seedream-heading">配图生成用量</h3>
+    <p id="seedream-target" hidden></p>
+    <p id="seedream-status" role="status">正在检查适配器…</p>
+    <p class="lf-desc">各批次展示供应商返回的用量和原单位。实际费用以供应商账单为准。路由、提炼和图片转存另行计量。</p>
+    <p id="usage-message" role="status"></p>
+    <table class="admin-table"><thead><tr><th>提交时间（UTC）</th><th>批次</th><th>供应商用量</th></tr></thead><tbody id="image-usage"></tbody></table>
+    <button class="btn btn-default" id="usage-prev" disabled>上一页</button>
+    <button class="btn btn-default" id="usage-next" disabled>下一页</button>
+    <button class="btn btn-default" id="usage-refresh">重新读取</button>
+  </section>
+
   <!-- LiblibAI 生图参数（TB-LF-001） -->
   <div class="page-card lf-block">
-    <h3>Liblib 生图参数</h3>
+    <h3>旧 WebUI 生图参数（Liblib）</h3>
+    <pre id="liblib-feedback" role="status" style="white-space:pre-wrap"></pre>
     <p class="lf-desc">WebUI 开放接口 templateUuid 与 generateParams 默认值。AK/SK 仍走服务器环境变量。img2img UUID 为空时自拍图会失败并降级纯文字。</p>
     <div class="lf-grid-2" data-write-action style="margin-top:12px">
       <div class="form-item">
@@ -161,7 +174,7 @@
 
   <!-- LiblibAI 统计 -->
   <div class="page-card lf-block">
-    <h3>LiblibAI 调用统计（近 7 天）</h3>
+    <h3>旧 WebUI 调用统计（Liblib，近 7 天）</h3>
     <div class="liblib-summary-grid" id="liblib-summary">
       <div class="liblib-metric">
         <div class="metric-label">合计调用</div>
@@ -199,8 +212,8 @@
   </div>
 </div>
 
-<script src="/admin/static/js/admin-api.js?v=cfccc672bff7"></script>
-<script src="/admin/static/js/life-feed-admin.js?v=observer-v1-20260716"></script>
+<script src="/admin/static/js/admin-api.js?v=a092b27fe2d5"></script>
+<script src="/admin/static/js/life-feed-admin.js?v=feed-images-v15"></script>
 <script>
   var PUBLISH_CFG_KEYS = [
     'feed_publish_window_1', 'feed_publish_window_2', 'feed_publish_window_3',
@@ -257,7 +270,7 @@
     var total = (s && s.total) || 0;
     var success = (s && s.success) || 0;
     var failed = (s && s.failed) || 0;
-    var points = (s && s.points_used) || 0;
+    var points = s?.points_used ?? '未取得';
     document.getElementById('liblib-sum-total').textContent = total;
     document.getElementById('liblib-sum-success').textContent = success;
     var failedEl = document.getElementById('liblib-sum-failed');
@@ -292,7 +305,7 @@
         '<td class="num">' + (d.total || 0) + '</td>' +
         '<td class="num">' + (d.success || 0) + '</td>' +
         '<td class="' + failedClass + '">' + failed + '</td>' +
-        '<td class="num">' + (d.points_used || 0) + '</td></tr>';
+        '<td class="num">' + (d.points_used ?? '未取得') + '</td></tr>';
     }).join('');
   }
 
@@ -369,36 +382,62 @@
       );
     };
 
-    document.getElementById('btn-save-liblib-cfg').onclick = async function () {
+    var feedback = document.getElementById('liblib-feedback');
+    function writeLiblib(action) {
       var vals = readLiblibCfgValues();
-      for (var k in vals) {
-        if (!Object.prototype.hasOwnProperty.call(vals, k)) continue;
-        await lfSaveDraft(k, vals[k]);
-      }
-      loadLiblibConfig();
-    };
+      return lfWriteItems(LIBLIB_CFG_KEYS, k => vals[k], action, feedback);
+    }
+    document.getElementById('btn-save-liblib-cfg').onclick = () => writeLiblib('save');
+    document.getElementById('btn-publish-liblib-cfg').onclick = () => showConfirmInput(
+      '发布旧 WebUI 参数', '各项配置依次发布，成功项立即生效。', '确认发布', () => writeLiblib('publish'));
 
-    document.getElementById('btn-publish-liblib-cfg').onclick = function () {
-      var vals = readLiblibCfgValues();
-      var keys = Object.keys(vals);
-      showConfirmInput(
-        '批量发布 Liblib 生图参数',
-        '将依次发布 ' + keys.length + ' 项配置，立即生效并开启 5 分钟监控窗口。',
-        '确认发布',
-        async function () {
-          for (var i = 0; i < keys.length; i++) {
-            var k = keys[i];
-            await adminRequest('POST', '/api/admin/life-config/publish', {
-              config_key: k,
-              config_value: vals[k],
-              confirm_text: 'CONFIRM'
-            });
-          }
-          showToast('已全部发布', 'success');
-          loadLiblibConfig();
-        }
-      );
-    };
+    var usagePage = 1;
+    async function loadUsage() {
+      var message = document.getElementById('usage-message'), table = document.getElementById('image-usage');
+      var previous = document.getElementById('usage-prev'), next = document.getElementById('usage-next');
+      message.textContent = '读取中…'; table.replaceChildren(); previous.disabled = next.disabled = true;
+      var opts = {returnErrorResponse:true, returnAuthError:true, silentErrorToast:true};
+      var [state, response] = await Promise.all([
+        adminRequest('GET','/api/admin/feed/image-provider-status',null,false,opts),
+        adminRequest('GET','/api/admin/feed/image-usage?page='+usagePage,null,false,opts)
+      ]);
+      var target = document.getElementById('seedream-target');
+      var models = state?.code === 0 && state.data.target_models;
+      target.hidden = !(models?.single && models?.group);
+      target.textContent = target.hidden ? '' : `火山方舟目标模型　单图（1 张） ${models.single}　组图（2～4 张，一次请求） ${models.group}`;
+      if (!target.hidden && typeof state.data.target_watermark === 'boolean') {
+        target.textContent += '　可见水印 ' + (state.data.target_watermark ? '开启' : '关闭');
+      }
+      if (!target.hidden && state.data.transport === 'ark_sync') {
+        target.textContent += '　方舟同步直连　单图 ' + state.data.sizes.single + '，组图 ' + state.data.sizes.group +
+          '　统一提示词，负向字段未单独提交　人物参考（' + state.data.reference_source + '）' +
+          (state.data.reference_url || '未配置');
+      }
+      var status = document.getElementById('seedream-status');
+      if (state?.code !== 0) status.textContent = lfErrorText(state);
+      else if (!state.data.adapter_registered) status.textContent = '当前服务未装配 Seedream 适配器';
+      else {
+        status.textContent = state.data.configured ? '方舟直连已配置' : '方舟接入配置不完整';
+        var last = state.data.last_success;
+        status.textContent += last ? '。最近一次成功转存（UTC）' + last.at + '，' + last.model : '。当前库尚无成功转存记录';
+      }
+      previous.disabled = usagePage === 1;
+      if (response?.code !== 0) { message.textContent = lfErrorText(response); return; }
+      message.textContent = response.data.list.length ? '' : '暂无批次用量记录';
+      next.disabled = !response.data.has_more;
+      response.data.list.forEach(row => {
+        var tr = table.insertRow();
+        tr.insertCell().textContent = row.date;
+        tr.insertCell().textContent = row.batch_id;
+        tr.insertCell().textContent = ['known','zero'].includes(row.status)
+          ? [row.value,row.unit].filter(x => x != null).join(' ')
+          : (row.status === 'read_failed' ? '读取失败，可重新读取' : '未取得');
+      });
+    }
+    document.getElementById('usage-prev').onclick = () => { usagePage--; loadUsage(); };
+    document.getElementById('usage-next').onclick = () => { usagePage++; loadUsage(); };
+    document.getElementById('usage-refresh').onclick = loadUsage;
+    loadUsage();
 
     loadAutoPublish();
     loadPublishConfig();

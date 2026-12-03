@@ -4,25 +4,20 @@
     <div class="lxm-loading-caption">正在进入她的生活<span class="lxm-loading-dots" aria-hidden="true">...</span></div>
   </div>
   <div class="feed-wrap">
-    <header class="feed-hero" id="feed-hero" role="banner">
-      <div class="feed-hero-bar page-back-bar">
-        <button type="button" class="page-back" data-feed-action="back" aria-label="返回">
-          <span class="page-back__surface" aria-hidden="true">
-            <svg class="page-back__icon" viewBox="0 0 24 24" fill="none" focusable="false">
-              <path d="M14 7L9 12l5 5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-        </button>
-        <button type="button" class="msg-btn" data-feed-action="chat" aria-label="消息">
-          <span class="msg-btn-surface" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M20.5 11.5c0 4.4-3.8 7.5-8.5 7.5-1.3 0-2.5-.2-3.6-.7L4 20l1.1-4C4.1 14.8 3.5 13.2 3.5 11.5 3.5 7.1 7.3 4 12 4s8.5 3.1 8.5 7.5Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M8.5 11.5h7" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
-          </svg>
-          </span>
-          <span class="msg-badge" id="msg-badge" style="display:none">0</span>
-        </button>
+    <nav class="star-bar star-bar--cover" aria-label="朋友圈导航">
+      <button type="button" class="star-bar-control" data-feed-action="back" aria-label="返回">
+        <img src="/static/images/daily-star/icon/back.svg" alt="">
+      </button>
+      <div class="star-bar-identity">
+        <img class="star-bar-avatar" src="/static/images/daily-star/public/avatar.webp" alt="">
+        <div class="star-bar-labels"><h1>朋友圈</h1><p>林小梦</p></div>
       </div>
+      <button type="button" class="star-bar-control" data-feed-action="chat" aria-label="消息">
+        <img src="/static/images/page-header/feed-message.svg" alt="">
+        <span class="star-bar-badge" id="msg-badge" style="display:none">0</span>
+      </button>
+    </nav>
+    <header class="feed-hero" id="feed-hero" role="banner">
       <div class="feed-hero-identity">
         <div class="feed-hero-avatar-wrap">
           <img class="feed-hero-avatar" id="feed-avatar" src="/static/images/avatar/character-ref/base.png" alt="林小梦">

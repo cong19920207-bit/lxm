@@ -50,52 +50,6 @@
       pointer-events: none;
     }
 
-    .rel-hero-bar {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 5;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 12px;
-    }
-
-    .rel-hero-bar .back-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: rgba(0, 0, 0, 0.35);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      color: #fff;
-      font-size: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-    }
-
-    .rel-hero-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 8px 14px;
-      border-radius: 999px;
-      background: rgba(88, 28, 135, 0.55);
-      border: 1px solid rgba(192, 132, 252, 0.45);
-      color: #f5f3ff;
-      font-size: 13px;
-      font-weight: 500;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-    }
-
-    .rel-hero-pill svg {
-      flex-shrink: 0;
-    }
-
     .rel-hero-profile {
       position: absolute;
       left: 0;
@@ -523,15 +477,23 @@
 
     /* 时间轴 */
     .rel-timeline-wrap {
-      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 10px 16px;
+    }
+
+    #timeline-content {
+      flex: 1 1 12rem;
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
 
     .rel-timeline-deco {
-      position: absolute;
-      right: 0;
-      top: 0;
-      max-width: 38%;
-      text-align: right;
+      margin-left: auto;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
       pointer-events: none;
     }
 
@@ -811,9 +773,19 @@
     }
   </style>
   <link rel="stylesheet" href="/static/css/bgm.css">
+  <link rel="stylesheet" href="/static/css/pages/star-bar.css?v=20261203-cover">
 </head>
 <body class="h5-skin relationship-page">
   <div class="rel-page" id="page-body">
+    <nav class="star-bar star-bar--cover star-bar--night" aria-label="我们的关系导航">
+      <button type="button" class="star-bar-control" onclick="history.back()" aria-label="返回">
+        <img src="/static/images/daily-star/icon/back-dark.svg" alt="">
+      </button>
+      <div class="star-bar-identity">
+        <img class="star-bar-avatar" src="/static/images/daily-star/public/avatar.webp" alt="">
+        <div class="star-bar-labels"><h1>我们的关系</h1><p>林小梦</p></div>
+      </div>
+    </nav>
     <div class="skeleton-wrap">
       <div class="skeleton skeleton-hero"></div>
       <div class="skeleton-stats">
@@ -828,15 +800,6 @@
 
     <div class="real-content">
       <section class="rel-hero" aria-label="林小梦">
-        <div class="rel-hero-bar">
-          <button type="button" class="back-btn" onclick="history.back()" aria-label="返回">←</button>
-          <div class="rel-hero-pill" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 20.5s-6.5-4.2-6.5-10.2A4.5 4.5 0 0 1 12 5.8a4.5 4.5 0 0 1 6.5 4.5c0 6-6.5 10.2-6.5 10.2z" stroke="#e9d5ff" stroke-width="2" stroke-linejoin="round"/>
-            </svg>
-            <span>我们的关系</span>
-          </div>
-        </div>
         <div class="rel-hero-profile">
           <div class="rel-name-row">
             <h1 class="rel-name">林小梦</h1>
@@ -903,8 +866,8 @@
             <div class="rel-section-title"><span class="spark">✦</span> 成长历程</div>
           </div>
           <div class="rel-timeline-wrap">
-            <p class="rel-timeline-deco rel-handwrite" aria-hidden="true">未来有很多故事<br>我们一起写下去吧 ♡</p>
             <div id="timeline-content"></div>
+            <p class="rel-timeline-deco rel-handwrite" aria-hidden="true">未来有很多故事<br>我们一起写下去吧 ♡</p>
           </div>
         </div>
 

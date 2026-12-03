@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>生图请求 Prompt - 林小梦管理后台</title>
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
+  <link rel="stylesheet" href="/admin/static/css/feed-image.css">
+  <link rel="stylesheet" href="/admin/static/css/feed-image-record.css?v=20261203-retry-progress">
+</head>
+<body>
+  <div id="sidebar-mount"></div>
+  <main class="admin-content">
+    <div id="header-mount"></div>
+    <div class="image-config" id="image-config"></div>
+  </main>
+  <template id="request-template-guide">
+    <section class="page-card">
+      <h2>模板字段</h2>
+      <p>每次生图时，系统将本批已保存的画面计划填入模板，生成发送给图像模型的中文提示词。</p>
+      <details><summary>查看变量和条件写法</summary>
+        <p><code>{{target}}</code> 目标张数，<code>{{summary_zh}}</code> 中文画面要点，<code>{{shared}}</code> 组图共同约束。</p>
+        <p>将 <code>{{#person}}</code> 和 <code>{{/person}}</code> 各写在独立一行，中间文字用于人物图。<code>{{#shared}}</code> 和 <code>{{/shared}}</code> 中间文字在有共同约束时填写。</p>
+        <p><code>{{#frames}}</code> 和 <code>{{/frames}}</code> 之间的内容逐图生成。块内可用 <code>{{position}}</code> 序号、<code>{{content_zh}}</code> 中文要点、<code>{{angle}}</code> 角度、<code>{{shot}}</code> 景别、<code>{{composition}}</code> 构图。块标记各占一行。</p>
+      </details>
+    </section>
+  </template>
+  <template id="request-debug-form">
+    <section class="page-card image-record">
+      <h2>独立生图调试</h2>
+      <p>选择原帖的正式批次。调试图片单独保存，原帖继续使用正式配图。</p>
+      <div class="comparison">
+        <label>目标帖子 ID<input class="form-control" id="debug-post" inputmode="numeric" list="debug-candidates"></label>
+        <datalist id="debug-candidates"></datalist>
+        <label>来源正式批次<select class="form-control" id="debug-source"></select></label>
+      </div>
+      <p id="debug-context" role="status"></p>
+      <div id="debug-controls"></div>
+      <label>本帖调试历史<select class="form-control" id="debug-history"></select></label>
+      <div class="image-actions"><button type="button" class="btn btn-default" id="debug-refresh">刷新记录</button></div>
+      <div class="record-scroll" id="debug-result" aria-live="polite"></div>
+    </section>
+  </template>
+  <template id="request-debug-writer">
+    <label>调试模板<select class="form-control" id="debug-template">
+      <option value="active">生效版本</option><option value="draft">已保存草稿</option>
+    </select></label>
+    <div class="image-actions"><button type="button" class="btn btn-default" id="debug-preview" disabled>预览最终请求</button></div>
+    <p id="debug-status" role="status"></p>
+    <div id="debug-preview-panel" hidden>
+      <label>最终提示词（可仅修改本次调试）<textarea class="form-control" id="debug-prompt" rows="7"></textarea></label>
+      <details><summary>本次完整请求参数</summary><pre id="debug-payload"></pre></details>
+      <div class="image-actions"><button type="button" class="btn btn-primary" id="debug-run" data-write-action>执行真实生图调试</button></div>
+    </div>
+    <button type="button" class="btn btn-default" id="debug-recover" data-write-action hidden>核实上次生图调试</button>
+  </template>
+  <script src="/admin/static/js/admin-api.js?v=a092b27fe2d5"></script>
+  <script src="/admin/static/js/life-feed-admin.js?v=feed-images-v15"></script>
+  <script src="/admin/static/js/feed-image-common.js?v=20261203-pipeline-retry"></script>
+  <script src="/admin/static/js/feed-image-record.js?v=20261203-retry-progress-2"></script>
+  <script src="/admin/static/js/feed-image-request.js?v=20261203-request"></script>
+  <script src="/admin/static/js/feed-image-config.js?v=20261203-request"></script>
+  <script>
+    if (initLifeFeedPage('feed-image-request', '生图请求 Prompt', ['super_admin', 'ai_trainer', 'observer'])) {
+      mountImageConfig('request');
+    }
+  </script>
+</body>
+</html>

@@ -124,6 +124,14 @@ async def _run_daily_feed_publish() -> None:
 
 
 @fenced_scheduler
+async def _recover_feed_images() -> None:
+    from backend.services.feed_image_pipeline import feed_image_pipeline
+    from backend.services.feed_image_trials import recover_trials
+    await feed_image_pipeline.recover()
+    await recover_trials(feed_image_pipeline.sessions)
+
+
+@fenced_scheduler
 async def _run_comment_reply_poll() -> None:
     """LLM-05 评论回复延迟消费（每 30s，扫 due_at 到期 pending 评论）"""
     try:
@@ -309,6 +317,11 @@ def start_scheduler(diary_hour: int = 0, diary_minute: int = 15) -> None:
         replace_existing=True,
     )
 
+    # 未收尾的配图与文本试跑由同批次恢复。
+    scheduler.add_job(
+        _recover_feed_images, IntervalTrigger(seconds=15), id="feed_image_recovery",
+        replace_existing=True, coalesce=True, max_instances=1,
+    )
     # SSE 新帖广播调度：每 30 秒扫描到点可见的新帖并广播（STEP-026）
     scheduler.add_job(
         _run_feed_new_broadcast,

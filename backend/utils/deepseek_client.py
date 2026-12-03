@@ -60,6 +60,8 @@ class DeepSeekClient:
         model: str,
         temperature: float = 0.7,
         timeout: float = DEEPSEEK_DEFAULT_TIMEOUT,
+        *,
+        max_retries: int = DEEPSEEK_MAX_RETRIES,
     ) -> str:
         """
         非流式调用 DeepSeek，返回完整文本内容。
@@ -85,7 +87,7 @@ class DeepSeekClient:
 
         last_error: Exception | None = None
 
-        for attempt in range(1 + DEEPSEEK_MAX_RETRIES):
+        for attempt in range(1 + max_retries):
             if attempt > 0:
                 delay = DEEPSEEK_RETRY_BASE_DELAY * attempt  # 2s, 4s
                 logger.warning("DeepSeek 调用第 %d 次重试，等待 %.1fs", attempt, delay)

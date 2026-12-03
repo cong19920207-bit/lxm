@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""STEP-021：三个内建导出端点显式拒绝 observer。"""
+"""STEP-021：内建导出端点显式拒绝 observer。"""
 
 from datetime import datetime
 
@@ -15,6 +15,7 @@ from backend.database import Base, get_db
 from backend.main import app
 from backend.models.admin_user import AdminUser
 from backend.utils.admin_auth import create_admin_token, deny_observer_export
+from tests.admin_route_audit import EXPORT_PATHS, admin_routes
 
 
 engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -37,13 +38,6 @@ ROLE_PASSWORDS = {
     "tech_ops": "Tech@Step021!",
     "observer": "Observer@Step021!",
 }
-
-EXPORT_PATHS = {
-    "/api/admin/operation-logs/export",
-    "/api/admin/stats/report/export",
-    "/api/admin/system/logs/export",
-}
-
 
 @pytest_asyncio.fixture(autouse=True)
 async def database(tmp_path, monkeypatch):
@@ -131,28 +125,10 @@ async def test_observer_is_rejected_by_export_dependency_even_on_get():
 
 
 def test_all_admin_export_download_routes_have_explicit_observer_dependency():
-    # 当前 FastAPI 对 include_router 使用惰性 _IncludedRouter 包装；审计时
-    # 展开原始 APIRouter，兼容普通 APIRoute 与惰性包装两种结构。
-    candidate_routes = []
-    for route in app.routes:
-        original_router = getattr(route, "original_router", None)
-        if original_router is None:
-            candidate_routes.append((getattr(route, "path", ""), route))
-        else:
-            prefix = route.include_context.prefix
-            candidate_routes.extend(
-                (f"{prefix}{item.path}", item)
-                for item in original_router.routes
-            )
-
     marked_routes = {
         path: route
-        for path, route in candidate_routes
-        if path.startswith("/api/admin/")
-        and any(
-            marker in path.lower()
-            for marker in ("export", "download")
-        )
+        for path, route in admin_routes(app)
+        if any(marker in path.lower() for marker in ("export", "download"))
     }
 
     assert set(marked_routes) == EXPORT_PATHS

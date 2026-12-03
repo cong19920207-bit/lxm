@@ -30,7 +30,7 @@ export class AuthFormSession {
     this.busy = false; this.clearSensitive();
   }
   dispose() { if (this.closed) return; this.closed = true; this.cancel(); }
-  async submit(panel, values, { remember = false } = {}) {
+  async submit(panel, values, { remember = false, onSuccess } = {}) {
     if (!this.current() || this.busy) return { status: 'ignored' };
     if (!formRules.username.test(values.username) || !formRules.password.test(values.password) ||
         panel !== 'login' && values.password !== values.password2) return { status: 'invalid' };
@@ -51,12 +51,20 @@ export class AuthFormSession {
       if (remember) this.auth.storage('setItem', 'remember_username', values.username);
       else this.auth.storage('removeItem', 'remember_username');
       if (!this.auth.accept(result.data.token, { attempt })) return { status: 'ignored' };
-      const acceptedEpoch = this.auth.authEpoch; this.clearSensitive();
-      await this.auth.restoration;
+      const acceptedEpoch = this.auth.authEpoch, navigation = this.router.navId;
+      this.clearSensitive();
+      const restored = await this.auth.restoration;
       if (this.auth.authEpoch !== acceptedEpoch) return { status: 'ignored' };
       if (this.mode === 'standalone') {
         if (!this.routeCurrent()) return { status: 'ignored' };
         await this.router.navigate('/pages/index.html', { reason: 'login', safety: true });
+      } else if (onSuccess && this.router.navId === navigation) {
+        const current = restored?.status
+          ? restored.status === 'committed' && restored.routeEpoch === this.router.current?.context.routeEpoch
+          : this.routeCurrent();
+        if (current) {
+          try { await onSuccess(); } catch (error) { console.error('登录成功回调失败:', error); }
+        }
       }
       return { status: 'accepted' };
     } catch (error) {
@@ -106,12 +114,14 @@ export class AuthInteractions {
         background: owner.slot?.root, element, open: () => {}, close: () => this.win.renderCloseLoginModal() });
       owner.slot?.context.cleanup(() => { if (this.session === session) this.closeLogin('route'); }, { kind: 'modal', priority: 50 });
     }
+    if (!this.session.onSuccess && typeof options.onSuccess === 'function') this.session.onSuccess = options.onSuccess;
     this.win.renderLoginModal({ ...options, onSuccess: undefined });
     this.session.overlay.open(); return true;
   }
   closeLogin(reason = 'user') {
     this.deferredLogin = null;
     const session = this.session; if (!session) return;
+    if (session.form.busy) this.win.setAuthModalSubmitting(session.panel, false);
     this.session = null; session.form.dispose(); session.overlay.close({ reason }); session.overlay.dispose(); this.win.renderCloseLoginModal();
   }
   switchPanel(panel) {
@@ -125,7 +135,7 @@ export class AuthInteractions {
     event.preventDefault(); const session = this.session;
     if (!session || !this.win.validateAuthModalPanel(panel)) return;
     const values = this.win.authModalPanelValues(panel), remember = !!this.win.document.getElementById('auth-modal-remember-me')?.checked;
-    const outcome = await session.form.submit(panel, values, { remember });
+    const outcome = await session.form.submit(panel, values, { remember, onSuccess: session.onSuccess });
     if (this.session !== session || !session.owner.current()) return;
     if (outcome.status === 'success' && outcome.next === 'login') {
       this.switchPanel('login'); this.win.document.getElementById('auth-modal-login-username').value = outcome.username;

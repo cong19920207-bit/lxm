@@ -5,7 +5,7 @@
 - 功能范围：`life-feed`
 - 必读依赖：`contract-shared-conventions`
 - 相关技术债：`TD-032`, `TD-033`, `TD-034`, `TD-035`, `TD-036`, `TD-037`
-- 最近同步：2026-11-27，朋友圈置顶、稳定分页、视频发布和恢复。
+- 最近同步：2026-12-02，三入口配图、追溯、试跑、用量及角色。
 
 > 当前鉴权与响应以本文「Feed 可选鉴权与访客只读态」为准。列表、置顶、单帖详情和页头可匿名读取，互动和已读上报须登录。
 
@@ -106,20 +106,20 @@
 | 每日 00:20 / 00:30 | `daily_scenes_task` / `_retry` | LLM-02 当日场景 |
 | 每日 00:45 | `daily_her_universe_task` | LLM-03 |
 | 每日 01:00 | `daily_feed_publish_task` | LIFE001 |
+| 每 15s | `feed_image_recovery` | 扫描未收尾的正式配图批次及已受理的文本试跑；沿用各自的冻结输入 |
 | 每 30s | `comment_reply_poll_task` | LLM-05（`due_at` UTC） |
 | 每 60s | `agent_aware_poll_task` | 感知队列消费（`due_at` UTC） |
 | 每 30s | `feed_new_broadcast_task` | SSE：`ready+visible+scheduled<=feed_now()+sse_broadcasted=0` |
 
 手动：`python -m backend.tasks.life_feed_task <task_name>`
 
-#### DeepSeek / Liblib / OSS / Redis（生活流）
+#### DeepSeek、方舟、历史 WebUI 与存储（生活流）
 
 | 项 | 约定 |
 |----|------|
 | DeepSeek 超时 | 全局默认 **90s**（`DEEPSEEK_DEFAULT_TIMEOUT`，仅 llm_01/02/04 未传 timeout 时走此值）；retry=2，退避 2s/4s；llm_03/05/06/07 业务层显式仍为 **45s**；thinking 保持开启；与豆包超时互不影响 |
-| Liblib payload | `templateUuid` + `generateParams`；selfie 含 `sourceImage`/`strength`/`resizedWidth`/`resizedHeight`；键见 `liblib_*` admin_config |
-| 同帖多图 | `imgCount` 固定 1；`count≥2` 按 seq 构图变体 + 独立 seed；进行中任务并发 **1** |
-| OSS 路径 | `lxm/posts/{post_id}/{seq:02d}.webp` |
+| 正式配图 | 方舟同步直连与批次 WebP 路径见[配图批次与逐图结果](data.md#feed-image-batch-v15)。 |
+| 旧 Liblib WebUI | `templateUuid` + `generateParams`；selfie 含 `sourceImage/strength/resizedWidth/resizedHeight`，配置键为 `liblib_*`。历史每次 `imgCount=1`，多图逐张生成，旧对象键为 `lxm/posts/{post_id}/{seq:02d}.webp`。 |
 | Redis | `liblib_stats:{YYYYMMDD}`；`active_config:{key}`；DeepSeek 复用 `llm_stats` / `llm_response_times` |
 
 #### 关系档映射（代码常量）
@@ -199,6 +199,26 @@
 
 > 前缀 `/api/admin`；Admin JWT；写操作落 `operation_log`；配置类写操作走草稿三卡点。路由：`life_plan_mgmt` / `worldview_mgmt` / `feed_mgmt` / `feed_comment_mgmt` / `agent_aware_mgmt` / `life_config_mgmt`。写失败业务码 **20053–20070** 见 `contract-shared-conventions`。
 
+#### 朋友圈配图与正文来源（v1.5）
+
+自动任务取当日就绪计划，按原时间窗及数量规则生成最终正文。自动任务、后台文字和后台 AI 分别记为 `scheduled/admin_text/admin_ai`，复用同一建帖、建批、配图和收尾逻辑。自动任务抽中零张或后台未勾配图时，以 ready 写帖子及来源事实。有图时在同一事务创建 generating 帖与正式批次。公开列表、置顶、详情沿用本文「公开帖子字段」及同一公开条件，正文编辑和配置发布保留原批次的输入。
+
+**后台创建。** `POST /api/admin/feed/posts` 保留 `data.id`。`mode=upload` 接收最终正文 `content_text`；`ai_generate` 接收 `description`，先生成最终正文。可选 `image_enabled`、`selection=auto|manual`、`image_type`、`target_count`（整数 1～4）及 UUID `request_id`。勾选配图默认自动选型。人工模式须提供合法类型，已有图片和自动配图互斥。同账号同编号和同内容重放返回原帖，内容冲突 HTTP 409。旧 upload 请求按原来源处理，旧 AI 请求带合法类型时按人工模式走。响应另含 `created/batch_id/generation_status/image_status/current_stage/public/publication_state`。公开状态包括 public、scheduled、hidden、processing、unpublished。收到 ID 后可轮询追溯接口。
+
+| 方法及路径（均在 /api/admin 下） | 输入、响应与权限 |
+|---|---|
+| GET `/feed/posts` | 在原分页上支持 `entry/branch/stage/has_record`，按当前正式记录先筛后分页。展示批次优先，解除图片关联后可回读最近正式记录。 |
+| GET `/feed/posts/{post_id}/image-trace` | 可选 UUID `batch_id`。返回当前正文、公开状态、`formal/trials/image_debugs`、`origin/current/selected_summary/record` 和关联依据。记录含冻结输入、实际配置与尝试、提炼和选型、实际图像请求、用量、返回次序及逐图转存结果。`formal_totals` 按本帖全部正式批次返回 `manual_retries/failed_batches`，分别计已受理的手动重试批次和已关闭且结果为 images_failed 的批次。无可追溯来源或正式批次的旧帖此值为 null。仅重试生图的 `reused_text` 指向同帖来源链中最近一次执行文本阶段的正式批次（首次或全流程重试），提供已保存路由和提炼的状态、模型及结果。所选批次自身的阶段与调用仍保存在 `record`。`can_retry_image/image_retry_reason` 和 `can_retry_pipeline/pipeline_retry_reason` 分别说明所选批次两种重试的可用状态及原因。旧帖无历史时 record 为 null。只返回本帖批次，越帖 404。 |
+| POST `/feed/posts/{post_id}/image-trials/preview`、POST `/feed/posts/{post_id}/image-trials` | `purpose` 必填，`source_batch_id/target/image_type` 可选。预览读取冻结正文、张数、类型、场景与草稿；受理返回独立试跑标识，在后台执行选定的文本阶段。使用同帖追溯接口查结果。原 N=0 只可试跑路由，分支须匹配类型及张数。旧 AI 须有既有创建日志或旧生成图片类型作证，取当前正文及明确试跑张数。仅上传、视频或来源未知帖不能发起。 |
+| POST `/feed/posts/{post_id}/image-retry` | 传来源正式批次 `source_batch_id` 和 UUID `request_id`。当前正式批次已确认生图全部失败、原帖就绪且仍无图、已保存并提交过有效最终请求时，可受理一次仅生图的正式重试，返回新批次 ID 和状态。同一请求重放返回同一批次。当前来源变更或正处理时返回 409，缺少提示词或结果未确认时拒绝执行。 |
+| POST `/feed/posts/{post_id}/image-pipeline-retry` | 超管和训练传同帖当前失败正式批次的 `source_batch_id` 及 UUID `request_id`。原帖就绪且仍无图，分类、提炼或生图已明确失败时可用。按受理时的当前正文、原场景、目标张数及选型方式，用生效配置重新执行配图，人工指定时沿用类型。响应、重复请求处理和并发互斥同仅生图重试。成功图片补回原帖，保留发布时间。 |
+| POST `/feed/posts/{post_id}/image-request/preview` | 传本帖正式 `source_batch_id` 及 `template_source=active/draft`。复用成功的提炼结果渲染最终请求。返回 `payload/template_source/template_version/request_hash`。预览仅拼装请求，调用供应商的次数为零。 |
+| POST `/feed/posts/{post_id}/image-request/debug` | 在预览输入上增加 UUID `request_id`、`expected_request_hash`、`expected_prompt`。可用 `prompt` 临时修改本次最终提示词。服务端核对预览，过期返回 409。成功受理后返回独立调试批次 ID，可按该 ID 回看请求和图片。正式重试、预览与调试仅超管和训练可用。 |
+| GET `/feed/image-usage` | `page/size` 分页，响应 `has_more/list`。每条仅含 `batch_id/date/status/value/unit`，按首次提交 UTC 及批次 ID 倒序。四态与来源见数据契约。 |
+| GET `/feed/image-provider-status` | 返回 `adapter_registered/target_models/target_watermark/last_success`。方舟适配器已装配时另含 `configured/transport/sizes/reference_source/reference_url/negative_state`。配置取实际环境，最近成功取当前库中有成功转存的方舟批次，只返回 UTC 时间和型号。 |
+
+超管、训练、运营、观察者可读帖子列表与追溯；仅超管和训练可建帖、运行试跑。系统参数和用量允许超管、训练、技术运维、观察者读取。五用途配置沿用 `GET /life-config` 的既有权限，十个文本配置键和最终生图模板键 `prompt_feed_image_request` 返回 `active_version/draft_version`。保存草稿、丢弃和 CONFIRM 发布逐键授权及记日志。未认证 401，角色不足 403，字段格式错误 422。
+
 #### 生活计划（`life_plan_mgmt`）
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -231,8 +251,8 @@
 | DELETE | `/feed/posts/{id}` | **现状=下架**（`is_visible=0`）；真删未实现（TD-035）；UI 不提供删除钮 |
 | PATCH | `/feed/posts/{id}/visibility` | `{is_visible:0/1, version?}`，提供版本时校验，显隐实际改变时递增帖子版本 |
 | POST | `/feed/video/edits/{id}/uploads/{operation_id}/keep-selected` | 编辑角色显式沿用原视频。请求含草稿 `version` 和原视频 `media_version`，路径指向本次失败的上传。版本或选择已变化返回 409。成功只保存选择，发布仍须单独提交。 |
-| POST | `/feed/posts` | mode∈upload/ai_generate；管理员跳过 dedup/similarity；新帖随机写评论假数底 |
-| GET/PUT | `/feed/config/auto-publish` | **不含** ops_admin；写入口在系统参数页 |
+| POST | `/feed/posts` | 文字／AI 两种正文来源、配图意图与响应见本页「朋友圈配图与正文来源」。管理员 AI 正文跳过去重，新帖按原规则写评论基数 |
+| GET/PUT | `/feed/config/auto-publish` | 系统页写入口只对超管和训练开放。既有服务端 GET 另允许 ops_admin 与 observer，tech_ops 不在该 GET 名单；PUT 仅保存草稿。 |
 
 `POST /feed/video/edits` 与 `PATCH /feed/video/edits/{id}` 支持 `hashtags: string[]` 和 `emotion: string`。新稿默认空话题和「平静」，情绪最多 20 字。PATCH 省略字段时保留原值，传空数组清空话题，传空白情绪恢复默认。草稿列表及详情回传两项。首次成功提交（含定时）按手动图文规则带入常驻城市及提交日季节，并按发帖配置分别抽取点赞和评论基数、倍率；幂等重试及后续替换沿用原帖计数。
 
@@ -300,8 +320,8 @@
 |------|------|
 | super_admin | 全部读写；唯一可 reset 特殊档 |
 | ai_trainer | 全部读写 |
-| ops_admin | **只读**：朋友圈内容/评论/感知/生活计划/她的宇宙；可读 life-config；**不可** auto-publish |
-| tech_ops | **只读**：系统参数 + Liblib 看板 |
+| ops_admin | 只读朋友圈内容、评论、感知、生活计划和她的宇宙，可读 life-config。自动发布开关已有的页面与服务端读取差异见接口行。 |
+| tech_ops | 只读系统参数、旧 Liblib 看板及方舟接入与用量；帖子详情与试跑历史沿用内容角色权限。 |
 | observer | 全部已批准生活流 GET 只读；不可草稿、发布、回滚、生成、增删改、显隐、重试或重置 |
 
 ---

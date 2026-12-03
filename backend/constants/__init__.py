@@ -98,6 +98,8 @@ DEEPSEEK_MODEL_LLM_06 = "deepseek_model_llm_06"  # 点赞感知 IM
 DEEPSEEK_MODEL_LLM_07 = "deepseek_model_llm_07"  # 已读感知 IM
 
 # node_key（llm_01~llm_07）→ admin_config config_key 映射，供 deepseek_llm_service 读取
+from backend.constants import feed_image_prompts
+
 DEEPSEEK_NODE_MODEL_CONFIG_KEYS = {
     "llm_01": DEEPSEEK_MODEL_LLM_01,
     "llm_02": DEEPSEEK_MODEL_LLM_02,
@@ -106,6 +108,7 @@ DEEPSEEK_NODE_MODEL_CONFIG_KEYS = {
     "llm_05": DEEPSEEK_MODEL_LLM_05,
     "llm_06": DEEPSEEK_MODEL_LLM_06,
     "llm_07": DEEPSEEK_MODEL_LLM_07,
+    **{feed_image_prompts.NODE_KEYS[p]: feed_image_prompts.MODEL_KEYS[p] for p in feed_image_prompts.PURPOSES},
 }
 
 # ============ DashVector 向量类型常量（R-L1L3-08 / R-VEC-01）============

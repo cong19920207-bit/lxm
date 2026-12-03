@@ -3,6 +3,25 @@
   'use strict'
 
   const dismissedByUser = new Map()
+  const listHeights = new WeakMap()
+
+  function atBottom(list, height = list.clientHeight) {
+    return list.scrollHeight - list.scrollTop - height < 48
+  }
+
+  function syncComposerLayout(list, bar) {
+    if (!list || !bar || !list.clientHeight) return
+    const height = list.clientHeight
+    // Some keyboards also shrink the layout viewport before dispatching resize.
+    const follow = atBottom(list, Math.max(height, listHeights.get(list) || height))
+    listHeights.set(list, height)
+    const viewport = window.visualViewport
+    const visibleBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
+    bar.style.bottom = Math.max(0, window.innerHeight - visibleBottom) + 'px'
+    const covered = Math.max(0, list.getBoundingClientRect().bottom - bar.getBoundingClientRect().top)
+    list.style.paddingBottom = Math.ceil(covered + 8) + 'px'
+    if (follow) list.scrollTop = list.scrollHeight
+  }
 
   function historyCursor(container) {
     const rows = [...container.querySelectorAll('.msg-row[data-sort-seq]')]
@@ -14,8 +33,9 @@
     return /^[1-9]\d*$/.test(last) ? String(BigInt(last) + 1n) : null
   }
 
-  function mount({root, user, request, active, options, findRow, older, insertItems, observePage, streaming}) {
+  function mount({root, user, request, active, options, findRow, older, insertItems, observePage, streaming, waitForPosition}) {
     const container = root.querySelector('#chat-messages')
+    const input = root.querySelector('#msg-input')
     const tip = root.querySelector('#agent-tip')
     const label = root.querySelector('#tip-content')
     const close = root.querySelector('#tip-close')
@@ -31,6 +51,7 @@
       if (/^[0-9]+$/.test(saved)) dismissedThrough = BigInt(saved)
     } catch (_) {}
     let summary, ready = false, jumping = false, disposed = false
+    let editing = false
     let pendingFocus, forwardRequest, statusRequest
     let syncing, again = false, frame
     let head = 0n
@@ -157,7 +178,8 @@
 
     function visibleRows() {
       const result = new Map()
-      if (!ready || pendingFocus || jumping || !valid() || document.hidden || !document.hasFocus() ||
+      // Only an entry that must scroll to a saved position or unread target waits for history.
+      if ((!ready && waitForPosition) || pendingFocus || jumping || !valid() || document.hidden || !document.hasFocus() ||
           container.closest('[inert]') || document.querySelector('#app-entry, #auth-login-modal.is-open')) return result
       const viewport = window.visualViewport
       const box = container.getBoundingClientRect()
@@ -195,18 +217,32 @@
       return result
     }
 
-    function measure() {
+    function measure(confirmNow = false) {
       const now = performance.now()
       const visible = visibleRows()
+      const immediate = atBottom(container) && (confirmNow === true || (editing && document.activeElement === input))
       for (const k of dwell.keys()) if (!visible.has(k)) dwell.delete(k)
       for (const [k,row] of visible) {
         if (!dwell.has(k)) dwell.set(k,now)
-        if (now-dwell.get(k) < 650) continue
+        if (!immediate && now-dwell.get(k) < 650) continue
         dwell.delete(k)
         attempted.add(k)
         ChatUnread.markMessageRead(request,row.dataset.messageSource,row.dataset.messageId,options()).catch(() => {})
       }
       if (dwell.size) schedule()
+    }
+
+    function onInput() {
+      if (document.activeElement !== input || document.hidden || !document.hasFocus()) return
+      const follow = atBottom(container)
+      editing = follow && Boolean(input.value)
+      if (follow) measure(true)
+    }
+
+    function onSend() {
+      editing = false
+      // Capture readable replies before the outgoing row scrolls them away.
+      measure(true)
     }
     function schedule() {
       if (disposed || frame != null) return
@@ -218,18 +254,6 @@
         const seq = BigInt(item.sort_seq_text || item.sort_seq || 0)
         if (seq > head) head = seq
       }
-    }
-
-    function insertItem(item) {
-      const id = item.source === 'call' ? item.call_id : item.id
-      const present = findRow(item.source,id)
-      if (present) return present
-      const sequence = BigInt(item.sort_seq_text || item.sort_seq)
-      const next = [...container.querySelectorAll('.msg-row[data-sort-seq]')].find(row =>
-        row.dataset.sortSeq && BigInt(row.dataset.sortSeq) > sequence)
-      const divider = next?.previousElementSibling
-      insertItems([item],divider?.classList.contains('msg-time-divider') ? divider : next || null)
-      return findRow(item.source,id)
     }
 
     function fetchNewer(allowFollow = true) {
@@ -245,13 +269,11 @@
         const reply = await ChatUnread.getTimelinePage(request,url,readOptions())
         if (!valid() || reply?.code !== 0 || !Array.isArray(reply.data?.items)) return
         const items = reply.data.items
-        const follow = allowFollow && !jumping && !pendingFocus &&
-          container.scrollHeight-container.scrollTop-container.clientHeight < 48
+        const follow = allowFollow && !jumping && !pendingFocus && atBottom(container)
         const hasStream = streaming()
-        for (const item of items) {
-          // The local stream owns unfinished reply bubbles. A later poll catches skipped rows.
-          if (!hasStream || item.source === 'agent' || item.source === 'call') insertItem(item)
-        }
+        // The local stream owns unfinished reply bubbles. A later poll catches skipped rows.
+        const available = hasStream ? items.filter(item => item.source === 'agent' || item.source === 'call') : items
+        insertItems(available, {preservePosition:!follow})
         if (items.length) observePage(items,url)
         if (!hasStream) notePage(items)
         if (follow && items.length) container.scrollTop = container.scrollHeight
@@ -364,8 +386,14 @@
     listen(tip,'keydown',event=>{
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.target.click() }
     })
-    listen(container,'scroll',measure,{passive:true})
-    const interruptDwell = () => { dwell.clear(); schedule() }
+    listen(input,'input',onInput)
+    listen(input,'compositionend',event => { if (event.data) onInput() })
+    listen(input,'blur',() => { editing = false })
+    listen(container,'scroll',() => {
+      if (!atBottom(container)) editing = false
+      measure()
+    },{passive:true})
+    const interruptDwell = () => { editing = false; dwell.clear(); schedule() }
     listen(document,'visibilitychange',interruptDwell)
     listen(window,'blur',interruptDwell)
     listen(window,'pagehide',interruptDwell)
@@ -390,7 +418,7 @@
     })
     drawTip()
     return {
-      flag, refresh, jump, notePage, insertItem,
+      flag, refresh, jump, notePage, onSend,
       async start({onFocus, restoring = false} = {}) {
         pendingFocus = onFocus
         ready = true
@@ -406,5 +434,5 @@
     }
   }
 
-  window.ChatUnreadView = {mount, historyCursor}
+  window.ChatUnreadView = {mount, historyCursor, atBottom, syncComposerLayout}
 })()

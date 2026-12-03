@@ -13,6 +13,129 @@
   function image(src,alt) {
     const img=node('img');img.alt=alt;img.loading='lazy';img.src=src;return img;
   }
+  function createImagePreview(urls, startIndex, close) {
+    const overlay = node('div', 'preview-overlay');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', '图片预览');
+    const strip = node('div', 'preview-strip');
+    const closeBtn = button('×', () => close(), 'preview-close');
+    closeBtn.setAttribute('aria-label', '关闭图片预览');
+    const counter = node('div', 'preview-counter');
+    counter.setAttribute('aria-live', 'polite');
+    overlay.append(strip, closeBtn, counter);
+
+    // One extra slide at each end keeps the last-to-first swipe continuous.
+    const multiple = urls.length > 1;
+    const sources = multiple ? [urls.at(-1), ...urls, urls[0]] : urls;
+    for (const src of sources) {
+      const slide = node('div', 'preview-slide');
+      slide.setAttribute('aria-hidden', 'true');
+      slide.append(image(src, '朋友圈配图'));
+      strip.append(slide);
+    }
+    let slot = (startIndex || 0) + Number(multiple);
+    let activeSlide, animation, drag, pinch, scale = 1, suppressTap = false;
+    const pointers = new Map();
+    const index = () => (slot - Number(multiple) + urls.length) % urls.length;
+    const transform = offset => `translateX(calc(${-slot * 100}% + ${offset}px))`;
+    function selectSlide() {
+      activeSlide?.setAttribute('aria-hidden', 'true');
+      activeSlide = strip.children[slot];
+      activeSlide.setAttribute('aria-hidden', 'false');
+      activeSlide.firstChild.loading = 'eager';
+      counter.textContent = (index() + 1) + ' / ' + urls.length;
+    }
+    selectSlide();
+    strip.style.transform = transform(0);
+
+    // Pick up a settling strip exactly where it is under the finger. At the
+    // loop seam, the duplicate and its original have identical neighbours in view.
+    function hold() {
+      const offset = strip.getBoundingClientRect().left - overlay.getBoundingClientRect().left + slot * strip.clientWidth;
+      animation?.cancel();
+      if (multiple && (slot === 0 || slot === urls.length + 1)) {
+        slot = index() + 1;
+        selectSlide();
+      }
+      strip.style.transform = transform(offset);
+      return offset;
+    }
+    function settle(step) {
+      const offset = hold() + step * strip.clientWidth;
+      if (step) {
+        activeSlide.firstChild.style.transform = '';
+        scale = 1;
+        slot += step;
+        selectSlide();
+      }
+      strip.style.transform = transform(0);
+      if (Math.abs(offset) > 0.5 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        animation = strip.animate([{transform: transform(offset)}, {transform: transform(0)}],
+          {duration: 240, easing: 'cubic-bezier(.2,.7,.25,1)'});
+      }
+    }
+    function span() {
+      const [a, b] = pointers.values();
+      return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    }
+    overlay.onpointerdown = event => {
+      if (event.button !== 0 || closeBtn.contains(event.target)) return;
+      overlay.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, event);
+      if (pointers.size === 1) {
+        suppressTap = false;
+        drag = {x: event.clientX, y: event.clientY, offset: hold(), axis: null};
+      } else if (pointers.size === 2) {
+        settle(0);
+        drag = null;
+        pinch = {distance: span(), scale};
+        suppressTap = true;
+      }
+    };
+    overlay.onpointermove = event => {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, event);
+      if (pinch && pointers.size === 2 && pinch.distance) {
+        scale = Math.max(1, Math.min(3, pinch.scale * span() / pinch.distance));
+        activeSlide.firstChild.style.transform = 'scale(' + scale + ')';
+      }
+      if (!drag) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 6) {
+        drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        suppressTap = true;
+      }
+      if (drag.axis === 'x' && multiple && scale <= 1.05) {
+        const width = strip.clientWidth;
+        strip.style.transform = transform(Math.max(-width, Math.min(width, drag.offset + dx)));
+      }
+    };
+    function endPointer(event) {
+      if (!pointers.delete(event.pointerId)) return;
+      if (drag) {
+        const dx = event.clientX - drag.x;
+        const turn = event.type === 'pointerup' && multiple && scale <= 1.05 &&
+          drag.axis === 'x' && Math.abs(dx) > 50;
+        settle(turn ? -Math.sign(dx) : 0);
+        drag = null;
+      }
+      if (!pointers.size) pinch = null;
+    }
+    overlay.onpointerup = overlay.onpointercancel = overlay.onlostpointercapture = endPointer;
+    overlay.onclick = event => {
+      if (!closeBtn.contains(event.target) && !suppressTap && scale <= 1.05) close();
+    };
+    overlay.onkeydown = event => {
+      if (event.key === 'Escape') { event.preventDefault(); close(); }
+      else if (event.key === 'Tab') { event.preventDefault(); closeBtn.focus(); }
+      else if (multiple && !pointers.size && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        settle(event.key === 'ArrowRight' ? 1 : -1);
+      }
+    };
+    return {overlay, closeBtn};
+  }
   function clock(ms) {
     const sec=Math.floor((Number(ms)||0)/1000);
     return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
@@ -265,7 +388,8 @@
           thumb.setAttribute('aria-label',vid?'播放正片':urls.length>1?'打开相册':'查看原图');
           thumb.append(image(vid?.cover_small_url || urls[0], ''));
           if (vid || urls.length > 1) {
-            const badge = node('span', 'feed-pin-badge', vid ? '▶ ' + clock(vid.duration_ms) : urls.length + ' 张');
+            const badge = node('span', 'feed-pin-badge', vid ? clock(vid.duration_ms) : urls.length + ' 张');
+            if (vid) badge.classList.add('feed-pin-video-badge');
             thumb.append(badge);
           }
           row.append(thumb);
@@ -315,7 +439,7 @@
       return live && !document.hidden && !root.closest('[inert]') && !detail && !overlay && !imagePreviewOpen &&
         !waitForScroll && !document.querySelector('#feed-boot-loading.is-visible');
     }
-    function choose() {
+    function choose(retriedCard = null) {
       clearTimeout(schedule);schedule=null;
       if(!canPreview()){stopPreview();return;}
       if(active && cards.get(active.card)?.ratio>=.5 && active.card.isConnected)return;
@@ -324,7 +448,15 @@
       const distance=r=>Math.abs(r.card.getBoundingClientRect().top+r.card.offsetHeight/2-innerHeight/2);
       eligible.sort((a,b)=>distance(a)-distance(b));
       const next=eligible[0];
-      if(next)schedule=setTimeout(()=>{if(canPreview()&&next.card.isConnected&&next.ratio>=.5)play(next);},65);
+      if (!next) return;
+      if (next.card === retriedCard) {
+        // 只有点到的卡片按可见性和在播优先规则当选，才在这次点击内起播。
+        play(next);
+        return;
+      }
+      schedule = setTimeout(() => {
+        if (canPreview() && next.card.isConnected && next.ratio >= .5) play(next);
+      }, 65);
     }
     function setImagePreviewOpen(open) {
       imagePreviewOpen=open;
@@ -356,13 +488,24 @@
       card.style.setProperty('--feed-position',String(vid.frame_position??50)+'%');
       card.append(image(vid.cover_large_url,'视频封面'));
       const full=button('',event=>openVideo(post,null,event.currentTarget),'feed-watch');full.setAttribute('aria-label','播放完整视频');
-      full.append(node('span','feed-play-glyph','▶'),node('span','feed-duration',clock(vid.duration_ms)));
+      full.append(node('span','feed-play-glyph'),node('span','feed-duration',clock(vid.duration_ms)));
       card.append(full);
-      const retry=button('重试短预览',()=>{failed.delete(id);retry.hidden=true;waitForScroll=false;choose();},'feed-short-retry');
-      retry.hidden=!failed.has(id);card.append(retry);
       item.classList.remove('feed-item--text');
       item.querySelector('.feed-actions')?.before(card);
-      if(!inDetail){cards.set(card,{id,post,card,ratio:0});observer.observe(card);}
+      if (!inDetail) {
+        const record = {id, post, card, ratio: 0};
+        const retry = button('重试短预览', () => {
+          waitForScroll = false;
+          if (!canPreview()) return;
+          failed.delete(id);
+          retry.hidden = true;
+          choose(card);
+        }, 'feed-short-retry');
+        retry.hidden = !failed.has(id);
+        card.append(retry);
+        cards.set(card, record);
+        observer.observe(card);
+      }
       return item;
     }
     function closeFull() {
@@ -492,14 +635,15 @@
       if(e.defaultPrevented || e.key!=='Escape' || root.closest('[inert]') || root.querySelector('.preview-overlay,.comment-panel.show') || document.querySelector('#auth-login-modal.is-open'))return;
       if(overlay){e.preventDefault();closeFull();}else if(detail){e.preventDefault();closeDetail();}
     };
-    window.addEventListener('home-startup-change',choose);
+    const onBootChange = () => choose();
+    window.addEventListener('home-startup-change',onBootChange);
     const boot=root.querySelector('#feed-boot-loading');
-    const bootObserver=new MutationObserver(choose);
+    const bootObserver=new MutationObserver(onBootChange);
     if(boot)bootObserver.observe(boot,{attributes:true,attributeFilter:['class']});
     window.addEventListener('scroll',onScroll,{passive:true});
     document.addEventListener('visibilitychange',visibility);window.addEventListener('keydown',onKey);
     function resetIdentity(){generation++;closeFull();closeDetail();clearCards();reads.reset();pins=[];renderPins();}
-    function destroy(){live=false;reads.destroy();bootObserver.disconnect();window.removeEventListener('home-startup-change',choose);resetIdentity();completed.clear();failed.clear();window.removeEventListener('scroll',onScroll);
+    function destroy(){live=false;reads.destroy();bootObserver.disconnect();window.removeEventListener('home-startup-change',onBootChange);resetIdentity();completed.clear();failed.clear();window.removeEventListener('scroll',onScroll);
       window.removeEventListener('keydown',onKey);document.removeEventListener('visibilitychange',visibility);}
     function capture(){
       const player=overlay?{id:overlay.post.id,version:overlay.post.video.media_version,time:overlay.video.currentTime||0}:null;
@@ -517,5 +661,5 @@
       detailPost:id=>String(detailPost?.id)===String(id)?detailPost:null,
       repaintDetail:()=>{if(detail&&detailPost){const old=detail.layer.querySelector('.feed-item');if(old){const item=article(detailPost,true);old.replaceWith(item);readTargets?.(item);}}}};
   }
-  window.FeedMediaView={mount};
+  window.FeedMediaView={mount, createImagePreview};
 })();

@@ -344,7 +344,8 @@
         "backend/main.py",
         "nginx/nginx.conf",
         "scripts/build_appshell.py",
-        "scripts/release_appshell.py"
+        "scripts/release_appshell.py",
+        "frontend/static/js/app/content-bubble.js"
       ],
       "route_prefixes": [
         "/api/app"
@@ -363,7 +364,7 @@
         "TD-024",
         "TD-025"
       ],
-      "max_lines": 410,
+      "max_lines": 430,
       "legacy_order": 5
     },
     {
@@ -994,12 +995,18 @@
       ],
       "keywords": [
         "life-feed",
-        "life-feed-data"
+        "life-feed-data",
+        "配图批次",
+        "Seedream"
       ],
       "code_paths": [
         "backend/routers/feed.py",
         "backend/services/feed_service.py",
-        "backend/tasks/life_feed_task.py"
+        "backend/tasks/life_feed_task.py",
+        "backend/models/feed_image_trace.py",
+        "backend/services/feed_image_trace.py",
+        "backend/services/feed_image_generation.py",
+        "backend/services/feed_seedream_provider.py"
       ],
       "route_prefixes": [
         "/api/feed",
@@ -1034,7 +1041,10 @@
         "匿名 Feed",
         "可选鉴权",
         "访客态",
-        "open-login"
+        "open-login",
+        "配图追溯",
+        "image-trace",
+        "image-trials"
       ],
       "code_paths": [
         "backend/routers/feed.py",
@@ -1043,11 +1053,18 @@
         "backend/utils/auth_middleware.py",
         "frontend/pages/feed.html",
         "frontend/static/js/api.js",
-        "backend/tasks/feed_new_broadcast_task.py"
+        "backend/tasks/feed_new_broadcast_task.py",
+        "backend/routers/admin/feed_mgmt.py",
+        "backend/services/feed_image_pipeline.py",
+        "backend/services/feed_image_trials.py",
+        "backend/services/feed_image_reruns.py",
+        "backend/services/feed_image_request_prompt.py",
+        "backend/services/feed_publish_service.py"
       ],
       "route_prefixes": [
         "/api/feed",
-        "/api/admin/feed"
+        "/api/admin/feed",
+        "/api/admin/life-config"
       ],
       "depends_on": [
         "contract-shared-conventions"
@@ -1076,16 +1093,31 @@
       ],
       "keywords": [
         "life-feed",
-        "life-feed-admin"
+        "life-feed-admin",
+        "配图分类路由",
+        "草稿试跑",
+        "生图用量"
       ],
       "code_paths": [
         "backend/routers/feed.py",
         "backend/services/feed_service.py",
-        "backend/tasks/life_feed_task.py"
+        "backend/tasks/life_feed_task.py",
+        "admin/pages/feed-posts.html",
+        "admin/pages/life-feed-system.html",
+        "admin/static/js/feed-image-posts.js",
+        "admin/pages/feed-image-route.html",
+        "admin/pages/feed-image-person-single.html",
+        "admin/pages/feed-image-person-group.html",
+        "admin/pages/feed-image-env-single.html",
+        "admin/pages/feed-image-env-group.html",
+        "admin/pages/feed-image-request.html",
+        "admin/static/js/feed-image-request.js",
+        "admin/static/js/feed-image-record.js"
       ],
       "route_prefixes": [
         "/api/feed",
-        "/api/admin/feed"
+        "/api/admin/feed",
+        "/api/admin/life-config"
       ],
       "depends_on": [
         "contract-shared-conventions"
@@ -2478,7 +2510,7 @@
       "depends_on": [],
       "related_documents": [],
       "related_td": [],
-      "max_lines": 500,
+      "max_lines": 650,
       "legacy_order": 950
     },
     {
@@ -5570,13 +5602,549 @@
   ],
   "code_surface_coverage": {
     "counts": {
-      "admin-page": 47,
-      "h5-page": 9,
-      "model": 98,
-      "route": 401,
-      "scheduled-job": 27
+      "admin-page": 55,
+      "h5-page": 10,
+      "model": 132,
+      "route": 459,
+      "scheduled-job": 31
     },
     "entries": [
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 58,
+        "symbol": "scope",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 70,
+        "symbol": "today",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 88,
+        "symbol": "history",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 134,
+        "symbol": "history_detail",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 152,
+        "symbol": "get_sign",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 160,
+        "symbol": "save_sign",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 170,
+        "symbol": "tarot_today",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 175,
+        "symbol": "tarot_draw",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 182,
+        "symbol": "tarot_history",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 192,
+        "symbol": "tarot_history_detail",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 197,
+        "symbol": "wish_list",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 208,
+        "symbol": "wish_detail",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 214,
+        "symbol": "wish_create",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 221,
+        "symbol": "wish_change",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 236,
+        "symbol": "private_greeting",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 241,
+        "symbol": "request_greeting",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 255,
+        "symbol": "cleanup_scope",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 261,
+        "symbol": "cleanup_status",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 269,
+        "symbol": "clear_private",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/daily_star.py",
+        "line": 282,
+        "symbol": "tarot_asset",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 76,
+        "symbol": "permissions",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 87,
+        "symbol": "operation",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 92,
+        "symbol": "content",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 119,
+        "symbol": "batch_preview",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 131,
+        "symbol": "batch_run",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 154,
+        "symbol": "detail",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 165,
+        "symbol": "change",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 179,
+        "symbol": "deck_index",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 189,
+        "symbol": "create_deck",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 196,
+        "symbol": "deck_detail",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 203,
+        "symbol": "deck_impact",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 210,
+        "symbol": "deck_image",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 222,
+        "symbol": "deck_upload",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 242,
+        "symbol": "deck_action",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 254,
+        "symbol": "config_view",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 278,
+        "symbol": "config_change",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 307,
+        "symbol": "run_summary",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 314,
+        "symbol": "run_tasks",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 330,
+        "symbol": "star_audit",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/daily_star.py",
+        "line": 343,
+        "symbol": "inspect_trace",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 19,
+        "symbol": "StarOperation",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 36,
+        "symbol": "StarAudit",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 46,
+        "symbol": "StarAdminReceipt",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 55,
+        "symbol": "StarSkySnapshot",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 72,
+        "symbol": "StarPublicVersion",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 90,
+        "symbol": "StarPublicDay",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 110,
+        "symbol": "StarTarotDeck",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 121,
+        "symbol": "StarTarotCard",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 135,
+        "symbol": "StarConfigVersion",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 148,
+        "symbol": "StarTrial",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 167,
+        "symbol": "StarTask",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star.py",
+        "line": 185,
+        "symbol": "StarTaskAttempt",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 17,
+        "symbol": "StarAccountFence",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 25,
+        "symbol": "StarAccountSign",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 34,
+        "symbol": "StarPersonalMessage",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 50,
+        "symbol": "StarTarotDraw",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 69,
+        "symbol": "StarTarotDayUse",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 79,
+        "symbol": "StarWish",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 102,
+        "symbol": "StarWishReceipt",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 117,
+        "symbol": "StarWishDayActor",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 128,
+        "symbol": "StarWishDayCount",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 138,
+        "symbol": "StarActivityReceipt",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/daily_star_private.py",
+        "line": 148,
+        "symbol": "StarActivityCount",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/daily-star.html",
+        "line": 1,
+        "symbol": "daily-star.html",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-admin"
+      },
+      {
+        "kind": "h5-page",
+        "path": "frontend/pages/xingyu.html",
+        "line": 1,
+        "symbol": "xingyu.html",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-api"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 410,
+        "symbol": "daily_star_retention",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 413,
+        "symbol": "daily_star_tick",
+        "scope": "daily-star",
+        "contract_document": "contract-daily-star-data"
+      },
       {
         "kind": "admin-page",
         "path": "admin/pages/pet.html",
@@ -6444,7 +7012,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 326,
+        "line": 370,
         "symbol": "pet_rule_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -6452,7 +7020,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 331,
+        "line": 375,
         "symbol": "pet_care_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -6460,7 +7028,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 336,
+        "line": 380,
         "symbol": "pet_daily_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -6468,7 +7036,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 341,
+        "line": 385,
         "symbol": "pet_generation_candidates_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -6476,7 +7044,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 346,
+        "line": 390,
         "symbol": "pet_generation_queue_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -6484,7 +7052,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 351,
+        "line": 395,
         "symbol": "pet_generation_cleanup_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -6492,7 +7060,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 356,
+        "line": 400,
         "symbol": "pet_birthday_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7508,7 +8076,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 122,
+        "line": 125,
         "symbol": "list_posts",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7516,7 +8084,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 154,
+        "line": 314,
         "symbol": "get_post",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7524,7 +8092,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 177,
+        "line": 351,
         "symbol": "update_post",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7532,7 +8100,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 209,
+        "line": 394,
         "symbol": "delete_post",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7540,7 +8108,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 231,
+        "line": 419,
         "symbol": "patch_visibility",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7548,7 +8116,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 278,
+        "line": 515,
         "symbol": "create_post",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7556,7 +8124,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 420,
+        "line": 590,
         "symbol": "get_auto_publish",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7564,7 +8132,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/feed_mgmt.py",
-        "line": 434,
+        "line": 604,
         "symbol": "put_auto_publish",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7604,7 +8172,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/life_config_mgmt.py",
-        "line": 73,
+        "line": 76,
         "symbol": "get_life_configs",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7612,7 +8180,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/life_config_mgmt.py",
-        "line": 101,
+        "line": 108,
         "symbol": "save_life_config_draft",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7620,7 +8188,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/life_config_mgmt.py",
-        "line": 119,
+        "line": 130,
         "symbol": "discard_life_config_draft",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -7628,7 +8196,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/life_config_mgmt.py",
-        "line": 142,
+        "line": 153,
         "symbol": "publish_life_config",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -8180,7 +8748,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/stats.py",
-        "line": 50,
+        "line": 77,
         "symbol": "get_dashboard",
         "scope": "observability-third-party",
         "contract_document": "contract-observability-api"
@@ -8188,7 +8756,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/stats.py",
-        "line": 60,
+        "line": 87,
         "symbol": "get_trend",
         "scope": "observability-third-party",
         "contract_document": "contract-observability-api"
@@ -8196,7 +8764,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/stats.py",
-        "line": 85,
+        "line": 112,
         "symbol": "get_report",
         "scope": "observability-third-party",
         "contract_document": "contract-observability-api"
@@ -8204,7 +8772,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/stats.py",
-        "line": 127,
+        "line": 154,
         "symbol": "export_report",
         "scope": "observability-third-party",
         "contract_document": "contract-observability-api"
@@ -8212,7 +8780,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/stats.py",
-        "line": 213,
+        "line": 240,
         "symbol": "get_liblib_stats",
         "scope": "observability-third-party",
         "contract_document": "contract-observability-api"
@@ -8428,7 +8996,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/vector_config.py",
-        "line": 99,
+        "line": 98,
         "symbol": "get_vector_retrieval_config",
         "scope": "memory-knowledge",
         "contract_document": "contract-memory-knowledge-api"
@@ -8436,7 +9004,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/vector_config.py",
-        "line": 104,
+        "line": 103,
         "symbol": "put_vector_retrieval_config",
         "scope": "memory-knowledge",
         "contract_document": "contract-memory-knowledge-api"
@@ -8444,7 +9012,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/vector_config.py",
-        "line": 111,
+        "line": 110,
         "symbol": "get_prompt_token_config",
         "scope": "memory-knowledge",
         "contract_document": "contract-memory-knowledge-api"
@@ -8452,7 +9020,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/vector_config.py",
-        "line": 116,
+        "line": 115,
         "symbol": "put_prompt_token_config",
         "scope": "memory-knowledge",
         "contract_document": "contract-memory-knowledge-api"
@@ -9020,7 +9588,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 586,
+        "line": 595,
         "symbol": "chat_send",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9028,7 +9596,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 609,
+        "line": 618,
         "symbol": "chat_resend",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9036,7 +9604,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 632,
+        "line": 641,
         "symbol": "chat_history",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9044,7 +9612,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 676,
+        "line": 685,
         "symbol": "chat_timeline",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9180,7 +9748,7 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 17,
+        "line": 19,
         "symbol": "open_chat_send",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
@@ -9188,7 +9756,7 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 27,
+        "line": 29,
         "symbol": "open_chat_resend",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
@@ -9196,7 +9764,7 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 36,
+        "line": 38,
         "symbol": "open_chat_timeline",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
@@ -9276,7 +9844,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 170,
+        "line": 209,
         "symbol": "daily_diary_task",
         "scope": "diary",
         "contract_document": "contract-diary-api"
@@ -9284,7 +9852,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 183,
+        "line": 222,
         "symbol": "agent_scan_task",
         "scope": "agent-future",
         "contract_document": "contract-agent-future-api"
@@ -9292,7 +9860,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 192,
+        "line": 231,
         "symbol": "future_slot_scan_task",
         "scope": "agent-future",
         "contract_document": "contract-agent-future-api"
@@ -9300,7 +9868,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 201,
+        "line": 240,
         "symbol": "inactive_proactive_reset_task",
         "scope": "agent-future",
         "contract_document": "contract-agent-future-api"
@@ -9308,7 +9876,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 210,
+        "line": 249,
         "symbol": "weekly_outline_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9316,7 +9884,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 219,
+        "line": 258,
         "symbol": "weekly_outline_retry_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9324,7 +9892,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 230,
+        "line": 269,
         "symbol": "daily_scenes_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9332,7 +9900,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 237,
+        "line": 276,
         "symbol": "daily_scenes_retry_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9340,7 +9908,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 246,
+        "line": 285,
         "symbol": "daily_her_universe_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9348,7 +9916,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 255,
+        "line": 294,
         "symbol": "daily_feed_publish_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9356,7 +9924,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 264,
+        "line": 303,
         "symbol": "comment_reply_poll_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9364,7 +9932,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 273,
+        "line": 312,
         "symbol": "agent_aware_poll_task",
         "scope": "agent-future",
         "contract_document": "contract-agent-future-api"
@@ -9372,7 +9940,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 282,
+        "line": 326,
         "symbol": "feed_new_broadcast_task",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
@@ -9380,7 +9948,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 290,
+        "line": 334,
         "symbol": "voice_reconcile_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9388,7 +9956,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 295,
+        "line": 339,
         "symbol": "voice_crisis_expiry_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9396,7 +9964,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 300,
+        "line": 344,
         "symbol": "voice_memory_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9404,7 +9972,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 305,
+        "line": 349,
         "symbol": "voice_summary_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9412,7 +9980,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 310,
+        "line": 354,
         "symbol": "voice_followup_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9420,7 +9988,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 315,
+        "line": 359,
         "symbol": "voice_retention_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9428,7 +9996,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 320,
+        "line": 364,
         "symbol": "voice_daily_metrics_task",
         "scope": "realtime-voice",
         "contract_document": "contract-realtime-voice-data"
@@ -9716,7 +10284,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/vector_config.py",
-        "line": 123,
+        "line": 122,
         "symbol": "get_publication",
         "scope": "memory-knowledge",
         "contract_document": "contract-memory-knowledge-api"
@@ -9724,7 +10292,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 574,
+        "line": 583,
         "symbol": "chat_resend_eligibility",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9732,7 +10300,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 580,
+        "line": 589,
         "symbol": "chat_client_timing",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9740,7 +10308,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 697,
+        "line": 710,
         "symbol": "chat_submission_status",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9748,7 +10316,7 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 47,
+        "line": 51,
         "symbol": "open_submission_status",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
@@ -10044,7 +10612,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 66,
+        "line": 61,
         "symbol": "get_active",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10052,7 +10620,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 81,
+        "line": 73,
         "symbol": "get_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10060,7 +10628,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 89,
+        "line": 81,
         "symbol": "save_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10068,7 +10636,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 94,
+        "line": 86,
         "symbol": "discard_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10076,7 +10644,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 99,
+        "line": 91,
         "symbol": "history",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10084,7 +10652,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 110,
+        "line": 102,
         "symbol": "version_detail",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10092,7 +10660,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 144,
+        "line": 130,
         "symbol": "publish_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10100,7 +10668,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 149,
+        "line": 135,
         "symbol": "disable",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10108,7 +10676,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/memory_router_config.py",
-        "line": 154,
+        "line": 140,
         "symbol": "rollback",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -10232,6 +10800,310 @@
         "symbol": "list_memories",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/stats.py",
+        "line": 37,
+        "symbol": "visitor_report",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/stats.py",
+        "line": 44,
+        "symbol": "visitor_visits",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/stats.py",
+        "line": 49,
+        "symbol": "visitor_devices",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/stats.py",
+        "line": 55,
+        "symbol": "visitor_device",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/visitors.py",
+        "line": 24,
+        "symbol": "open_context",
+        "scope": "h5-app",
+        "contract_document": "contract-h5-app-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/visitors.py",
+        "line": 33,
+        "symbol": "receive",
+        "scope": "h5-app",
+        "contract_document": "contract-h5-app-api"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/visitor.py",
+        "line": 15,
+        "symbol": "VisitorActivation",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/visitor.py",
+        "line": 22,
+        "symbol": "VisitorDay",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/visitor.py",
+        "line": 31,
+        "symbol": "VisitorDevice",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/visitor.py",
+        "line": 46,
+        "symbol": "VisitorVisit",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/visitor.py",
+        "line": 59,
+        "symbol": "VisitorEvent",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 407,
+        "symbol": "h5_visitor_retention",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/visitor-devices.html",
+        "line": 1,
+        "symbol": "visitor-devices.html",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_unread.py",
+        "line": 19,
+        "symbol": "chat_unread_summary",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_unread.py",
+        "line": 25,
+        "symbol": "chat_unread_status",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_unread.py",
+        "line": 35,
+        "symbol": "chat_message_read",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 163,
+        "symbol": "image_trace",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 189,
+        "symbol": "preview_trial",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 194,
+        "symbol": "create_trial",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 624,
+        "symbol": "image_usage",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 637,
+        "symbol": "image_provider_status",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/feed_image_trace.py",
+        "line": 16,
+        "symbol": "FeedImageOrigin",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/feed_image_trace.py",
+        "line": 28,
+        "symbol": "FeedImageBatch",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/feed_image_trace.py",
+        "line": 49,
+        "symbol": "FeedImageStage",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/feed_image_trace.py",
+        "line": 62,
+        "symbol": "FeedImageAttempt",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/feed_image_trace.py",
+        "line": 78,
+        "symbol": "FeedImageRequest",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/feed_image_trace.py",
+        "line": 94,
+        "symbol": "FeedImageItem",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-data"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/feed-image-env-single.html",
+        "line": 1,
+        "symbol": "feed-image-env-single.html",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-admin"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/feed-image-route.html",
+        "line": 1,
+        "symbol": "feed-image-route.html",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-admin"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/feed-image-env-group.html",
+        "line": 1,
+        "symbol": "feed-image-env-group.html",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-admin"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/feed-image-person-single.html",
+        "line": 1,
+        "symbol": "feed-image-person-single.html",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-admin"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/feed-image-person-group.html",
+        "line": 1,
+        "symbol": "feed-image-person-group.html",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 239,
+        "symbol": "preview_image_request",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 296,
+        "symbol": "debug_image_request",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 302,
+        "symbol": "retry_image_request",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/feed-image-request.html",
+        "line": 1,
+        "symbol": "feed-image-request.html",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/feed_mgmt.py",
+        "line": 308,
+        "symbol": "retry_image_pipeline",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 321,
+        "symbol": "feed_image_recovery",
+        "scope": "life-feed",
+        "contract_document": "contract-life-feed-api"
       }
     ],
     "path": "docs/contract/code-surface-coverage.md"

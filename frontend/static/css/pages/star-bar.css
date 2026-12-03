@@ -58,3 +58,26 @@
 }
 .star-bar-labels h1 { font: 500 14px/22px "Noto Sans SC", "PingFang SC", sans-serif; color: inherit; }
 .star-bar-labels p { font-size: 10px; line-height: 15px; color: var(--bar-sub); }
+
+.star-bar--cover {
+  box-sizing: border-box;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.star-bar--cover .star-bar-control { position: relative; border-radius: 50%; }
+.star-bar--cover :is(.star-bar-control, .star-bar-identity) { box-sizing: border-box; }
+.star-bar--cover .star-bar-labels p { font-family: "Noto Sans SC", "PingFang SC", sans-serif; }
+.star-bar--cover .star-bar-control:focus-visible { outline: 2px solid #8161b1; outline-offset: 2px; }
+.star-bar--cover .star-bar-control:disabled { opacity: .55; }
+.star-bar--night {
+  color: #faf5ff;
+  --bar-surface: rgb(45 41 68 / 76%);
+  --bar-line: #49415f;
+  --bar-sub: #c5b4de;
+}
+.star-bar-badge {
+  position: absolute; top: -3px; right: -5px; box-sizing: border-box;
+  min-width: 17px; height: 17px; padding: 0 4px;
+  border: 1px solid #fff9fc; border-radius: 9px;
+  color: white; background: #ac3f63; text-align: center;
+  font: 700 10px/15px sans-serif;
+}

@@ -4,12 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>朋友圈 · 内容 - 林小梦管理后台</title>
-  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=observer-v1-20260716">
-  <link rel="stylesheet" href="/admin/static/css/feed-posts.css?v=20261125">
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
+  <link rel="stylesheet" href="/admin/static/css/feed-posts.css?v=20261203-record">
+  <link rel="stylesheet" href="/admin/static/css/feed-image.css">
+  <link rel="stylesheet" href="/admin/static/css/feed-image-record.css?v=20261203-retry-progress">
   <style>
-    .filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-    .filter-row .form-control { width: 160px; }
-    .filter-row .spacer { flex: 1; }
     .text-muted { font-size: 12px; color: #888; }
     .text-truncate { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .table-wrap { overflow-x: auto; }
@@ -60,17 +59,20 @@
         <button type="button" class="btn btn-primary" id="add-video" data-edit-only data-write-action>视频发帖</button>
       </div>
     </div>
+    <div id="image-receipt" role="status"></div>
     <section id="feed-post-list" aria-labelledby="posts-view">
-    <div class="filter-row">
-      <label>状态</label>
-      <select class="form-control" id="filter-status">
+    <div class="post-filters">
+      <label>帖子状态<select class="form-control" id="filter-status">
         <option value="all">全部</option>
         <option value="visible">可见</option>
         <option value="hidden">隐藏</option>
         <option value="failed">生成失败</option>
-      </select>
+      </select></label>
+      <label>生成入口<select class="form-control" id="image-filter-entry"><option value="">全部入口</option><option value="scheduled">自动任务</option><option value="admin_text">后台文字</option><option value="admin_ai">后台 AI</option></select></label>
+      <label>提炼分支<select class="form-control" id="image-filter-branch"><option value="">全部分支</option><option value="person_single">人物单张</option><option value="person_group">人物组图</option><option value="env_single">环境单张</option><option value="env_group">环境组图</option></select></label>
+      <label>配图结果<select class="form-control" id="image-filter-stage"><option value="">全部结果</option><option value="running">处理中</option><option value="complete">全部成功</option><option value="partial">部分成功</option><option value="route_failed">路由失败</option><option value="extract_failed">提炼失败</option><option value="images_failed">图片全部失败</option><option value="provider_unconfirmed">到期未确认</option><option value="save_failed">保存失败</option><option value="auto_zero">自动零图</option><option value="manual_unchecked">手动未勾选</option></select></label>
+      <label>配图记录<select class="form-control" id="image-filter-has_record"><option value="">全部</option><option value="true">有记录</option><option value="false">无记录</option></select></label>
       <button type="button" class="btn btn-default" id="btn-search">查询</button>
-      <span class="spacer"></span>
       <button type="button" class="btn btn-default" id="manage-pins">管理置顶</button>
     </div>
 
@@ -85,11 +87,12 @@
             <th>可见</th>
             <th>生成状态</th>
             <th>情绪</th>
+            <th>配图记录</th>
             <th>操作</th>
           </tr>
         </thead>
         <tbody id="posts-tbody">
-          <tr><td colspan="8" class="empty-tip">加载中…</td></tr>
+          <tr><td colspan="9" class="empty-tip">加载中…</td></tr>
         </tbody>
       </table>
     </div>
@@ -181,6 +184,15 @@
   </div>
 </div>
 
+<div id="image-record-modal" class="modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-label="配图记录">
+  <div class="modal-content image-record"><div class="modal-header">
+  <div><h3>配图记录 <span id="image-record-post"></span></h3>
+    <p id="image-record-totals" hidden>本帖正式配图 <strong></strong></p>
+    <p id="image-record-context"></p></div>
+  <button type="button" class="btn btn-link" aria-label="关闭配图记录" onclick="closeImageRecord()">✕</button></div>
+  <div id="image-record-body" class="modal-body"></div></div>
+</div>
+
 <!-- 详情弹窗 -->
 <div id="detail-modal" class="modal-overlay" aria-hidden="true">
   <div class="modal-content modal-wide" onclick="event.stopPropagation()">
@@ -255,6 +267,12 @@
         <label>情绪</label>
         <input type="text" class="form-control" id="up-emotion" placeholder="默认 平静">
       </div>
+      <div class="form-item"><label><input type="checkbox" id="upload-need-image"> 自动配图</label>
+        <label>选型<select class="form-control" id="upload-image-type" disabled>
+          <option value="">自动选型</option><option value="selfie">人工指定 · 人物自拍</option>
+          <option value="daily">人工指定 · 日常物件</option><option value="scenery">人工指定 · 地点风景</option>
+          <option value="emotion">人工指定 · 环境情绪</option></select></label></div>
+      <p id="upload-feedback" role="status"></p>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-default" id="upload-modal-cancel">取消</button>
@@ -287,16 +305,12 @@
           <input type="text" class="form-control" id="ai-category" placeholder="分类 category" style="width:140px">
         </div>
       </div>
-      <div class="form-item" style="margin-bottom:0">
-        <label><input type="checkbox" id="ai-need-image"> 同时生成图片</label>
-        <select class="form-control" id="ai-image-type" style="margin-top:8px;width:200px" disabled>
-          <option value="daily">daily 日常</option>
-          <option value="selfie">selfie 自拍</option>
-          <option value="scenery">scenery 风景</option>
-          <option value="emotion">emotion 情绪</option>
-        </select>
-        <p class="text-muted" style="margin-top:6px">不勾选则仅生成文案；勾选后按类型调用图片服务（可能较慢）。</p>
-      </div>
+      <div class="form-item"><label><input type="checkbox" id="ai-need-image"> 自动配图</label>
+        <label>选型<select class="form-control" id="ai-image-type" disabled>
+          <option value="">自动选型</option><option value="selfie">人工指定 · 人物自拍</option>
+          <option value="daily">人工指定 · 日常物件</option><option value="scenery">人工指定 · 地点风景</option>
+          <option value="emotion">人工指定 · 环境情绪</option></select></label></div>
+      <p id="ai-feedback" role="status"></p>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-default" id="ai-modal-cancel">取消</button>
@@ -305,8 +319,11 @@
   </div>
 </div>
 
-<script src="/admin/static/js/admin-api.js?v=cfccc672bff7"></script>
-<script src="/admin/static/js/life-feed-admin.js?v=observer-v1-20260716"></script>
+<script src="/admin/static/js/admin-api.js?v=a092b27fe2d5"></script>
+<script src="/admin/static/js/life-feed-admin.js?v=feed-images-v15"></script>
+<script src="/admin/static/js/feed-image-common.js?v=20261203-pipeline-retry"></script>
+<script src="/admin/static/js/feed-image-posts.js?v=20261203-record"></script>
+<script src="/admin/static/js/feed-image-record.js?v=20261203-retry-progress-2"></script>
 <script>
   var PAGE_KEY = 'feed-posts';
   var currentPage = 1;
@@ -361,7 +378,7 @@
     if (st === 'ready') cls = 'tag tag-success';
     else if (st === 'failed') cls = 'tag tag-error';
     else if (st === 'generating') cls = 'tag tag-blue';
-    return '<span class="' + cls + '">' + lfEscapeHtml(st || '-') + '</span>';
+    return '<span class="' + cls + '">' + lfEscapeHtml(imageLabel(st || '-')) + '</span>';
   }
 
   function visTag(v) {
@@ -517,17 +534,21 @@
   async function loadPosts() {
     var status = document.getElementById('filter-status').value;
     var q = '?status=' + encodeURIComponent(status) + '&page=' + currentPage + '&size=' + pageSize;
+    ['entry','branch','stage','has_record'].forEach(function (key) {
+      var value = document.getElementById('image-filter-'+key).value;
+      if (value) q += '&'+key+'='+encodeURIComponent(value);
+    });
     var res = await adminRequest('GET', '/api/admin/feed/posts' + q);
     var tbody = document.getElementById('posts-tbody');
     var readonly = isReadonly();
     if (!res || res.code !== 0) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-tip">加载失败</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-tip">加载失败</td></tr>';
       return;
     }
     var data = res.data || {};
     var rows = data.list || [];
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-tip">暂无朋友圈内容</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-tip">暂无朋友圈内容</td></tr>';
     } else {
       tbody.innerHTML = rows.map(function (r) {
         var tags = Array.isArray(r.hashtags) ? r.hashtags.join(', ') : '';
@@ -554,7 +575,8 @@
           '<td>' + visTag(r.is_visible) + '</td>' +
           '<td>' + statusTag(r.generation_status) + '</td>' +
           '<td>' + lfEscapeHtml(r.emotion || '-') + '</td>' +
-          '<td>' + ops + '</td></tr>';
+          '<td class="image-state">' + imageRecordCell(r.image_summary, r.id) + '</td>' +
+          '<td><div class="post-actions">' + ops + '</div></td></tr>';
       }).join('');
     }
     renderPagination('posts-pagination', data.page || currentPage, data.total || 0, data.size || pageSize, 'goPostPage');
@@ -567,6 +589,12 @@
     document.getElementById('pin-save').onclick = savePins;
     document.getElementById('btn-search').onclick = function () { currentPage = 1; loadPosts(); };
     document.getElementById('btn-add-text').onclick = function () {
+      if(imageCreateState['upload']?.sending || imageCreateState['upload']?.unknown) {
+        openModal('upload-modal');
+        if(imageCreateState['upload'].unknown)submitFeedback('upload','结果待核实，请先核对帖子列表。',()=>{closeModal('upload-modal');loadPosts();},'查看列表');
+        return;
+      }
+      resetImageForm('upload');
       document.getElementById('up-content').value = '';
       document.getElementById('up-hashtags').value = '';
       document.getElementById('up-sched').value = '';
@@ -574,6 +602,12 @@
       openModal('upload-modal');
     };
     document.getElementById('btn-add-ai').onclick = function () {
+      if(imageCreateState['ai']?.sending || imageCreateState['ai']?.unknown) {
+        openModal('ai-modal');
+        if(imageCreateState['ai'].unknown)submitFeedback('ai','结果待核实，请先核对帖子列表。',()=>{closeModal('ai-modal');loadPosts();},'查看列表');
+        return;
+      }
+      resetImageForm('ai');
       document.getElementById('ai-description').value = '';
       document.getElementById('ai-sched').value = '';
       document.getElementById('ai-city').value = '';
@@ -584,10 +618,13 @@
       openModal('ai-modal');
     };
 
-    document.getElementById('ai-need-image').onchange = function () {
-      document.getElementById('ai-image-type').disabled = !this.checked;
-    };
-
+    ['upload','ai'].forEach(function(mode) {
+      restoreImageReceipt(mode);
+      imageById(mode+'-need-image').onchange=function() {
+        var type=imageById(mode+'-image-type');
+        type.disabled=!this.checked;type.value='';
+      };
+    });
     ['detail', 'edit', 'upload', 'ai'].forEach(function (name) {
       var close = function () { closeModal(name + '-modal'); };
       document.getElementById(name + '-modal-close').onclick = close;
@@ -618,59 +655,10 @@
       }
     };
 
-    document.getElementById('upload-modal-submit').onclick = async function () {
-      var content = document.getElementById('up-content').value.trim();
-      if (!content) { showToast('文案不能为空', 'error'); return; }
-      var body = {
-        mode: 'upload',
-        content_text: content,
-        hashtags: parseHashtags(document.getElementById('up-hashtags').value)
-      };
-      var emotion = document.getElementById('up-emotion').value.trim();
-      if (emotion) body.emotion = emotion;
-      var sched = fromDatetimeLocal(document.getElementById('up-sched').value);
-      if (sched) body.scheduled_publish_time = sched;
-      var res = await adminRequest('POST', '/api/admin/feed/posts', body);
-      if (res && res.code === 0) {
-        showToast('已发布', 'success');
-        closeModal('upload-modal');
-        currentPage = 1;
-        loadPosts();
-      }
-    };
-
-    document.getElementById('ai-modal-submit').onclick = async function () {
-      var desc = document.getElementById('ai-description').value.trim();
-      if (!desc) { showToast('请填写内容描述', 'error'); return; }
-      var btn = document.getElementById('ai-modal-submit');
-      btn.disabled = true;
-      btn.textContent = '生成中…';
-      var body = { mode: 'ai_generate', description: desc };
-      var sched = fromDatetimeLocal(document.getElementById('ai-sched').value);
-      if (sched) body.scheduled_publish_time = sched;
-      var city = document.getElementById('ai-city').value.trim();
-      var venue = document.getElementById('ai-venue').value.trim();
-      var category = document.getElementById('ai-category').value.trim();
-      if (city) body.city = city;
-      if (venue) body.venue_type = venue;
-      if (category) body.category = category;
-      if (document.getElementById('ai-need-image').checked) {
-        body.image_type = document.getElementById('ai-image-type').value;
-      }
-      try {
-        var res = await adminRequest('POST', '/api/admin/feed/posts', body);
-        if (res && res.code === 0) {
-          showToast('生成成功', 'success');
-          closeModal('ai-modal');
-          currentPage = 1;
-          loadPosts();
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '生成';
-      }
-    };
-
+    document.getElementById('upload-modal-submit').onclick=()=>submitImagePost('upload');
+    document.getElementById('ai-modal-submit').onclick=()=>submitImagePost('ai');
+    var selectedPost=new URLSearchParams(location.search);
+    if(selectedPost.get('post'))openImageRecord(selectedPost.get('post'),selectedPost.get('batch'));
     loadAutoPublishBanner();
     loadPosts();
   });

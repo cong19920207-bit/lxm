@@ -449,6 +449,15 @@ var CHAT_PROMPT_MENU = {
   ]
 };
 
+var FEED_IMAGE_CONFIG_MENU = [
+  { key: 'feed-image-route',         label: '配图分类路由', icon: '🔀', href: 'feed-image-route.html' },
+  { key: 'feed-image-person-single', label: '人物单张提炼', icon: '🤳', href: 'feed-image-person-single.html' },
+  { key: 'feed-image-person-group',  label: '人物组图提炼', icon: '🎞️', href: 'feed-image-person-group.html' },
+  { key: 'feed-image-env-single',    label: '环境单张提炼', icon: '🏞️', href: 'feed-image-env-single.html' },
+  { key: 'feed-image-env-group',     label: '环境组图提炼', icon: '🗺️', href: 'feed-image-env-group.html' },
+  { key: 'feed-image-request',       label: '生图请求 Prompt', icon: '🖼️', href: 'feed-image-request.html' }
+];
+
 var LIFE_FEED_MENU = {
   super_admin: [
     { key: 'life-plan',           label: '📅 生活计划',           href: 'life-plan.html' },
@@ -458,6 +467,7 @@ var LIFE_FEED_MENU = {
     { key: 'agent-aware',         label: '🔔 感知消息',           href: 'agent-aware.html' },
     { key: 'worldview',           label: '🌌 她的宇宙',           href: 'worldview.html' },
     { key: 'life-feed-prompts',   label: '✍️ Prompt · 生活流',    href: 'life-feed-prompts.html' },
+    ...FEED_IMAGE_CONFIG_MENU,
     { key: 'life-feed-system',    label: '🚀 发布 & 系统参数',    href: 'life-feed-system.html' }
   ],
   ai_trainer: [
@@ -468,6 +478,7 @@ var LIFE_FEED_MENU = {
     { key: 'agent-aware',         label: '🔔 感知消息',           href: 'agent-aware.html' },
     { key: 'worldview',           label: '🌌 她的宇宙',           href: 'worldview.html' },
     { key: 'life-feed-prompts',   label: '✍️ Prompt · 生活流',    href: 'life-feed-prompts.html' },
+    ...FEED_IMAGE_CONFIG_MENU,
     { key: 'life-feed-system',    label: '🚀 发布 & 系统参数',    href: 'life-feed-system.html' }
   ],
   ops_admin: [
@@ -501,13 +512,13 @@ LIFE_FEED_MENU.observer = LIFE_FEED_MENU.super_admin.map(function (item) {
 
 // 养宠管理沿用生活流的一级折叠分组，所有现有角色保留分区入口。
 var PET_ADMIN_MENU = [
-  { key: 'pet-overview', label: '概览', href: 'pet.html?section=overview' },
-  { key: 'pet-pets', label: '宠物与记录', href: 'pet.html?section=pets' },
-  { key: 'pet-rules', label: '规则与成本', href: 'pet.html?section=rules' },
-  { key: 'pet-settings', label: '素材与运行配置', href: 'pet.html?section=settings' },
-  { key: 'pet-ai', label: 'AI 与文案', href: 'pet.html?section=ai' },
-  { key: 'pet-tasks', label: '任务与修复', href: 'pet.html?section=tasks' },
-  { key: 'pet-versions', label: '版本与操作日志', href: 'pet.html?section=versions' }
+  { key: 'pet-overview', label: '概览', icon: '🏡', href: 'pet.html?section=overview' },
+  { key: 'pet-pets', label: '宠物与记录', icon: '🐶', href: 'pet.html?section=pets' },
+  { key: 'pet-rules', label: '规则与成本', icon: '⚖️', href: 'pet.html?section=rules' },
+  { key: 'pet-settings', label: '素材与运行配置', icon: '🗃️', href: 'pet.html?section=settings' },
+  { key: 'pet-ai', label: 'AI 与文案', icon: '💡', href: 'pet.html?section=ai' },
+  { key: 'pet-tasks', label: '任务与修复', icon: '🪛', href: 'pet.html?section=tasks' },
+  { key: 'pet-versions', label: '版本与操作日志', icon: '📑', href: 'pet.html?section=versions' }
 ];
 
 // 实时语音一级分组。Phase A 仅开放「语音设置」；通话记录留待 Phase D 接入。
@@ -606,7 +617,7 @@ function isLifeFeedReadOnly(activeKey) {
 /** 当前 key 是否属于生活流 Prompt 分组（用于侧栏默认展开） */
 function isLifeFeedKey(activeKey) {
   var all = ['life-feed-global', 'life-plan', 'worldview', 'feed-posts', 'feed-comments',
-    'agent-aware', 'life-feed-prompts', 'life-feed-system'];
+    'agent-aware', 'life-feed-prompts', ...FEED_IMAGE_CONFIG_MENU.map(item => item.key), 'life-feed-system'];
   return all.indexOf(activeKey) >= 0;
 }
 
@@ -668,6 +679,7 @@ function renderLifeFeedGroupHtml(activeKey, lfMenus) {
     html +=
       '<div class="menu-item menu-sub' + (isActive ? ' active' : '') + '"' +
       ' onclick="navigateAdminPage(\'' + lm.href + '\')">' +
+      (lm.icon ? '<span class="feed-image-nav-icon" aria-hidden="true" data-icon="' + lm.icon + '"></span>' : '') +
       lm.label +
       '</div>';
   }
@@ -693,6 +705,7 @@ function renderPetGroupHtml(activeKey) {
       (isActive ? ' aria-current="page"' : '') +
       ' href="/admin/pages/' + item.href + '"' +
       ' onclick="navigateAdminPage(\'' + item.href + '\');return false;">' +
+      '<span class="pet-nav-icon" aria-hidden="true" data-icon="' + item.icon + '"></span>' +
       item.label + '</a>';
   }
   return html + '</div></div>';

@@ -1,12 +1,20 @@
 <div id="lxm-painted-diary" class="diary-page-wrap">
   <div class="diary-page">
+    <nav class="star-bar star-bar--cover" aria-label="日记导航">
+      <button type="button" class="star-bar-control" data-diary-action="back" aria-label="返回">
+        <img src="/static/images/daily-star/icon/back.svg" alt="">
+      </button>
+      <div class="star-bar-identity">
+        <img class="star-bar-avatar" src="/static/images/daily-star/public/avatar.webp" alt="">
+        <div class="star-bar-labels"><h1>日记</h1><p>林小梦</p></div>
+      </div>
+      <button type="button" class="star-bar-control" id="diary-calendar-button" data-diary-action="calendar" aria-controls="diary-calendar" aria-expanded="false" aria-haspopup="dialog" aria-label="打开日记日历">
+        <img src="/static/images/page-header/diary-calendar.svg" alt="">
+      </button>
+    </nav>
     <header class="diary-hero">
       <img class="diary-hero-image" src="/static/images/diary/dary_ri.png" alt="林小梦，今天偷偷写了点东西，你会看到吗…">
       <img class="diary-hero-copy-contrast" src="/static/images/diary/dary_ri.png" alt="" aria-hidden="true">
-      <div class="diary-topbar page-back-bar">
-        <button type="button" class="page-back page-back--dark" data-diary-action="back" aria-label="返回"><span class="page-back__surface" aria-hidden="true"><svg class="page-back__icon" viewBox="0 0 24 24" fill="none" focusable="false"><path d="M14 7L9 12l5 5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-        <button type="button" id="diary-calendar-button" class="diary-icon-button" data-diary-action="calendar" aria-label="打开日记日历" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v5m8-5v5M4 11h16"/></svg></button>
-      </div>
     </header>
     <section class="diary-week" aria-label="这一周的日记" hidden>
       <p class="diary-week-range" id="diary-week-range"></p>

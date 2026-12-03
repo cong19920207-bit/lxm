@@ -19,12 +19,14 @@ from backend.constants import (
     DEEPSEEK_NODE_MODEL_CONFIG_KEYS,
 )
 from backend.constants import life_feed_config as lfc
+from backend.constants.feed_image_prompts import CONFIG_KEYS as IMAGE_CONFIG_KEYS
 from backend.constants.life_feed_config import RELATIONSHIP_STAGES
 from backend.constants.life_feed_prompts import IMAGE_MAP_SEED, PROMPT_SEED
 from backend.database import get_db
 from backend.models.admin_user import AdminUser
 from backend.schemas.common import ApiResponse
 from backend.services.admin_config_service import admin_config_service
+from backend.services.feed_image_config import config_details, config_error
 from backend.utils.admin_auth import get_current_admin, log_operation, require_role
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,7 @@ def _build_whitelist() -> set[str]:
     keys.update(IMAGE_MAP_SEED.keys())
     # 5. DeepSeek 各节点模型版本
     keys.update(DEEPSEEK_NODE_MODEL_CONFIG_KEYS.values())
+    keys.update(IMAGE_CONFIG_KEYS)
     return keys
 
 
@@ -74,6 +77,7 @@ def _serialize(value) -> str:
 async def get_life_configs(
     keys: str = Query(..., description="逗号分隔的 config_key 列表"),
     admin_user: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
 ):
     """批量读取生效值 + 草稿（供 UI 展示）。返回 {key: {active, draft, has_draft}}。"""
     key_list = [k.strip() for k in keys.split(",") if k.strip()]
@@ -81,8 +85,11 @@ async def get_life_configs(
     if invalid:
         return ApiResponse.fail(ADMIN_ERR_LIFE_PARAM_INVALID,
                                 message=f"非法 config_key：{', '.join(invalid[:5])}")
-    result = {}
+    image_keys = IMAGE_CONFIG_KEYS.intersection(key_list)
+    result = await config_details(db, image_keys) if image_keys else {}
     for k in key_list:
+        if k in image_keys:
+            continue
         active = await admin_config_service.get_active_config(k, use_cache=False)
         draft = await admin_config_service.get_draft(k)
         result[k] = {
@@ -108,6 +115,10 @@ async def save_life_config_draft(
     """保存草稿（不发布，不更新 Redis）。"""
     if body.config_key not in _WHITELIST:
         return ApiResponse.fail(ADMIN_ERR_LIFE_PARAM_INVALID, message="非法 config_key")
+    if body.config_key in IMAGE_CONFIG_KEYS:
+        error = config_error(body.config_key, body.config_value)
+        if error:
+            return ApiResponse.fail(ADMIN_ERR_LIFE_PARAM_INVALID, message=error)
     stored = _serialize(body.config_value)
     res = await admin_config_service.save_draft(db, body.config_key, stored, admin_user.username)
     await log_operation(db, admin_user, "life_config", "save_draft",
@@ -151,6 +162,10 @@ async def publish_life_config(
         return ApiResponse.fail(ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
     if body.config_key not in _WHITELIST:
         return ApiResponse.fail(ADMIN_ERR_LIFE_PARAM_INVALID, message="非法 config_key")
+    if body.config_key in IMAGE_CONFIG_KEYS:
+        error = config_error(body.config_key, body.config_value)
+        if error:
+            return ApiResponse.fail(ADMIN_ERR_LIFE_PARAM_INVALID, message=error)
     stored = _serialize(body.config_value)
     before = await admin_config_service.get_active_config(body.config_key, use_cache=False)
     before_str = _serialize(before) if before is not None else None

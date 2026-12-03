@@ -328,25 +328,30 @@ class FeedImageService:
     # ---------- 下载 + 压缩 + 上传 ----------
     async def _download_compress_upload(self, image_url: str, post_id: int, seq: int) -> str | None:
         """下载 LiblibAI 图片 → WebP(q85) → OSS，返回 CDN URL。临时文件 try/finally 清理。"""
-        import httpx  # 惰性导入
+        status, url = await self.transfer_item(image_url, f"lxm/posts/{post_id}/{seq:02d}.webp")
+        if status != "stored":
+            logger.warning("[LLM-IMG] 图片转存失败 seq=%d stage=%s", seq, status)
+        return url
+
+    async def transfer_item(self, image_url: str, oss_key: str) -> tuple[str, str | None]:
+        """逐项保留失败阶段；新旧业务分别传入自己的对象键。"""
+        import httpx
 
         tmp_path = f"/tmp/lxm-feed-{uuid.uuid4().hex}.jpg"
-        oss_key = f"lxm/posts/{post_id}/{seq:02d}.webp"
+        failure = "download_failed"
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
                 resp = await client.get(image_url)
                 resp.raise_for_status()
                 with open(tmp_path, "wb") as f:
                     f.write(resp.content)
-
+            failure = "compress_failed"
             webp_bytes = await asyncio.to_thread(self._to_webp, tmp_path)
+            failure = "upload_failed"
             await asyncio.to_thread(self._oss_put, oss_key, webp_bytes)
-
-            cdn = get_oss_cdn_domain()
-            return f"https://{cdn}/{oss_key}"
-        except Exception as e:
-            logger.warning("[LLM-IMG] 下载/压缩/上传失败 seq=%d: %s", seq, e)
-            return None
+            return "stored", f"https://{get_oss_cdn_domain()}/{oss_key}"
+        except Exception:
+            return failure, None
         finally:
             if os.path.exists(tmp_path):
                 try:

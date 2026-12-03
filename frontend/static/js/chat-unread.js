@@ -220,8 +220,14 @@
     }
   }
 
-  function getTimelinePage(request, url, options) {
-    return boundedRequest(request, 'GET', url, options)
+  async function getTimelinePage(request, url, options) {
+    try {
+      return await boundedRequest(request, 'GET', url, options)
+    } catch (error) {
+      if (!['AbortError','StaleRequestError'].includes(error.name)) throw error
+      // The page or its signed-in account changed while this history request was in flight.
+      return {code:-1, data:null}
+    }
   }
 
   window.ChatUnread = {getUnreadCount, getMessageStatus, getTimelinePage, markMessageRead, watch, chatURL, takeFocusAnchor}

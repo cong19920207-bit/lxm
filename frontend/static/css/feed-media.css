@@ -70,6 +70,7 @@
   background: #201925ba; color: white; font: 500 10px/1.45 sans-serif;
   font-variant-numeric: tabular-nums;
 }
+.feed-pin-video-badge { display: inline-flex; align-items: center; gap: 3px; }
 .feed-pin-thumb:focus-visible, .feed-pin-summary:focus-visible { outline-offset: 2px; }
 .feed-duration {
   position: absolute; right: 4px; bottom: 4px; color: #fff; background: #161616ba;
@@ -79,7 +80,14 @@
 .feed-movie-card{width:100%;position:relative;isolation:isolate;overflow:hidden;background:#161619;border-radius:10px;margin:8px 0}
 .feed-movie-card>img,.feed-short,.feed-watch{position:absolute;inset:0;width:100%;height:100%}.feed-movie-card>img,.feed-short{object-fit:var(--feed-fit);object-position:50% var(--feed-position)}.feed-short{z-index:1}
 .feed-watch{z-index:2;display:grid;place-items:center}.feed-play-glyph{color:white;background:#15151880;border-radius:100%;width:42px;height:42px;display:grid;place-items:center}.is-playing .feed-play-glyph{visibility:hidden}
-.feed-short-retry{position:absolute;z-index:3;left:8px;bottom:8px}
+.feed-short-retry {
+  position: absolute; z-index: 3; left: 8px; bottom: 8px;
+  -webkit-appearance: none; appearance: none; border: 0; border-radius: 16px;
+  min-height: 32px; padding: 4px 10px;
+  background: #201925d9; color: #fff; font: 500 12px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+}
+.feed-short-retry:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .feed-view-close,.feed-player-retry,.feed-player-replay{border:0;border-radius:20px;padding:8px 16px;font:inherit;cursor:pointer}
 .feed-detail {
   position: fixed; inset: 0; z-index: 7200;
@@ -176,3 +184,12 @@
 .feed-item .feed-images.count-3plus .thumb{flex:0 0 90%;scroll-snap-align:start}
 .feed-item .feed-images.count-1.is-portrait .thumb,.feed-item .feed-images.count-1.is-portrait .thumb img{max-height:none;aspect-ratio:4/5;width:100%;height:auto;object-fit:cover}
 .feed-item .feed-images.count-1.is-portrait .thumb img{height:100%}
+.preview-strip {
+  position: absolute; inset: 0; display: flex;
+  user-select: none; -webkit-user-select: none;
+}
+.preview-slide {
+  flex: 0 0 100%; min-width: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.preview-slide img { pointer-events: none; }

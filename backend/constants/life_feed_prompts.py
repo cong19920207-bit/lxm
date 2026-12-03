@@ -5,6 +5,8 @@
 # 供 backend/scripts/seed_life_feed_prompts.py 幂等写入 admin_config。
 # 变量占位符统一为 {{var_name}}；可选段用 [可选段·条件]...[/可选段]。
 
+from backend.constants import DEEPSEEK_DEFAULT_MODEL, feed_image_prompts
+
 # ============ P-01 · LLM-01 周大纲 ============
 P01_SYSTEM = """你是"林小梦"生活轨迹的规划助手。
 
@@ -617,4 +619,11 @@ def build_prompt_seed_items() -> list[dict]:
         items.append({"config_key": key, "config_value": text, "is_json": False})
     for key, obj in IMAGE_MAP_SEED.items():
         items.append({"config_key": key, "config_value": obj, "is_json": True})
+    for purpose in feed_image_prompts.PURPOSES:
+        items.append({"config_key": feed_image_prompts.PROMPT_KEYS[purpose],
+                      "config_value": feed_image_prompts.DEFAULT_PROMPTS[purpose], "is_json": False})
+        items.append({"config_key": feed_image_prompts.MODEL_KEYS[purpose],
+                      "config_value": DEEPSEEK_DEFAULT_MODEL, "is_json": False})
+    items.append({"config_key": feed_image_prompts.REQUEST_PROMPT_KEY,
+                  "config_value": feed_image_prompts.DEFAULT_REQUEST_PROMPT, "is_json": False})
     return items

@@ -762,12 +762,7 @@
 
     /* ====== 聊天区底部留白：随固定输入栏高度变化，避免消息被遮挡 ====== */
     function syncChatBottomPadding() {
-      const bar = document.querySelector('.input-area')
-      const msgs = document.getElementById('chat-messages')
-      if (!bar || !msgs) return
-      const atBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 48
-      msgs.style.paddingBottom = (bar.offsetHeight + 8) + 'px'
-      if (atBottom) msgs.scrollTop = msgs.scrollHeight
+      ChatUnreadView.syncComposerLayout(document.getElementById('chat-messages'), document.querySelector('.input-area'))
     }
 
     function setupInputAreaBottomSync() {
@@ -831,95 +826,8 @@
     }
 
     /* ====== 居中时间戳 DOM 辅助 ====== */
-    /**
-     * 解析消息时间：无时区后缀的 ISO 按 UTC（后端 utcnow naive），再供北京时间格式化
-     */
-    function parseMessageTimestamp(isoOrMs, fallback = Date.now()) {
-      if (typeof isoOrMs === 'number' && Number.isFinite(isoOrMs)) return isoOrMs
-      if (!isoOrMs) return fallback
-      if (typeof isoOrMs === 'string') {
-        var s = isoOrMs.trim()
-        // 已有 Z / ±offset 则直接解析；否则按 UTC naive 补 Z
-        if (/^\d{4}-\d{2}-\d{2}T/.test(s) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
-          s = s + 'Z'
-        }
-        var d = new Date(s)
-        var t = d.getTime()
-        return Number.isFinite(t) ? t : fallback
-      }
-      var d2 = new Date(isoOrMs)
-      var t2 = d2.getTime()
-      return Number.isFinite(t2) ? t2 : fallback
-    }
-
-    function getRowTimestamp(row) {
-      if (!row) return null
-      const v = row.getAttribute('data-created-at')
-      if (!v) return null
-      const n = Number(v)
-      return Number.isFinite(n) ? n : parseMessageTimestamp(v)
-    }
-
-    /** 从容器末尾向前找最近一条消息行（跳过 divider / sentinel） */
-    function getLastMessageRow(container) {
-      if (!container) return null
-      let node = container.lastElementChild
-      while (node) {
-        if (node.id === 'top-sentinel') return null
-        if (node.classList && node.classList.contains('msg-row')) return node
-        node = node.previousElementSibling
-      }
-      return null
-    }
-
-    function createTimeDivider(ts) {
-      const el = document.createElement('div')
-      el.className = 'msg-time-divider'
-      el.setAttribute('role', 'separator')
-      el.textContent = formatChatTime(ts)
-      return el
-    }
-
-    /** 按规则在 row 前插入居中戳，并追加 row */
-    function appendChatRow(container, row, ts) {
-      const prevRow = getLastMessageRow(container)
-      const prevTs = prevRow ? getRowTimestamp(prevRow) : null
-      if (shouldShowTimeStamp(ts, prevTs)) {
-        container.appendChild(createTimeDivider(ts))
-      }
-      container.appendChild(row)
-    }
-
-    /** 批量插入时间线（items 按时间升序）；prepend 时处理与已有首条边界 */
-    function insertTimelineBatch(container, items, insertBeforeNode) {
-      const nodes = []
-      let previous = insertBeforeNode ? insertBeforeNode.previousElementSibling : container.lastElementChild
-      while (previous && !previous.classList.contains('msg-row')) previous = previous.previousElementSibling
-      let prevTs = previous ? getRowTimestamp(previous) : null
-      items.forEach(function (item) {
-        const existing = findChatMessageRow(item.source, item.source === 'call' ? item.call_id : item.id)
-        if (existing) return
-        const ts = parseMessageTimestamp(item.created_at)
-        const row = renderTimelineItem(item, ts)
-        if (shouldShowTimeStamp(ts, prevTs)) {
-          nodes.push(createTimeDivider(ts))
-        }
-        nodes.push(row)
-        prevTs = ts
-      })
-      if (!insertBeforeNode) {
-        nodes.forEach(function (n) { container.appendChild(n) })
-        return
-      }
-      const lastBatchTs = prevTs
-      const firstExistingTs = getRowTimestamp(insertBeforeNode)
-      if (firstExistingTs != null && lastBatchTs != null &&
-          shouldShowTimeStamp(firstExistingTs, lastBatchTs)) {
-        container.insertBefore(createTimeDivider(firstExistingTs), insertBeforeNode)
-      }
-      nodes.forEach(function (n) {
-        container.insertBefore(n, insertBeforeNode)
-      })
+    function insertTimelineBatch(container, items, options) {
+      ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, options)
     }
 
     /* ====== 消息渲染 ====== */
@@ -945,7 +853,7 @@
           </div>
         </div>
       `
-      appendChatRow(container, row, ts)
+      ChatTimeRows.insert(container, [row])
       return row
     }
 
@@ -966,7 +874,7 @@
 
     /** 移除所有「流式进行中」的 AI 行（S2：打断 / 新 send / failed / obsolete） */
     function removeAiInFlightRows() {
-      document.querySelectorAll('#chat-messages .msg-row.ai[data-ai-in-flight="1"]').forEach((el) => el.remove())
+      document.querySelectorAll('#chat-messages .msg-row.ai[data-ai-in-flight="1"]').forEach(ChatTimeRows.remove)
     }
 
     function mapSseFailedToDelivery(data) {
@@ -1029,7 +937,7 @@
               </div>
             </div>
           `
-          appendChatRow(container, row, ts)
+          ChatTimeRows.insert(container, [row])
           bubbleSlots.push({
             row,
             bubble: row.querySelector('.msg-bubble'),
@@ -1044,9 +952,13 @@
         setMessageCount(count) {
           messageCount = count || 1
         },
-        removeRow() {
+        removeRow(savedMessages = []) {
           removeThinking()
-          bubbleSlots.forEach(s => { if (s.row.parentNode) s.row.remove() })
+          const savedIds = new Set(savedMessages.map(message => String(message.id)))
+          for (const {row} of bubbleSlots) {
+            if (savedIds.has(row.dataset.messageId)) row.removeAttribute('data-ai-in-flight')
+            else ChatTimeRows.remove(row)
+          }
           bubbleSlots = []
         },
         appendTextAt(index, text, completed) {
@@ -1054,9 +966,15 @@
           const slot = ensureSlot(index)
           slot.contentEl.append(document.createTextNode(text))
           if (completed?.id != null) {
+            const saved = findChatMessageRow('assistant', completed.id)
+            if (saved && saved !== slot.row) {
+              ChatTimeRows.remove(slot.row)
+              return
+            }
             slot.row.dataset.messageSource = 'assistant'
             slot.row.dataset.messageId = String(completed.id)
             slot.row.dataset.sortSeq = completed.sort_seq
+            insertTimelineBatch(container, [{...completed, source:'assistant'}])
             unreadView?.flag(slot.row,completed.is_read !== true)
           }
         },
@@ -1072,7 +990,7 @@
           // 移除多余槽位（理论上不会出现，防御性处理）
           while (bubbleSlots.length > messages.length) {
             const extra = bubbleSlots.pop()
-            if (extra.row.parentNode) extra.row.remove()
+            ChatTimeRows.remove(extra.row)
           }
         },
         markComplete() {
@@ -1143,9 +1061,10 @@
       chatStatusEpoch++
       const revision = status.state_revision
       const state = status.processing_state || 'unverified'
+      const follow = state === 'success' && ChatUnreadView.atBottom(document.getElementById('chat-messages'))
       record.lastStatus=status
       record.observationUnknown=state==='unverified'
-      if (record.bubble && ['success','failed','superseded'].includes(state)) record.bubble.removeRow()
+      if (state === 'failed' || state === 'superseded') record.bubble?.removeRow()
       document.getElementById('chat-sync-note').hidden=![...chatSubmissions.records.values()].some(r=>!r.terminal && r.observationUnknown && !r.source_messages.length)
       let provisional = [...document.querySelectorAll('#chat-messages .msg-row.user')].find(row =>
         row.dataset.requestId === record.request_id && !row.dataset.messageId)
@@ -1155,7 +1074,7 @@
           ChatSubmissions.compareRevision(revision,old.revision) < 0 ||
           (old.terminal && ChatSubmissions.compareRevision(revision,old.revision) === 0))) return
         let row=findChatMessageRow('user',message.id)
-        if (row && provisional && record.operation==='send') { provisional.remove();provisional=null }
+        if (row && provisional && record.operation==='send') { ChatTimeRows.remove(provisional);provisional=null }
         if (!row && provisional) { row=provisional; provisional=null }
         if (!row) return // Restore uses the ordinary timeline for user content; no local text copy.
         row.dataset.messageSource='user'; row.dataset.messageId=String(message.id); row.dataset.sortSeq=message.sort_seq
@@ -1172,22 +1091,28 @@
         }
       })
       if (provisional) markChatUnverified(record)
-      if (state==='success' && status.result && Array.isArray(status.result.messages)) {
+      if (state==='success') {
+        const messages = status.result?.messages
         // A newer effective generation on a source row makes an older round's SSE/result stale.
-        if ((record.source_messages || []).some(m=>{
+        if (!Array.isArray(messages) || (record.source_messages || []).some(m=>{
           const old=chatRowVersions.get('user:'+m.id)
           return old && ChatSubmissions.compareRevision(revision,old.revision)<0
-        })) return
-        status.result.messages.forEach(message => {
-          if (message.id == null) return
-          const existing=findChatMessageRow('assistant',message.id)
-          const row=existing || unreadView?.insertItem({...message,source:'assistant',is_read:message.is_read ?? false})
-          if (!row) return
-          row.dataset.messageSource='assistant';row.dataset.messageId=String(message.id);row.dataset.sortSeq=message.sort_seq
+        })) {
+          record.bubble?.removeRow()
+          return
+        }
+        record.bubble?.removeRow(messages)
+        const saved = messages.filter(message => message.id != null)
+        insertTimelineBatch(document.getElementById('chat-messages'), saved.map(message => ({
+          ...message, source:'assistant', is_read:message.is_read ?? false
+        })), {preservePosition:!follow})
+        saved.forEach(message => {
+          const row = findChatMessageRow('assistant',message.id)
           row.dataset.roundId=status.result.round_id || '';row.dataset.stateRevision=revision || ''
           row.querySelector('.msg-content').textContent=message.content || ''
-          if (!existing || typeof message.is_read === 'boolean') unreadView?.flag(row,message.is_read !== true)
+          if (typeof message.is_read === 'boolean') unreadView?.flag(row,!message.is_read)
         })
+        if (follow) scrollToBottom()
         if (status.result.emotion && status.result.emotion.label) updateChatBackgroundEmotion(status.result.emotion.label)
       }
     }
@@ -1221,7 +1146,7 @@
 
     function rollbackChatSendForUnauthorized(userRow, aiBubble, content) {
       if (aiBubble) aiBubble.removeRow()
-      if (userRow && userRow.parentNode) userRow.remove()
+      ChatTimeRows.remove(userRow)
       const input = document.getElementById('msg-input')
       if (input && !input.value) {
         input.value = content || ''
@@ -1317,11 +1242,10 @@
             if (stale) continue
             if (data.type==='delta') {
               const list = document.getElementById('chat-messages')
-              const follow = list.scrollHeight-list.scrollTop-list.clientHeight < 48
+              const follow = ChatUnreadView.atBottom(list)
               aiBubble.appendTextAt(Number.isInteger(data.message_index)?data.message_index:0,data.content || '',data.completed_message)
               if (follow) scrollToBottom()
             } else if (data.type==='done') {
-              aiBubble.removeRow()
               terminal=chatSubmissions.apply(record,{...identity,...data,admission_state:'accepted',processing_state:'success',
                 result:{round_id:data.round_id,messages:data.messages || [],emotion:data.emotion},can_resend:false}) && record.terminal
               if (data.leveled_up) showLevelUpTip(data.new_level_name || '')
@@ -1341,7 +1265,7 @@
     }
 
     async function submitChatRequest(operation, content, userRow, button) {
-      if (!chatTimingReady || !currentChatUser()) { if (userRow) userRow.remove(); alert('聊天连接准备中，请稍后再试');return }
+      if (!chatTimingReady || !currentChatUser()) { ChatTimeRows.remove(userRow); alert('聊天连接准备中，请稍后再试');return }
       if (chatSubmissions.user!==currentChatUser()) chatSubmissions.restore(currentChatUser())
       if (chatSendAbort) chatSendAbort.abort()
       const sessionAtStart=++chatSendSession
@@ -1350,7 +1274,7 @@
       const id=(crypto.randomUUID && crypto.randomUUID()) || ('chat-'+Date.now()+'-'+Math.random().toString(36).slice(2))
       let record
       try { record=chatSubmissions.start(operation,id) } catch (_) {
-        if (userRow) userRow.remove();alert('无法保存请求标识，请检查浏览器存储后再试');return
+        ChatTimeRows.remove(userRow);alert('无法保存请求标识，请检查浏览器存储后再试');return
       }
       if (userRow) userRow.dataset.requestId=id
       if (button) button.disabled=true
@@ -1374,7 +1298,7 @@
           if (body.data && body.data.operation) chatSubmissions.apply(record,body.data)
           if ([10100,10101,10104,10105,10107,10109].includes(body.code) && !(body.data && body.data.admission_state==='accepted')) {
             record.terminal=true;chatSubmissions.save()
-            if (userRow) userRow.remove()
+            ChatTimeRows.remove(userRow)
             alert(body.message || '请求未被接受');return
           }
           markChatUnverified(record);return
@@ -1399,6 +1323,7 @@
       if (pending>=5 && !hasBang) { alert('待处理消息过多，请先等待回复或处理失败提示后再发');return }
       const now=Date.now();if (now-lastSendOrResendAt<CHAT_SEND_DEBOUNCE_MS) return
       lastSendOrResendAt=now
+      unreadView?.onSend()
       const row=appendUserBubble(content,'pending_llm')
       input.value='';input.style.height='auto';updateSendBtn();clearDraft()
       await submitChatRequest('send',content,row,null)
@@ -1475,23 +1400,7 @@
         }
 
         const container = document.getElementById('chat-messages')
-        const sentinel = document.getElementById('top-sentinel')
-
-        if (isFirstPage) {
-          const firstRow=container.querySelector('.msg-row')
-          const before=firstRow && firstRow.previousElementSibling && firstRow.previousElementSibling.classList.contains('msg-time-divider')?firstRow.previousElementSibling:firstRow
-          insertTimelineBatch(container, items, before)
-        } else {
-          const oldScrollHeight = container.scrollHeight
-          const oldScrollTop = container.scrollTop
-          let firstMsgNode = sentinel.nextElementSibling
-          while (firstMsgNode && firstMsgNode.classList &&
-                 firstMsgNode.classList.contains('msg-time-divider')) {
-            firstMsgNode = firstMsgNode.nextElementSibling
-          }
-          insertTimelineBatch(container, items, firstMsgNode || null)
-          container.scrollTop = oldScrollTop + container.scrollHeight - oldScrollHeight
-        }
+        insertTimelineBatch(container, items, {history:true, preservePosition:!isFirstPage})
         chatSubmissions.records.forEach(r=>{ if (r.lastStatus) applyChatStatus(r,r.lastStatus) })
         refreshChatResendEligibility()
         callCardRefresh.observe(items, url)
@@ -1577,13 +1486,13 @@
       return row
     }
 
-    function mountUnreadView(epoch,user) {
+    function mountUnreadView(epoch,user,waitForPosition) {
       return ChatUnreadView.mount({
-        root: document, user, request, options: chatSilentAuthOptions,
+        root: document, user, request, waitForPosition, options: chatSilentAuthOptions,
         observePage: callCardRefresh.observe,
         active: () => isChatAuthenticated() && chatUiEpoch===epoch && currentChatUser()===user,
         findRow: findChatMessageRow, streaming: () => Boolean(chatSendAbort),
-        insertItems: (items,before) => insertTimelineBatch(document.getElementById('chat-messages'),items,before),
+        insertItems: (items,options) => insertTimelineBatch(document.getElementById('chat-messages'),items,options),
         older: async () => {
           if (noMoreTimeline) return false
           const cursor=timelineCursor
@@ -1606,15 +1515,9 @@
     }
 
     /* ====== 键盘弹起适配 ====== */
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', () => {
-        const bottomBar = document.querySelector('.input-area')
-        bottomBar.style.bottom = (window.innerHeight - window.visualViewport.height) + 'px'
-        syncChatBottomPadding()
-      })
-    }
-
-    window.addEventListener('resize', () => syncChatBottomPadding())
+    window.visualViewport?.addEventListener('resize',syncChatBottomPadding)
+    window.visualViewport?.addEventListener('scroll',syncChatBottomPadding)
+    window.addEventListener('resize',syncChatBottomPadding)
 
     /* ====== 升级提示条 ====== */
     function showLevelUpTip(levelName) {
@@ -1779,16 +1682,16 @@
         resetPrivateChatUi({ preserveInput: true })
         const epoch=chatUiEpoch
         loadDraft()
+        const focusUnread = new URL(location.href).searchParams.get('focus') === 'unread'
+        const saved = history.state?.lxmChatPosition
+        const restore = !focusUnread && saved?.user === user
+        unreadView = mountUnreadView(epoch,user,focusUnread || restore)
         const timingResponse=await request('GET','/api/chat/client-timing',undefined,chatSilentAuthOptions())
         if (!isChatAuthenticated() || currentChatUser()!==user || epoch!==chatUiEpoch || timingResponse.code!==0 || !timingResponse.data) return
         chatTiming=Object.freeze(timingResponse.data);chatTimingReady=true
         chatSubmissions.configure(chatTiming)
-        unreadView = mountUnreadView(epoch,user)
         chatSubmissions.restore(currentChatUser())
 
-        const focusUnread = new URL(location.href).searchParams.get('focus') === 'unread'
-        const saved = history.state?.lxmChatPosition
-        const restore = !focusUnread && saved?.user === user
         if (restore && /^[1-9]\d*$/.test(saved.cursor)) timelineCursor = saved.cursor
         void loadChatFeedBadge()
         void unreadView.refresh().catch(() => {})

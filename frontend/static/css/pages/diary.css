@@ -1,3 +1,4 @@
+@import "./star-bar.css";
 
 #lxm-painted-diary {
   --diary-lavender: #f3f0ff;
@@ -35,11 +36,7 @@
 /* 仅叠加原图中的浅色两行字：保留原字形、构图和素材，不影响人物。 */
 #lxm-painted-diary .diary-hero-copy-contrast { position: absolute; inset: env(safe-area-inset-top, 0px) 0 auto; width: 100%; height: auto; pointer-events: none; mix-blend-mode: multiply; filter: contrast(2); clip-path: polygon(5% 31%, 44% 31%, 44% 36%, 5% 36%, 5% 47%, 38% 47%, 38% 57%, 5% 57%); }
 #lxm-painted-diary .diary-hero::after { content: ""; position: absolute; inset: auto 0 0; height: 24%; background: linear-gradient(180deg, transparent, var(--diary-lavender)); pointer-events: none; }
-#lxm-painted-diary .diary-topbar { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 8px; }
-#lxm-painted-diary .diary-topbar .diary-icon-button { background: #ffffffa8; border: 1px solid #ffffffb8; border-radius: 50%; box-shadow: 0 3px 12px #74608f0a; }
-#lxm-painted-diary .diary-topbar h1 { margin: 0; font-size: 20px; line-height: 1.5; font-weight: 500; letter-spacing: 2px; }
 #lxm-painted-diary .diary-icon-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; border-radius: 14px; }
-#lxm-painted-diary .diary-topbar .diary-icon-button:last-child { justify-self: end; }
 #lxm-painted-diary .diary-icon-button svg { width: 21px; height: 21px; stroke-width: 1.6px; }
 #lxm-painted-diary .diary-icon-button:hover { background: #dcd4e95e; }
 #lxm-painted-diary .diary-week { position: relative; z-index: 1; isolation: isolate; margin-top: clamp(-210px, -40vw, -110px); padding: 6px 0 14px; }
@@ -136,7 +133,6 @@
 @media (max-width: 399px) {
   #lxm-painted-diary .diary-page { padding-right: 12px; padding-left: 12px; }
   #lxm-painted-diary .diary-hero { margin-right: -12px; margin-left: -12px; }
-  #lxm-painted-diary .diary-topbar h1 { font-size: 18px; }
   #lxm-painted-diary .diary-week::before { left: -12px; right: -12px; }
   #lxm-painted-diary .diary-week { padding-top: 4px; padding-bottom: 12px; }
   #lxm-painted-diary .diary-week-range { margin-bottom: 10px; }

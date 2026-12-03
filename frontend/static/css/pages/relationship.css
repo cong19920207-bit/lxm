@@ -1,4 +1,5 @@
 @charset "UTF-8";
+@import "./star-bar.css";
 html[data-app-route="relationship"]  {color-scheme:dark;--bg:#101015;--surface:#19181f;--text:#f0edf5;--muted:#a5a0b2;--quiet:#8c869b;--accent:#c5acee;--line:rgba(212,196,238,.10);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-synthesis:none}
 :where([data-app-page="relationship"]) * {box-sizing:border-box}
 html[data-app-route="relationship"] body {margin:0;background:#0c0c10;color:var(--text);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
@@ -21,11 +22,9 @@ html[data-app-route="relationship"] body {margin:0;background:#0c0c10;color:var(
 :where([data-app-page="relationship"]) .mobile-preview-label {display:none}
 :where([data-app-page="relationship"]) .hero {height:420px;position:relative;isolation:isolate}
 :where([data-app-page="relationship"]) .hero-photo {position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,var(--bg) 0%,rgba(16,16,21,.92) 12%,rgba(16,16,21,.3) 48%,rgba(16,16,21,.04) 76%),url('/static/images/relationship/Relationship_Lxm.png') center -20px/100% auto no-repeat}
-:where([data-app-page="relationship"]) .page-nav {display:flex;align-items:center;justify-content:space-between;padding:14px 18px;color:#ded7ea;font-size:14px;letter-spacing:2px}
 :where([data-app-page="relationship"]) .icon-button {width:40px;height:40px;border-radius:50%;display:grid;place-items:center}
 :where([data-app-page="relationship"]) .back-button {border:1px solid rgba(255,255,255,.15);background:rgba(24,22,32,.3);backdrop-filter:blur(10px)}
 :where([data-app-page="relationship"]) .back-button svg {width:17px;height:17px}
-:where([data-app-page="relationship"]) .nav-star {width:40px;text-align:center;font-size:17px;color:#b4a3cf}
 :where([data-app-page="relationship"]) .hero-content {position:absolute;bottom:12px;left:26px;right:26px}
 :where([data-app-page="relationship"]) .relationship-status {display:flex;align-items:center;gap:7px;color:#d0bcf0;font-size:11px;letter-spacing:1px;margin-bottom:10px}
 :where([data-app-page="relationship"]) .relationship-status>span {width:5px;height:5px;background:#c5acee;border-radius:50%}
@@ -219,9 +218,6 @@ html[data-app-route="relationship"] body {
 :where([data-app-page="relationship"]) .hero-stars span:nth-child(2) { top: 25%; left: 23%; font-size: 18px; opacity: .6; }
 :where([data-app-page="relationship"]) .hero-stars span:nth-child(3) { top: 20%; left: 11%; font-size: 23px; opacity: .8; }
 :where([data-app-page="relationship"]) .hero-stars span:nth-child(4) { top: 73%; right: 10%; font-size: 10px; opacity: .55; }
-:where([data-app-page="relationship"]) .nav-title { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-:where([data-app-page="relationship"]) .nav-title svg { width: 14px; height: 14px; color: #d0acec; }
-:where([data-app-page="relationship"]) .nav-star { color: #e2bffa; text-shadow: 0 0 17px #b274da99; }
 :where([data-app-page="relationship"]) .back-button { background: #a486c01a; border-color: #e8d4ff35; }
 :where([data-app-page="relationship"]) .hero-content { bottom: 16px; }
 :where([data-app-page="relationship"]) .relationship-status {

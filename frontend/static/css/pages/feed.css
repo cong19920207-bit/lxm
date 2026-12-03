@@ -1,3 +1,4 @@
+@import "./star-bar.css";
 
 /* 朋友圈页色板 */
     html[data-app-route="feed"] body.feed-page {
@@ -40,35 +41,6 @@ html[data-app-route="feed"] body.h5-skin.feed-page {
         transparent 40%,
         rgba(42, 27, 74, 0.25) 70%,
         rgba(42, 27, 74, 0.55) 100%);
-    }
-/* 顶栏：位置对齐日记页 */
-    :where([data-app-page="feed"]) .feed-hero-bar {
-      position: absolute; top: 0; left: 0; right: 0; z-index: 4;
-      box-sizing: border-box;
-      display: flex; align-items: center; justify-content: space-between;
-    }
-/* 与返回入口对齐：44px 触控区，36px 轻玻璃底。 */
-:where([data-app-page="feed"]) .feed-hero-bar .msg-btn {
-  width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center;
-  padding: 0; border: 0; border-radius: 50%; background: transparent;
-  color: #fff; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent;
-}
-:where([data-app-page="feed"]) .msg-btn-surface {
-  width: 36px; height: 36px; display: grid; place-items: center; box-sizing: border-box;
-  border-radius: 50%; border: 1px solid #ffffff52;
-  background: linear-gradient(145deg, #ffffff38, #ffffff1a 55%, #0000001f);
-  box-shadow: inset 0 1px 0 #ffffff3d, 0 2px 8px #0000001f;
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  transition: background .2s ease, transform .15s ease;
-}
-:where([data-app-page="feed"]) .feed-hero-bar .msg-btn svg { display: block; width: 21px; height: 21px; }
-:where([data-app-page="feed"]) .msg-btn:active .msg-btn-surface { transform: scale(.94); background: #ffffff40; }
-:where([data-app-page="feed"]) .msg-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-:where([data-app-page="feed"]) .msg-badge {
-      position: absolute; top: 0; right: 0;
-      min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
-      border-radius: 8px; background: #e64340; color: #fff;
-      font-size: 10px; line-height: 16px; text-align: center;
     }
 /* 身份区：封面左下 */
     :where([data-app-page="feed"]) .feed-hero-identity {
@@ -319,7 +291,7 @@ html[data-app-route="feed"] body.h5-skin.feed-page {
     }
 :where([data-app-page="feed"]) #pull-tip.show { height: 30px; line-height: 30px; }
 :where([data-app-page="feed"]) #new-feed-bar {
-      position: sticky; top: 8px; z-index: 50; margin: 8px auto; width: fit-content;
+      position: sticky; top: calc(64px + env(safe-area-inset-top, 0px)); z-index: 4; margin: 8px auto; width: fit-content;
       display: none; align-items: center; gap: 6px;
       background: rgba(255, 255, 255, 0.72);
       border: 1px solid rgba(196, 181, 253, 0.5);

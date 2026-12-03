@@ -1,0 +1,115 @@
+#image-record-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  width: min(900px, calc(100vw - 32px));
+  min-width: 0;
+  max-height: min(90vh, 860px);
+  overflow: hidden;
+}
+#image-record-modal .modal-header { flex: none; padding: 16px 24px; }
+#image-record-modal .modal-header h3 { margin: 0; font-size: 18px; }
+#image-record-post { margin-left: 8px; color: #546777; font-size: 14px; font-weight: 500; }
+#image-record-context, .record-hint { color: #5c6772; font-size: 13px; }
+#image-record-context:empty { display: none; }
+#image-record-context { margin-top: 3px; }
+#image-record-totals { margin: 6px 0 3px; font-size: 13px; color: #52606d; }
+#image-record-totals strong { margin-left: 6px; font-size: 15px; color: #243543; font-variant-numeric: tabular-nums; }
+#image-record-totals.has-failures strong { color: #9a3412; }
+#image-record-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: none;
+  padding: 16px 24px;
+  overflow: hidden;
+}
+#image-record-modal .modal-body.has-tabs { height: min(660px, 76vh); }
+.record-tools {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.record-tools label { flex: 1 1 180px; min-width: 0; max-width: 325px; margin: 0; color: #52606d; font-size: 12px; }
+.record-tools select { margin-top: 3px; font-size: 13px; }
+.record-tools .btn { margin-left: auto; }
+.record-image-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 10px; }
+.record-image-actions span { color: #52606d; font-size: 13px; }
+.record-image-actions a { margin-right: auto; }
+.record-retry-option { display: grid; justify-items: start; gap: 3px; }
+.record-image-actions small { color: #52606d; font-size: 12px; }
+.record-run-status { flex-basis: 100%; font-size: 14px; color: #243543; }
+.record-image-actions button:disabled { background: #edf0f2; border-color: #d3dade; color: #596874; cursor: not-allowed; }
+.record-image-actions [role="status"]:empty { display: none; }
+#debug-controls [hidden] { display: none; }
+#debug-status { margin: 8px 0; }
+#debug-result:empty { padding: 0; }
+.record-tabs {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  border-bottom: 1px solid #dce3e9;
+}
+.record-tabs button {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 9px 14px;
+  color: #52606d;
+  font: inherit;
+  cursor: pointer;
+}
+.record-tabs [aria-selected="true"] { border-color: #1676be; color: #145e99; font-weight: 600; }
+.record-tabs button:hover { background: #f5f8fb; }
+.record-scroll { overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 16px 3px 4px; overflow-wrap: anywhere; }
+.record-scroll [hidden] { display: none; }
+.record-scroll h4 { margin: 0 0 8px; color: #243543; font-size: 15px; font-weight: 600; }
+.record-scroll .record-section { margin: 0 0 20px; }
+.record-scroll .record-section:last-child { margin-bottom: 0; }
+.record-fields, .record-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; }
+.record-fields dt, .record-metrics dt, .record-english > span { color: #596674; font-size: 12px; }
+.record-fields dd { margin-top: 2px; white-space: pre-wrap; }
+.record-metrics { gap: 8px; margin: 0 0 16px; }
+.record-metrics > div { padding: 9px 12px; border: 1px solid #dfe5eb; border-radius: 5px; }
+.record-metrics dd { color: #273b4d; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.record-text { white-space: pre-wrap; line-height: 1.65; }
+.record-scroll .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.record-scroll .comparison > section { margin: 0; padding: 12px; background: #f6f8fa; border-radius: 5px; }
+.record-scroll details { margin: 10px 0; border-top: 1px solid #e3e7ec; padding-top: 9px; }
+.record-scroll summary { width: fit-content; color: #39566f; }
+.record-scroll pre { margin: 8px 0; max-height: 42vh; }
+.record-scores { padding: 8px 0 0 24px; }
+.record-scores li { padding: 5px 2px; }
+.record-scores b { margin-left: 8px; color: #586575; font-variant-numeric: tabular-nums; }
+.record-scores span { display: block; }
+.record-frame, .record-request { margin-bottom: 12px; border: 1px solid #dce4e9; border-radius: 6px; padding: 14px 16px; }
+.record-frame h4 { color: #514371; }
+.record-frame { border-left: 3px solid #a793c3; }
+.record-english { margin: 8px 0 12px; }
+.record-english p { color: #44515d; }
+.record-request { background: #f4f8fc; border-left: 3px solid #6e9fc5; }
+.record-request-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.record-request-heading h4 { margin: 0; color: #245782; }
+.record-copy { background: transparent; border: 0; color: #1667a4; font: inherit; font-size: 13px; cursor: pointer; }
+.record-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
+.record-gallery figure { display: block; margin: 0; padding: 12px; border: 1px solid #dce4e9; border-radius: 5px; }
+.record-gallery img { width: 96px; height: 96px; margin-bottom: 6px; }
+.record-gallery small { display: block; margin-top: 3px; color: #596674; }
+.record-error { color: #a33930; margin: 6px 0; white-space: pre-wrap; }
+.image-record .record-trial-links { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid #dce3e9; }
+.record-trial-links label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.record-trial-links select { width: auto; }
+@media (max-width: 620px) {
+  #image-record-modal .modal-content { width: calc(100vw - 16px); max-height: 94vh; }
+  #image-record-modal .modal-header { padding: 12px 14px; }
+  #image-record-modal .modal-body { padding: 10px 12px; }
+  .record-tools { gap: 6px 10px; }
+  .record-tools label { flex-basis: 100px; }
+  .record-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+  .record-tabs button { padding: 6px 2px; }
+  .record-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .record-scroll .comparison { grid-template-columns: 1fr; }
+  .record-scroll { padding-top: 12px; }
+}

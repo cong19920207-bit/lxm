@@ -170,6 +170,7 @@ export function mountInteractions(view,{root,api,principalId,storage=sessionStor
   if(mode!=='touch'||sending||unknown||!scene.hitTest(event))return;
   event.preventDefault();mergeCancel?.();mergeCancel=null;canvas.setPointerCapture?.(event.pointerId);
   pointer={id:event.pointerId,started:performance.now(),x:event.clientX,y:event.clientY,moved:false,valid:true};
+  root.dispatchEvent(new CustomEvent('pet:touch-start'));
  });
  scope.listen(canvas,'pointermove',event=>{if(!pointer||pointer.id!==event.pointerId)return;if(!scene.hitTest(event)){pointer.valid=false;return;}if(Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y)>4){pointer.moved=true;void scene.play('pet');}});
  scope.listen(canvas,'pointerup',()=>endPointer());scope.listen(canvas,'pointercancel',()=>endPointer(true));

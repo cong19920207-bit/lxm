@@ -4,17 +4,23 @@
 import ast
 import inspect
 import textwrap
+from collections import Counter
+
+from fastapi import APIRouter, Depends, FastAPI
 
 from backend.main import app
 from backend.utils.admin_auth import deny_observer_export, get_current_admin
+from tests.admin_route_audit import (
+    EXPECTED_METHOD_COUNTS,
+    EXPORT_PATHS,
+    VOICE_ROUTE_ROLES,
+    WRITE_METHODS,
+    admin_routes,
+    declared_role_sets,
+    dependency_calls,
+)
 
 
-WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-EXPORT_PATHS = {
-    "/api/admin/operation-logs/export",
-    "/api/admin/stats/report/export",
-    "/api/admin/system/logs/export",
-}
 ANONYMOUS_ADMIN_ROUTES = {("POST", "/api/admin/auth/login")}
 FORBIDDEN_GET_CALLS = {
     "publish_config",
@@ -36,113 +42,6 @@ DIRECT_CACHE_WRITE_ALLOWLIST = {
     ("GET", "/api/admin/system/status"),
     ("GET", "/api/admin/third-party/status"),
 }
-VOICE_CONFIG_ROUTE_ROLES = {
-    ('POST', '/api/admin/voice/jobs/{job_id}/retry'): frozenset({'super_admin', 'tech_ops'}),
-    ('GET', '/api/admin/voice/crisis-records'): frozenset({'super_admin'}),
-    ('GET', '/api/admin/voice/crisis-records/{record_id}'): frozenset({'super_admin'}),
-    ("PUT", "/api/admin/safety-rules/crisis-keywords"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("GET", "/api/admin/safety-rules/crisis-keywords/history"): frozenset(
-        {"super_admin", "ai_trainer", "observer"}
-    ),
-    ("POST", "/api/admin/safety-rules/crisis-keywords/rollback"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("GET", "/api/admin/voice/config/{key}"): frozenset(
-        {"super_admin", "ai_trainer", "tech_ops", "ops_admin", "observer"}
-    ),
-    ("GET", "/api/admin/voice/capability-evidence/{evidence_report_id}"): frozenset(
-        {"super_admin", "ai_trainer", "tech_ops", "ops_admin", "observer"}
-    ),
-    ("PATCH", "/api/admin/voice/config/config/draft/{section}"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("PATCH", "/api/admin/voice/config/script/draft/{section}"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("DELETE", "/api/admin/voice/config/config/draft/{section}"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("DELETE", "/api/admin/voice/config/script/draft/{section}"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("DELETE", "/api/admin/voice/config/config/draft"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("DELETE", "/api/admin/voice/config/script/draft"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("POST", "/api/admin/voice/config/config/validate"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("POST", "/api/admin/voice/config/script/validate"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("POST", "/api/admin/voice/config/config/publish"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("POST", "/api/admin/voice/config/script/publish"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("GET", "/api/admin/voice/config/{key}/history"): frozenset(
-        {"super_admin", "ai_trainer", "tech_ops", "ops_admin", "observer"}
-    ),
-    ("GET", "/api/admin/voice/config/{key}/history/{version}"): frozenset(
-        {"super_admin", "ai_trainer", "tech_ops", "ops_admin", "observer"}
-    ),
-    ("POST", "/api/admin/voice/config/config/rollback"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("POST", "/api/admin/voice/config/script/rollback"): frozenset(
-        {"super_admin", "ai_trainer"}
-    ),
-    ("POST", "/api/admin/voice/config/test-connection"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    ("POST", "/api/admin/voice/config/test-capability"): frozenset(
-        {"super_admin", "tech_ops"}
-    ),
-    (
-        "POST",
-        "/api/admin/voice/config/capabilities/{capability_key}/force-test",
-    ): frozenset(
-        {"super_admin", "ai_trainer", "tech_ops", "ops_admin", "observer"}
-    ),
-}
-
-
-def _admin_routes():
-    routes = []
-    for root_route in app.routes:
-        original_router = getattr(root_route, "original_router", None)
-        if original_router is None:
-            continue
-        prefix = root_route.include_context.prefix
-        for route in original_router.routes:
-            path = f"{prefix}{route.path}"
-            if path.startswith("/api/admin/"):
-                routes.append((path, route))
-    return routes
-
-
-def _dependency_calls(dependant) -> set:
-    calls = {dependant.call}
-    for child in dependant.dependencies:
-        calls.update(_dependency_calls(child))
-    return calls
-
-
-def _declared_role_sets(dependant) -> set[frozenset[str]]:
-    role_sets = set()
-    for child in dependant.dependencies:
-        call = child.call
-        if getattr(call, "__name__", None) == "_role_checker":
-            roles = inspect.getclosurevars(call).nonlocals.get("roles")
-            if roles is not None:
-                role_sets.add(frozenset(roles))
-        role_sets.update(_declared_role_sets(child))
-    return role_sets
 
 
 def _call_name(call: ast.Call) -> str | None:
@@ -153,16 +52,47 @@ def _call_name(call: ast.Call) -> str | None:
     return None
 
 
+def test_inventory_includes_direct_and_hidden_nested_routes_with_inherited_dependencies():
+    application = FastAPI()
+    section = APIRouter()
+    reports = APIRouter()
+
+    @application.get("/api/admin/status", dependencies=[Depends(get_current_admin)])
+    @reports.get("/snapshot", include_in_schema=False)
+    async def read_status():
+        return {}
+
+    section.include_router(reports, prefix="/reports")
+    application.include_router(section, prefix="/api/admin", dependencies=[Depends(get_current_admin)])
+    application.include_router(section, prefix="/public")
+
+    routes = admin_routes(application)
+    assert {path for path, _ in routes} == {"/api/admin/status", "/api/admin/reports/snapshot"}
+    for path, route in routes:
+        assert get_current_admin in dependency_calls(route.dependant), path
+
+
 def test_all_admin_routes_except_login_have_complete_admin_authentication():
-    routes = _admin_routes()
+    routes = admin_routes(app)
     methods = {
         (method, path)
         for path, route in routes
         for method in route.methods
     }
-    assert len(routes) == 184
-    assert sum(method in {"GET", "HEAD"} for method, _ in methods) == 74
-    assert sum(method in WRITE_METHODS for method, _ in methods) == 108
+    assert len(routes) == sum(EXPECTED_METHOD_COUNTS.values())
+    assert Counter(method for method, _ in methods) == EXPECTED_METHOD_COUNTS
+    assert ANONYMOUS_ADMIN_ROUTES <= methods
+    published = {
+        (method, route.path_format)
+        for _, route in routes if route.include_in_schema
+        for method in route.methods
+    }
+    assert published == {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        if path == "/api/admin" or path.startswith("/api/admin/")
+        for method in operations
+    }
 
     seen = set()
     for path, route in routes:
@@ -170,7 +100,7 @@ def test_all_admin_routes_except_login_have_complete_admin_authentication():
             key = (method, path)
             assert key not in seen, key
             seen.add(key)
-            calls = _dependency_calls(route.dependant)
+            calls = dependency_calls(route.dependant)
             if key in ANONYMOUS_ADMIN_ROUTES:
                 assert get_current_admin not in calls
             else:
@@ -179,46 +109,49 @@ def test_all_admin_routes_except_login_have_complete_admin_authentication():
 
 def test_voice_and_crisis_routes_have_exact_methods_and_roles():
     actual = {}
-    for path, route in _admin_routes():
+    for path, route in admin_routes(app):
         if not (
             path.startswith("/api/admin/voice/")
             or path.startswith("/api/admin/safety-rules/crisis-keywords")
         ):
             continue
         for method in route.methods:
-            actual[(method, path)] = _declared_role_sets(route.dependant)
+            actual[(method, path)] = declared_role_sets(route.dependant)
 
-    assert set(actual) == set(VOICE_CONFIG_ROUTE_ROLES)
+    assert set(actual) == set(VOICE_ROUTE_ROLES)
     assert actual == {
         route: {roles}
-        for route, roles in VOICE_CONFIG_ROUTE_ROLES.items()
+        for route, roles in VOICE_ROUTE_ROLES.items()
     }
 
 
 def test_every_admin_write_uses_the_observer_method_gate_and_exports_are_marked():
     marked_exports = set()
-    for path, route in _admin_routes():
-        calls = _dependency_calls(route.dependant)
+    routes = admin_routes(app)
+    for path, route in routes:
+        calls = dependency_calls(route.dependant)
         for method in route.methods & WRITE_METHODS:
             if (method, path) in ANONYMOUS_ADMIN_ROUTES:
                 continue
             assert get_current_admin in calls, (method, path)
         if deny_observer_export in calls:
-            marked_exports.add(path)
+            marked_exports.update((method, path) for method in route.methods)
 
-    assert marked_exports == EXPORT_PATHS
+    expected_exports = {("POST", path) for path in EXPORT_PATHS}
+    assert marked_exports == expected_exports
     discovered_exports = {
-        path
-        for path, _route in _admin_routes()
+        (method, path)
+        for path, route in routes
         if any(marker in path.lower() for marker in ("export", "download"))
+        for method in route.methods
     }
-    assert discovered_exports == EXPORT_PATHS
+    assert discovered_exports == expected_exports
 
 
 def test_all_admin_get_head_handlers_have_no_forbidden_business_side_effects():
     audited = set()
     direct_cache_writers = set()
-    for path, route in _admin_routes():
+    for path, route in admin_routes(app):
         for method in route.methods & {"GET", "HEAD"}:
             source = textwrap.dedent(inspect.getsource(route.endpoint))
             tree = ast.parse(source)
@@ -253,5 +186,5 @@ def test_all_admin_get_head_handlers_have_no_forbidden_business_side_effects():
                         "attribute assignment",
                     )
 
-    assert len(audited) == 77
+    assert len(audited) == sum(EXPECTED_METHOD_COUNTS.get(m, 0) for m in ("GET", "HEAD"))
     assert direct_cache_writers == DIRECT_CACHE_WRITE_ALLOWLIST

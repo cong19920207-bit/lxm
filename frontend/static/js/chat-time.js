@@ -179,3 +179,119 @@ function shouldShowTimeStamp(current, prev) {
   if (!isSameBeijingDay(cur, prv)) return true
   return cur - prv > CHAT_TIME_GAP_MS
 }
+
+// Timeline timestamps without a zone are UTC. Status responses can omit them.
+function parseMessageTimestamp(value, fallback = Date.now()) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (!value) return fallback
+  if (typeof value === 'string') {
+    value = value.trim()
+    if (/^\d{4}-\d{2}-\d{2}T/.test(value) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)) value += 'Z'
+  }
+  const time = new Date(value).getTime()
+  return Number.isFinite(time) ? time : fallback
+}
+
+/** A divider belongs to the dated message immediately after it. */
+var ChatTimeRows = (function () {
+  const datedRow = '.msg-row[data-created-at]'
+
+  function findDatedRow(node, direction) {
+    while (node && !node.matches(datedRow)) node = node[direction]
+    return node
+  }
+
+  function dividerFor(row) {
+    const previous = row.previousElementSibling
+    return previous?.classList.contains('msg-time-divider') ? previous : null
+  }
+
+  function updateDivider(row) {
+    if (!row) return
+    const previous = findDatedRow(row.previousElementSibling, 'previousElementSibling')
+    const timestamp = Number(row.dataset.createdAt)
+    let divider = dividerFor(row)
+    if (!shouldShowTimeStamp(timestamp, previous ? Number(previous.dataset.createdAt) : null)) {
+      divider?.remove()
+      return
+    }
+    if (!divider) {
+      divider = document.createElement('div')
+      divider.className = 'msg-time-divider'
+      divider.setAttribute('role', 'separator')
+      row.before(divider)
+    }
+    const label = formatChatTime(timestamp)
+    if (divider.textContent !== label) divider.textContent = label
+  }
+
+  function insert(container, rows, before = null) {
+    if (!rows.length) return
+    const next = findDatedRow(before, 'nextElementSibling')
+    const fragment = document.createDocumentFragment()
+    fragment.append(...rows)
+    container.insertBefore(fragment, before && (dividerFor(before) || before))
+    rows.forEach(updateDivider)
+    updateDivider(next)
+  }
+
+  function remove(row) {
+    if (!row?.parentNode) return
+    if (!row.matches(datedRow)) { row.remove(); return }
+    const next = findDatedRow(row.nextElementSibling, 'nextElementSibling')
+    dividerFor(row)?.remove()
+    row.remove()
+    updateDivider(next)
+  }
+
+  function mergeTimeline(container, items, renderItem, options) {
+    if (!items.length) return
+    const rows = [...container.querySelectorAll('.msg-row')]
+    const viewportTop = options?.preservePosition && container.getBoundingClientRect().top
+    const anchor = options?.preservePosition && rows.find(row => row.getBoundingClientRect().bottom > viewportTop)
+    const anchorTop = anchor && anchor.getBoundingClientRect().top
+    const saved = new Map()
+    let pendingTail = null
+    for (const row of rows) {
+      if (row.dataset.messageSource && row.dataset.messageId) {
+        saved.set(row.dataset.messageSource + ':' + row.dataset.messageId, row)
+        pendingTail = null
+      } else if (!pendingTail) {
+        pendingTail = row
+      }
+    }
+    for (const item of items) {
+      const id = item.source === 'call' ? item.call_id : item.id
+      const key = item.source + ':' + id
+      const row = saved.get(key)
+      if (!row) {
+        saved.set(key, renderItem(item))
+        continue
+      }
+      const time = parseMessageTimestamp(item.created_at, null)
+      if (time !== null && String(time) !== row.dataset.createdAt) {
+        row.dataset.createdAt = String(time)
+        updateDivider(row)
+        updateDivider(findDatedRow(row.nextElementSibling, 'nextElementSibling'))
+      }
+    }
+
+    // Keep optimistic rows in place. Earlier history goes before any trailing unsaved sends.
+    const ordered = [...saved.values()].map(row => ({row, seq:BigInt(row.dataset.sortSeq || 0)}))
+    ordered.sort((a, b) => a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0)
+    let before = options?.history ? pendingTail : null
+    for (let index = ordered.length - 1; index >= 0; index--) {
+      const {row} = ordered[index]
+      if (!row.parentNode) {
+        insert(container, [row], before)
+      } else if (before && (before.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        remove(row)
+        insert(container, [row], before)
+      }
+      before = row
+    }
+    if (anchor) container.scrollTop += anchor.getBoundingClientRect().top - anchorTop
+  }
+
+  return {insert, remove, mergeTimeline}
+})()

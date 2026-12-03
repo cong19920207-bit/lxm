@@ -37,7 +37,6 @@ export function illustration(v, record, isBack, retry) {
   if (source) {
     figure.append(cardPicture(v, source, isBack ? '塔罗牌背' : record.name,
       isBack ? 'back' : 'face', !isBack && record.direction === 'reversed', retry));
-    if (record.ai_generated) figure.append(element('figcaption', 'AI 生成插画'));
   }
   return figure;
 }

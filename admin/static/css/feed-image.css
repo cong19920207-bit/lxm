@@ -1,0 +1,18 @@
+.image-config {max-width:1020px}
+.image-config .page-card,.image-record section {margin-bottom:16px}
+.image-config h2,.image-record h3 {font-size:16px;margin:0 0 10px}
+.image-config label,.image-record label {display:block;margin-top:8px}
+.image-config input,.image-config textarea,.image-config select {margin-top:4px}
+.image-config pre,.image-record pre,.image-feedback {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55}
+.image-config pre,.image-record pre {background:#f6f7f9;border-radius:4px;padding:10px;max-height:36vh;overflow:auto}
+.image-actions,.image-filters,.image-record nav {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.image-actions a,.image-record nav a {margin-right:8px}
+.image-record .comparison {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.image-record img {width:88px;height:88px;object-fit:cover;border-radius:5px}
+.image-record figure {display:inline-block;margin:8px;vertical-align:top}
+.image-record details {margin:6px 0}
+.image-record summary {cursor:pointer}
+.image-state {font-size:12px;line-height:1.6;max-width:255px}
+.image-filters select {width:auto}
+#image-record-modal .modal-content {max-width:960px;width:min(95vw,960px)}
+#image-record-modal .modal-body {max-height:75vh;overflow-y:auto}

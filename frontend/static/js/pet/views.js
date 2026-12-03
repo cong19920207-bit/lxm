@@ -54,15 +54,19 @@ export function renderPetView({route,pet:p,draft,principalId,preferenceDetail,in
     case 'loading':
       return page('一起养宠', `<div class="pet-portrait loading-portrait"><img src="${asset('blink')}" alt=""></div><p class="section-label" role="status">正在打开它的房间…</p>`, '', 'exit');
     case 'intro': {
-      const closed=intro?.adoption_enabled === false;
-      return `<section class="page intro-page"><header class="intro-header">${backButton('exit','返回 LXM 主页')}</header><div class="page-content"><h1 class="title">给它一个名字，<br>也给生活添一点牵挂。</h1><p class="body-copy">这是一只还很小的狗。<br>以后，你和小梦一起陪它慢慢长大。</p><button type="button" class="intro-dog" data-action="intro-touch" aria-label="和小狗打个招呼"><span class="intro-pose"><img class="intro-open" src="${asset('puppy')}" alt="同一只幼犬"><img class="intro-blink" src="${asset('blink')}" alt=""></span><span class="intro-hint">轻轻点它一下，打个招呼。</span></button></div><footer class="page-footer">${button(closed?'领养暂未开放':principalId?'认识它，准备接回家':'登录后，接它回家','begin','primary',closed?'disabled':'')}</footer></section>`;
+      const enabled=intro?.adoption_enabled;
+      let footer;
+      if(enabled===true) footer=button(principalId?'认识它，准备接回家':'登录后，接它回家','begin');
+      else if(enabled===false) footer=button('领养暂未开放','begin','primary','disabled');
+      else footer='<p class="subtle" role="status">暂时没能读取领养状态。</p>'+button('重新读取领养状态','read-intro');
+      return `<section class="page intro-page"><header class="intro-header">${backButton('exit','返回 LXM 主页')}</header><div class="page-content"><h1 class="title">给它一个名字，<br>也给生活添一点牵挂。</h1><p class="body-copy">这是一只还很小的狗。<br>以后，你和小梦一起陪它慢慢长大。</p><button type="button" class="intro-dog" data-action="intro-touch" aria-label="和小狗打个招呼"><span class="intro-pose"><img class="intro-open" src="${asset('puppy')}" alt="同一只幼犬"><img class="intro-blink" src="${asset('blink')}" alt=""></span><span class="intro-hint">轻轻点它一下，打个招呼。</span></button></div><footer class="page-footer">${footer}</footer></section>`;
     }
     case 'form':
       return page('接它回家', title('以后，就这样叫它。')+'<p class="body-copy">给它起个名字，一起接它回家吧。</p>'+portrait(null,'puppy')+paper('约 30 天 · 幼犬','<p>我们会从领养这天记下它的大致年龄，陪它自然长大。</p>')+`<label class="form-field"><span>它的名字</span><input name="pet-name" aria-label="它的名字" maxlength="12" placeholder="比如，糯米" value="${escape(draft)}" autocomplete="off"></label><p class="subtle">名字以后也可以再改。</p>`,button('下一步，核对信息','review'),'intro');
     case 'review':
       return page('确认领养', title(escape(draft)+'，我们回家吧。')+portrait(null,'puppy')+textRow('名字',escape(draft))+textRow('大致年龄','约 30 天 · 幼犬')+paper('你不在的时候，小梦也会照顾它','<p>领养后，小梦会按规则进行有限的基础照顾。关闭页面、退出登录，也不会单独暂停这项照顾。自然成长会继续，没有实际发生的照顾不会写进回忆。</p>')+'<label class="check-row"><input type="checkbox" name="acknowledged"><span>我已了解领养后默认启用的有限共同照顾安排。</span></label>',button('确认领养，接它回家','confirm'),'form');
     case 'unknown':
-      return page('正在确认它是否到家', title('正在确认它是否到家')+paper('领养结果待确认','<p>请先查询领养结果，不会重复领养。</p>'),button('查询领养结果','recover'),'review');
+      return page('正在确认它是否到家', title('正在确认它是否到家')+paper('领养结果待确认','<p>请先查询领养结果，不会重复领养。</p>'),button('查询领养结果','recover'),'exit');
     case 'success':
       return room(p,meters(p),`<section class="room-sheet arrival-sheet"><h2>${name}，到家啦。</h2><p>小梦已经给它留好了位置。先让它熟悉一下你的手吧。</p>${button('轻轻摸摸它','first-touch')}${button('先看看它的房间','skip','quiet')}</section><div data-interaction-slot></div>`);
     case 'home': {
@@ -99,7 +103,7 @@ export function renderPetView({route,pet:p,draft,principalId,preferenceDetail,in
     case 'return': case 'return-review':
       return room(p,'','<div data-return-slot></div>');
     case 'error':
-      return page('暂时没能打开',title('回家的路，<br>稍微等一等。')+paper('暂时没能读取它的近况','<p>重新试一次，不会重复领养或新增互动。</p>'),button('重新读取','read'),'intro');
+      return page('暂时没能打开',title('回家的路，<br>稍微等一等。')+paper('暂时没能读取它的近况','<p>重新试一次，不会重复领养或新增互动。</p>'),button('重新读取','read'),'exit');
   }
   return '';
 }

@@ -10,6 +10,7 @@
 #   - season 南半球 → 冬
 #   - scheduled_publish_time → 分别落在 3 个窗口内
 
+from inspect import isawaitable
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
@@ -19,6 +20,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from backend.models.feed_post import FeedPost
+from backend.models.admin_config import AdminConfig
+from backend.models.feed_image_trace import TRACE_TABLES
+from backend.database import Base
+from backend.constants.feed_image_prompts import PURPOSES, MODEL_KEYS, PROMPT_KEYS
+from backend.services.feed_image_generation import ProviderResult
+from backend.services.feed_image_pipeline import FeedImagePipeline
+from tests.test_feed_image_generation import Vendor, transfer
+from tests.test_feed_image_pipeline import receiver
+from tests.test_feed_image_text import capture
 from backend.models.life_plan import LifePlan
 from backend.models.worldview_snapshot import WorldviewSnapshot
 from backend.services import feed_publish_service as fps_mod
@@ -44,14 +54,23 @@ def _draft(emotion="平静", dh="hash1"):
 
 @pytest_asyncio.fixture
 async def sqlite_maker(monkeypatch):
+    monkeypatch.setenv("MEMORY_RUNTIME_ENVIRONMENT_ID", "")
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(LifePlan.__table__.create)
         await conn.run_sync(WorldviewSnapshot.__table__.create)
-        await conn.run_sync(FeedPost.__table__.create)
+        await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
+            Base.metadata.tables[key] for key in ("feed_post", "admin_config", *TRACE_TABLES)]))
     maker = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(fps_mod, "async_session_maker", maker)
-    yield maker
+    async with maker.begin() as db:
+        for name in PURPOSES:
+            db.add(AdminConfig(config_key=PROMPT_KEYS[name], config_value="P-"+name, version=1))
+            db.add(AdminConfig(config_key=MODEL_KEYS[name], config_value="M-"+name, version=1))
+    vendor = Vendor()
+    monkeypatch.setattr(fps_mod, "feed_image_pipeline", FeedImagePipeline(maker, vendor, transfer, vendor.clock))
+    async with capture(monkeypatch, receiver([])):
+        yield maker
     await engine.dispose()
 
 
@@ -70,16 +89,22 @@ def _cfg(w2=0, w3=100, auto=True):
             return w3
         if key == "feed_auto_publish_enabled":
             return auto
+        if key.startswith("feed_image_count_"):
+            return int(key == "feed_image_count_1_weight")
         return default
     return AsyncMock(side_effect=_side)
 
 
 def _patches(gen_side, img_return, cfg):
+    async def query(task_id):
+        urls = img_return({})
+        if isawaitable(urls):
+            urls = await urls
+        return ProviderResult(True, [{"url": url} for url in urls])
     return (
         patch.object(fps_mod, "get_life_feed_config", cfg),
         patch.object(fps_mod.feed_content_service, "generate_post_text", gen_side),
-        patch.object(fps_mod.feed_image_service, "generate_images",
-                     new_callable=AsyncMock, side_effect=img_return),
+        patch.object(fps_mod.feed_image_pipeline.provider, "query", query),
         patch.object(fps_mod, "get_feed_image_reference_public_url",
                      return_value="https://x/base.png"),
     )

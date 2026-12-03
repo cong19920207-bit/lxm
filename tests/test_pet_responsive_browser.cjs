@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {setup} = require('./appshell_browser_helpers.cjs');
-const output = process.env.PET_RESPONSIVE_OUTPUT || path.join(require('node:os').tmpdir(), 'lxm-pet-responsive');
+const output = process.env.PET_RESPONSIVE_OUTPUT || '/private/tmp/lxm-pet-responsive';
 const pet = {pet_id:'responsive',name:'糯米',stage:'puppy',age_days:30,life_days:1,
   adoption_date:'2026-11-01',record_version:1,values:{satiety:100,energy:80,mood:0},
   interactions_enabled:true,preferences:{}};
@@ -105,7 +105,7 @@ const pet = {pet_id:'responsive',name:'糯米',stage:'puppy',age_days:30,life_da
             assert.equal((await nav.first().innerText()).trim(),'');
             assert((await nav.first().locator('img').getAttribute('src')).endsWith('/back.svg'));
             assert((await page.locator('.dock-grid').evaluate(n=>getComputedStyle(n,'::before').backdropFilter)).includes('blur'));
-            assert.equal(await page.locator('.bgm-bubble,.bgm-record').count(),0);
+            assert.equal(await page.locator('.bgm-bubble[data-page="pet"]:visible .bgm-record').count(),1);
           });
         }
         await page.setViewportSize({width:320,height:568});
@@ -116,7 +116,9 @@ const pet = {pet_id:'responsive',name:'糯米',stage:'puppy',age_days:30,life_da
           assert.deepEqual(hits,[true,false],'touch hits the visible body and rejects room background');
         });
         await check(`${mode} shared audio and pet controls`, async () => {
-          assert.equal(await page.locator('.bgm-bubble,.bgm-record').count(),0,'no player in the room');
+          await page.locator('.bgm-record').click();
+          await page.getByRole('button',{name:'播放音乐',exact:true}).waitFor();
+          await page.getByRole('button',{name:'收起音乐控制'}).click();
           await page.locator('[data-pet-action="play"]').click();
           await page.locator('[data-pet-action="joint-invite"]').click();
           await page.locator('[data-pet-action="joint-accept"]').click();
@@ -131,7 +133,7 @@ const pet = {pet_id:'responsive',name:'糯米',stage:'puppy',age_days:30,life_da
           await page.getByRole('button',{name:'再来一次',exact:true}).waitFor({timeout:5000});
           await page.getByRole('button',{name:'好啦',exact:true}).click();
           await page.locator('[data-photo="start"]').waitFor();
-          assert.equal(await page.locator('.bgm-bubble,.bgm-record').count(),0,'finishing a round does not mount a player');
+          assert.equal(await page.locator('.bgm-bubble:visible .bgm-record').count(),1,'one music control after finishing the round');
 
         });
         assert.deepEqual(errors,[],'no browser runtime errors');

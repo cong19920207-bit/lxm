@@ -68,12 +68,13 @@ async def create_all_tables() -> None:
     from backend.models.bgm import BGM_TABLE_NAMES
     from backend.models import PET_MANAGED_TABLE_NAMES as PET_TABLE_NAMES
     from backend.models.feed_video import FEED_VIDEO_TABLE_NAMES
+    from backend.models.feed_image_trace import TRACE_TABLES
     from backend.models.feed_video_upload import UPLOAD_TABLE_NAMES
     from backend.models.visitor import VISITOR_TABLE_NAMES, VisitorActivation
     from backend.models.daily_star_private import STAR_PRIVATE_TABLES
     from backend.models.daily_star import STAR_PUBLIC_TABLES
     managed_tables = VISITOR_TABLE_NAMES | FEED_VIDEO_TABLE_NAMES | UPLOAD_TABLE_NAMES | VOICE_TABLE_NAMES | memory_tables | CHAT_LIFECYCLE_TABLE_NAMES | BGM_TABLE_NAMES | PET_TABLE_NAMES
-    managed_tables |= STAR_PRIVATE_TABLES | STAR_PUBLIC_TABLES
+    managed_tables |= STAR_PRIVATE_TABLES | STAR_PUBLIC_TABLES | TRACE_TABLES
 
     runtime_tables = [
         table
@@ -95,7 +96,7 @@ async def create_all_tables() -> None:
             )
         )
         missing_feed = await conn.run_sync(
-            lambda c: sorted((FEED_VIDEO_TABLE_NAMES | UPLOAD_TABLE_NAMES) - set(inspect(c).get_table_names())))
+            lambda c: sorted((FEED_VIDEO_TABLE_NAMES | UPLOAD_TABLE_NAMES | TRACE_TABLES) - set(inspect(c).get_table_names())))
         if missing_feed:
             raise RuntimeError("朋友圈数据库迁移未完成，请执行 Alembic upgrade head: " + ", ".join(missing_feed))
         missing_pet = await conn.run_sync(

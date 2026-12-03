@@ -138,7 +138,7 @@ function tarotEntrance(v) {
     section.append(open);
   }
 
-  function showImage(src, name, generated, reverse) {
+  function showImage(src, name, reverse = false) {
     if (!src) return;
     const figure = element('figure', null, 'star-mini-art');
     const image = element('img', null, 'star-mini' + (reverse ? ' z-reversed' : ''));
@@ -146,7 +146,6 @@ function tarotEntrance(v) {
     image.addEventListener('error', () => figure.remove(), { once: true });
     image.src = src;
     figure.append(image);
-    if (generated) figure.append(element('figcaption', 'AI 生成插画'));
     section.append(figure);
   }
 
@@ -154,13 +153,13 @@ function tarotEntrance(v) {
     void v.private('me/tarot').then(result => {
       if (!v.current()) return;
       if (result.available && result.image) {
-        showImage(result.image, result.name, result.ai_generated, result.direction === 'reversed');
+        showImage(result.image, result.name, result.direction === 'reversed');
       } else if (result.state === 'undrawn' && result.card_back) {
-        showImage(result.card_back, '塔罗牌背', result.ai_generated, false);
+        showImage(result.card_back, '塔罗牌背');
       }
     }).catch(() => {});
   } else if (v.scope.tarot) {
-    showImage(art('private/back'), '塔罗牌背', false, false);
+    showImage(art('private/back'), '塔罗牌背');
   }
   return section;
 }

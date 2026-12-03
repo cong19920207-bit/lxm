@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Prompt · 生活流 - 林小梦管理后台</title>
-  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=observer-v1-20260716">
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
   <style>
     .lf-block { margin-bottom: 20px; }
     .lf-block h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: #333; }
@@ -31,6 +31,7 @@
   <div id="header-mount"></div>
 
   <div class="page-card">
+    <pre id="prompt-feedback" class="image-feedback" role="status" style="white-space:pre-wrap"></pre>
     <div class="tabs" id="main-tabs">
       <div class="tab-item active" data-target="tab-content">内容Prompt（P-01~05）</div>
       <div class="tab-item" data-target="tab-interact">互动Prompt（P-06~14）</div>
@@ -78,8 +79,8 @@
   </div>
 </div>
 
-<script src="/admin/static/js/admin-api.js?v=cfccc672bff7"></script>
-<script src="/admin/static/js/life-feed-admin.js?v=observer-v1-20260716"></script>
+<script src="/admin/static/js/admin-api.js?v=a092b27fe2d5"></script>
+<script src="/admin/static/js/life-feed-admin.js?v=feed-images-v15"></script>
 <script>
   var CONTENT_KEYS = [
     { key: 'prompt_p01_system', label: 'P-01 System · 周大纲生成' },
@@ -200,7 +201,7 @@
     for (var i = 0; i < keyList.length; i++) {
       var it = keyList[i];
       html += '<div class="prompt-item">' +
-        '<h3>' + lfEscapeHtml(it.label) +
+        '<h3>' + lfEscapeHtml(it.label) + (/^prompt_p1[23]/.test(it.key) || isJson ? ' · 旧 WebUI 链路，本流程未使用' : '') +
         ' <code style="font-size:12px;color:#888">' + it.key + '</code>' +
         '<span class="lf-draft-flag" id="flag-' + it.key + '" style="display:none">（有未发布草稿）</span></h3>' +
         '<textarea data-write-action class="form-control' + (isJson ? ' json-area' : '') + '" id="cfg-' + it.key + '" rows="6"></textarea>' +
@@ -281,17 +282,8 @@
       '将发布 ' + keys.length + ' 项 Prompt 配置，立即生效并开启 5 分钟监控窗口。',
       '确认发布',
       async function () {
-        for (var i = 0; i < keys.length; i++) {
-          var v = readKeyValue(keys[i]);
-          if (v === null) return;
-          await adminRequest('POST', '/api/admin/life-config/publish', {
-            config_key: keys[i],
-            config_value: v,
-            confirm_text: 'CONFIRM'
-          });
-        }
-        showToast('已全部发布', 'success');
-        loadAll();
+        await lfWriteItems(keys, readKeyValue, 'publish', document.getElementById('prompt-feedback'),
+          function (key) { toggleFlag(key, false); });
       }
     );
   }

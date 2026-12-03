@@ -224,6 +224,38 @@ button {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 
+/* 朋友圈使用几何三角，避免播放字符被系统字体显示为彩色 Emoji。 */
+.feed-pin-video-badge::before,
+.feed-play-glyph::before,
+.home-feed-video-thumb::after {
+  content: "";
+  display: block;
+  width: 0;
+  height: 0;
+  border-top: .45em solid transparent;
+  border-bottom: .45em solid transparent;
+  border-left: .75em solid #fff;
+  pointer-events: none;
+}
+
+.home-feed-video-thumb { position: relative; min-width: 0; }
+.home-feed-video-thumb::before,
+.home-feed-video-thumb::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.home-feed-video-thumb::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #171717aa;
+  pointer-events: none;
+}
+.home-feed-video-thumb::after { font-size: 11px; }
+
 /* ====== 骨架屏 ====== */
 
 .skeleton {

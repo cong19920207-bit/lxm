@@ -106,7 +106,8 @@ export function start(root,{signal,navigate=(path,replace)=>replace?location.rep
           address.searchParams.set('next',target);
           if (Object.hasOwn(signs, args.sign)) address.searchParams.set('next_sign',args.sign);
           history.replaceState(history.state,'',address);
-          window.openLoginModal({onSuccess:()=>go(target,args)});
+          // A remounted shell reads next itself. A live standalone page resumes here.
+          window.openLoginModal({onSuccess:()=>{if(!signal.aborted)return go(target,args);}});
           const dialog=document.getElementById('auth-login-modal');
           if(!dialog) return;
           const observer=new MutationObserver(()=>{

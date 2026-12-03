@@ -2,7 +2,7 @@
 
 function lfEscapeHtml(text) {
   return String(text == null ? '' : text)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function lfPickValue(item) {
@@ -59,4 +59,42 @@ function initLifeFeedPage(activeKey, pageTitle, allowedRoles) {
     });
   }
   return true;
+}
+
+// 每个键由既有配置接口独立提交。网络结果不确定时，后续项留给操作者核实。
+async function lfWriteItems(keys, valueOf, action, target, onSuccess) {
+  var result = {}, stopped = false;
+  var url = '/api/admin/life-config/' + (action === 'save' ? 'draft' : action === 'discard' ? 'discard' : 'publish');
+  for (var key of keys) {
+    if (stopped) { result[key] = '未执行'; continue; }
+    var value = valueOf(key);
+    if (value === null || (typeof value === 'number' && !Number.isFinite(value))) {
+      result[key] = '失败，输入无效';
+      continue;
+    }
+    var payload = {config_key:key};
+    if (action !== 'discard') payload.config_value = value;
+    if (action === 'publish') payload.confirm_text = 'CONFIRM';
+    var method = action === 'save' ? 'PUT' : (action === 'discard' ? 'DELETE' : 'POST');
+    var res = await adminRequest(method, action === 'discard' ? '/api/admin/life-config/draft/' + encodeURIComponent(key) : url, action === 'discard' ? null : payload, false,
+      {returnErrorResponse:true, returnHttpStatus:true, returnAuthError:true, silentErrorToast:true});
+    if (!res) { result[key] = '结果待核实，读取配置后可重试'; stopped = true; }
+    else if (res.code !== 0) {
+      result[key] = res.code === 403 ? '失败，无权限' : '失败，' + (res.message || res.detail || '请求未成功');
+      if (action === 'publish' || res.code === 401 || res.code === 403) stopped = true;
+    } else {
+      result[key] = action === 'discard' && !res.data?.discarded ? '无可丢弃草稿' :
+        {save:'草稿已保存，尚未发布',publish:'已发布',discard:'草稿已丢弃'}[action];
+      if (onSuccess) onSuccess(key);
+    }
+  }
+  target.textContent = Object.entries(result).map(function (pair) { return pair.join('　'); }).join('\n');
+  return result;
+}
+
+function lfErrorText(res) {
+  if (!res) return '读取失败，请重试';
+  if (res.code === 403) return '无权限';
+  if (typeof res.detail === 'string') return res.detail;
+  return res.message || '操作失败，请检查输入并重试';
 }

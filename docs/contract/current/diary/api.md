@@ -34,7 +34,7 @@
 
 - **入口**：有 `frontend/app-entry.html` 时由 AppShell 提供 `/pages/diary.html`；缺失时回退下节独立旧页面。本节为源码行为；是否生效以部署入口及构建版本为准。
 - **接口与权限**：沿用受保护的 `GET /api/diary/list`、`POST /api/diary/{id}/read`；关系等级并行更新，仅决定空列表文案。不增加心情字段、正文生成或日期查询接口。
-- **顶部导航**：返回按钮复用共用 `page-back page-back--dark` 组件（36px 无色玻璃圆底、44px 点击区、18px SVG）；顶栏复用 `page-back-bar` 的 `env(safe-area-inset-top) + 8px` 上边距和左右 12px 留白，日历按钮同步避开顶部安全区；头图及局部文字对比层同时增加顶部安全区偏移，保持图片满宽等比及按钮与原文的相对间隔，避免遮住名字。
+- **顶部导航**：浅色浮动顶栏包括返回、头像与标题「日记」、署名「林小梦」及正圆日历按钮。顶栏在顶部安全区下留 10px，左右留白 15px / 17px；返回与日历点击区均为 44px，日历使用已摆正的 28px 星标日历矢量。头图与题字对比层同步避开安全区。
 - **展示**：原头图 `/static/images/diary/dary_ri.png` 满宽等比显示（width:100%、height:auto），日期栏以 `margin-top:clamp(-210px,-40vw,-110px)` 带动下方信纸整体上移，并以淡紫渐变衔接；七日日期栏、右上角月历、单篇原画信纸及前后篇按钮。正文按接口原文完整显示并保留换行；长文随文档自然滚动。插画头尾保持比例，侧边纹理纵向重复，避免长文拉伸原画；信纸四角以 14px 圆角裁切。
 - **固定选纸**：资源顺序为 `calm, happy, curious, missing, worry, shy, sleepy`，索引 `(正整数日记 ID - 1) % 7`，非法 ID 回退 calm。资源是装饰，不代表真实情绪；不展示心情名称、心情读屏描述或按心情添加的示例落款。
 - **日期**：优先 `covers_beijing_date`，旧数据回退 `created_at` 本地日历日。七日栏显示当前篇/选中日期所在的周一至周日；同日多篇，日期选择打开接口顺序中的首篇，前后篇可访问其余记录。
@@ -51,7 +51,7 @@
 
 - **接口**：仍仅消费 **`GET /api/diary/list`**（`items`）、**`POST /api/diary/{id}/read`**；**`items[]`** 含 **`covers_beijing_date`**（可为 `null`）。
 - **初始化**：**不**以 `GET /api/relationship/status` 阻塞日记列表；关系等级在后台并行更新，用于空状态文案（`relationship_level` 仍可读 `localStorage` 兜底）。
-- **布局**：**`.diary-hero`** 头图 **`/static/images/diary/dary_ri.png`**；**`.diary-main`** 列表区 **`margin-top: calc(-17vh + 60px)`**（与头图渐变叠压，小屏 **`-40px`**）；返回钮见摘要「淡薰衣草圆钮」；**`body.h5-skin.diary-page`** 页面底 **`#f3f0ff`**（覆盖全站 neo 渐变底，仅本页）。
+- **布局**：**`.diary-hero`** 头图 **`/static/images/diary/dary_ri.png`**；**`.diary-main`** 列表区 **`margin-top: calc(-17vh + 60px)`**（与头图渐变叠压，小屏 **`-40px`**）；复用浮动顶栏外观；日历按钮打开日期选择框，按既有分页定位并展开所选日期的首篇日记；**`body.h5-skin.diary-page`** 页面底 **`#f3f0ff`**（覆盖全站 neo 渐变底，仅本页）。
 - **列表日期（左栏）**：优先 **`covers_beijing_date`** 解析为 **英文月缩写（如 MAY）+ 日数字 + 中文星期**；无覆盖日时回退 **`created_at`** 的本地日历分量；底部装饰图标 **`getDay() % 4`** 四选一 SVG，**无业务含义**。
 - **列表正文（右栏）**：**`content`** 默认 **3 行**截断；**「继续看 >」** / 展开后 **「收起」**；整卡点击切换；**不展示**头像、昵称、生成时刻、心情标签。
 - **已读**：展开时若 **`is_read === false`**，移除 **`.unread`**、**`POST .../read`**；未读样式为淡紫边框/细左边线/右上角点（**非**橙色 **`.unread` 左边线** 旧样式）。

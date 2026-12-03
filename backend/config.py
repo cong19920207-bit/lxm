@@ -245,7 +245,7 @@ def get_oss_cdn_domain() -> str:
 
 
 def get_feed_image_reference_public_url() -> str:
-    """参考基准图 base.png 的公网 URL（供 LiblibAI 图生图拉取）。"""
+    """读取朋友圈人物配图使用的公开参考图地址。"""
     return os.getenv("FEED_IMAGE_REFERENCE_PUBLIC_URL", "")
 
 

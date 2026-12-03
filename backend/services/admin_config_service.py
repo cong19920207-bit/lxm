@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database import async_session_maker
+from backend.constants.feed_image_prompts import CONFIG_KEYS as FEED_IMAGE_CONFIG_KEYS
 from backend.models.admin_config import AdminConfig
 from backend.redis_client import get_redis
 from backend.services.llm_service import llm_service
@@ -155,12 +156,16 @@ class AdminConfigService:
             AdminConfig.config_key == config_key,
             AdminConfig.is_draft == True,    # noqa: E712
         )
+        if config_key in FEED_IMAGE_CONFIG_KEYS:
+            stmt = stmt.with_for_update()
         result = await db.execute(stmt)
         draft = result.scalars().first()
 
         now = datetime.utcnow()
         if draft:
             draft.config_value = config_value
+            if config_key in FEED_IMAGE_CONFIG_KEYS:
+                draft.draft_revision = (draft.draft_revision or 1) + 1
             draft.updated_by = updated_by
             draft.updated_at = now
         else:
@@ -168,6 +173,7 @@ class AdminConfigService:
                 config_key=config_key,
                 config_value=config_value,
                 version=0,
+                draft_revision=1 if config_key in FEED_IMAGE_CONFIG_KEYS else None,
                 is_draft=True,
                 is_active=False,
                 updated_by=updated_by,

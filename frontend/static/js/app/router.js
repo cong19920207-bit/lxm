@@ -119,7 +119,7 @@ export class Router {
         await this.services.audio?.reconcile?.({ reason: 'route', current: slot.context.valid });
         return { status: 'committed', route, routeEpoch: slot.context.routeEpoch };
       } catch (error) {
-        if (this.current !== slot) return { status: 'superseded' };
+        if (this.current !== slot || !this.sameIdentity(identity)) return { status: 'superseded' };
         slot.context.scope.dispose('mount-failed'); this.showError(slot, error);
         return { status: 'failed', phase: 'mount', error };
       }

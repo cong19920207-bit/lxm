@@ -48,7 +48,7 @@ from backend.services.feed_content_service import (
     SimilarityHitException,
     feed_content_service,
 )
-from backend.services.feed_image_service import feed_image_service
+from backend.services.feed_image_pipeline import create_post_batch, feed_image_pipeline
 from backend.services.life_feed_config_service import get_life_feed_config
 from backend.utils.season_utils import compute_season
 
@@ -126,8 +126,8 @@ class FeedPublishService:
             )).scalars().all()
         return {r.scene_id: r for r in rows}
 
-    async def _insert_post(self, scene: dict, draft: dict, sched: datetime,
-                           season: str, plan_date: date) -> int:
+    async def _create_post(self, scene: dict, draft: dict, sched: datetime,
+                           season: str) -> tuple[int, str | None]:
         counts = await draw_engagement_counts()
         async with async_session_maker() as db:
             post = FeedPost(
@@ -149,22 +149,13 @@ class FeedPublishService:
                 dedup_hash=draft["dedup_hash"],
                 created_at=datetime.utcnow(),
             )
-            db.add(post)
+            batch = await create_post_batch(
+                db, post, entry="scheduled", body_source="generated", image_enabled=True,
+                scene={**scene, "emotion": draft["emotion"], "season": season},
+                description=scene.get("description"), count_reader=get_life_feed_config,
+            )
             await db.commit()
-            await db.refresh(post)
-            return post.id
-
-    async def _finalize_post(self, post_id: int, image_urls: list, image_type: str | None) -> None:
-        async with async_session_maker() as db:
-            post = (await db.execute(
-                select(FeedPost).where(FeedPost.id == post_id)
-            )).scalars().first()
-            if post is None:
-                return
-            post.image_urls = image_urls or None
-            post.image_type = image_type
-            post.generation_status = "ready"
-            await db.commit()
+            return post.id, batch.id if batch else None
 
     async def run_daily_publish(self, plan_date: date) -> dict:
         """01:00 每日发布整合。返回 {status, success, skipped, failed}。"""
@@ -205,7 +196,6 @@ class FeedPublishService:
             snapshot = snap_map.get(scene_id)
             # 快照 generating 视同 failed 降级（feed_content 非 ready 路径自然处理）
 
-            dh = None
             try:
                 draft = await feed_content_service.generate_post_text(scene, snapshot, plan_date)
             except (DedupHitException, SimilarityHitException, ContentSafetyException) as e:
@@ -221,28 +211,13 @@ class FeedPublishService:
             sched = self._random_time_in_window(plan_date, window)
             season = compute_season(scene.get("city", ""), plan_date, southern)
 
-            post_id = await self._insert_post(scene, draft, sched, season, plan_date)
-
-            post_ctx = {
-                "post_id": post_id,
-                "venue_type": scene.get("venue_type", ""),
-                "category": scene.get("category", ""),
-                "city": scene.get("city", ""),
-                "time_range": scene.get("time_range", ""),
-                "emotion": draft["emotion"],
-                "season": season,
-            }
-            try:
-                urls = await feed_image_service.generate_images(post_ctx)
-            except Exception as e:
-                logger.warning("[LIFE001] 图片生成异常 post_id=%s: %s", post_id, e)
-                urls = []
-
-            await self._finalize_post(post_id, urls, post_ctx.get("image_type"))
-            logger.info(
-                "[LIFE001] Feed 落库成功 post_id=%s scheduled=%s 图片=%d 张",
-                post_id, sched, len(urls),
-            )
+            post_id, batch_id = await self._create_post(scene, draft, sched, season)
+            if batch_id:
+                try:
+                    await feed_image_pipeline.run(batch_id)
+                except Exception:
+                    logger.exception("[LIFE001] 配图中断，保留批次供恢复 post=%s batch=%s", post_id, batch_id)
+            logger.info("[LIFE001] 已建帖 post=%s scheduled=%s batch=%s", post_id, sched, batch_id)
             success += 1
 
         logger.info(

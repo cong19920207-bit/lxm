@@ -44,9 +44,10 @@ A.pageIntro=(section,box)=>{
  box.querySelector(':scope > h2')?.remove();
  const header=A.el('header',undefined,{class:'pet-page-intro'});
  const text=A.el('div');
- const titles={overview:'概览',pets:'宠物与记录',rules:'规则与成本',settings:'素材与运行配置',ai:'AI 与文案',tasks:'任务与修复',versions:'版本与操作日志'};
+ const activeKey='pet-'+section;
+ const activeItem=PET_ADMIN_MENU.find(item=>item.key===activeKey);
  text.append(A.el('p','养宠管理 / '+guide.tag,{class:'pet-eyebrow'}),
-  A.el('h1',titles[section]||'养宠管理'),A.el('p',guide.description,{class:'pet-page-description'}));
+  A.el('h1',activeItem?.label||'养宠管理'),A.el('p',guide.description,{class:'pet-page-description'}));
  const tools=A.el('div',undefined,{class:'pet-page-tools'});
  if(A.permissions.role==='observer')tools.append(A.el('span','只读',{class:'pet-badge is-neutral'}));
  const help=A.el('details',undefined,{class:'pet-help'});
@@ -56,12 +57,13 @@ A.pageIntro=(section,box)=>{
  tools.append(help);header.append(text,tools);
  const mobile=A.el('details',undefined,{class:'pet-mobile-nav'});
  const nav=A.el('nav',undefined,{'aria-label':'养宠管理导航'});
- for(const [key,title] of Object.entries(titles)){
-  const a=A.link(title,{section:key});
-  if(key===section)a.setAttribute('aria-current','page');
+ for(const item of PET_ADMIN_MENU){
+  const a=A.link(item.label,{section:item.key.slice(4)});
+  a.prepend(A.el('span',undefined,{class:'pet-nav-icon','aria-hidden':'true','data-icon':item.icon}));
+  if(item===activeItem)a.setAttribute('aria-current','page');
   nav.append(a);
  }
- mobile.append(A.el('summary','养宠导航 · '+(titles[section]||'概览')),nav);
+ mobile.append(A.el('summary','养宠导航 · '+(activeItem?.label||'概览')),nav);
  box.prepend(mobile,header);
 };
 

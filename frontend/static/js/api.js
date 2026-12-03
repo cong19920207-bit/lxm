@@ -57,6 +57,7 @@ const authModalState = {
   onSuccess: null,
   submitting: false,
   callbackDelivered: false,
+  attempt: null,
 }
 
 let protectedLoginRedirecting = false
@@ -375,6 +376,12 @@ function ensureLoginModal() {
   overlay.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeLoginModal()
   })
+  if (!window.AppShell?.services.ui) {
+    window.addEventListener('pagehide', closeLoginModal)
+    window.addEventListener('storage', event => {
+      if ((event.key === 'token' || event.key === null) && overlay.classList.contains('is-open')) closeLoginModal()
+    })
+  }
   overlay.querySelectorAll('[data-auth-modal-switch]').forEach((button) => {
     button.addEventListener('click', () => switchAuthModalPanel(button.dataset.authModalSwitch))
   })
@@ -399,7 +406,7 @@ function normalizeAuthModalOptions(options) {
 }
 
 function openLoginModal(options = {}) {
-  if (typeof window !== 'undefined' && window.AppShell?.services.ui) return window.AppShell.services.ui.openLogin(options)
+  if (typeof window !== 'undefined' && window.AppShell?.services.ui) return window.AppShell.services.ui.openLogin(normalizeAuthModalOptions(options))
   return renderLoginModal(options)
 }
 
@@ -444,6 +451,7 @@ function closeLoginModal(options = {}) {
 }
 
 function renderCloseLoginModal(options = {}) {
+  cancelAuthModalAttempt()
   clearTimeout(authModalState.focusTimer)
   authModalState.focusSession = (authModalState.focusSession || 0) + 1
   const overlay = typeof document === 'undefined'
@@ -476,6 +484,7 @@ function renderSwitchAuthModalPanel(name) {
     reset: ['重新找回这段陪伴', '设置新密码后返回登录，不改变现有找回密码流程。'],
   }
   const target = copy[name] ? name : 'login'
+  if (authModalState.attempt && authModalState.attempt.panel !== target) cancelAuthModalAttempt()
   overlay.querySelectorAll('[data-auth-modal-panel]').forEach((panel) => {
     panel.classList.toggle('is-active', panel.dataset.authModalPanel === target)
   })
@@ -597,67 +606,66 @@ async function finishAuthModal(token, username) {
   }
 }
 
-async function submitAuthModalLogin(event) {
-  if (typeof window !== 'undefined' && window.AppShell?.services.ui) return window.AppShell.services.ui.submit('login', event)
+function cancelAuthModalAttempt() {
+  const attempt = authModalState.attempt
+  if (!attempt) return
+  authModalState.attempt = null
+  attempt.controller.abort()
+  setAuthModalSubmitting(attempt.panel, false)
+}
+
+function submitAuthModalLogin(event) {
+  return submitAuthModal('login', '/api/auth/login', event)
+}
+
+function submitAuthModalRegister(event) {
+  return submitAuthModal('register', '/api/auth/register', event)
+}
+
+function submitAuthModalReset(event) {
+  return submitAuthModal('reset', '/api/auth/reset-password', event)
+}
+
+async function submitAuthModal(panel, path, event) {
+  if (typeof window !== 'undefined' && window.AppShell?.services.ui) return window.AppShell.services.ui.submit(panel, event)
   event.preventDefault()
-  if (authModalState.submitting || !validateAuthModalPanel('login')) return
-  const values = authModalPanelValues('login')
-  setAuthModalSubmitting('login', true)
-  const result = await request('POST', '/api/auth/login', {
-    username: values.username,
-    password: values.password,
-  }, { authPolicy: AUTH_401_POLICIES.SILENT_VISITOR })
-  if (result.code === 0 && result.data && result.data.token) {
-    await finishAuthModal(result.data.token, values.username)
-  } else {
-    let message = result.message || '登录失败'
-    if (result.data && result.data.remaining_seconds) {
-      message = '密码错误次数过多，请' + Math.ceil(result.data.remaining_seconds / 60) + '分钟后重试'
+  if (authModalState.submitting || !validateAuthModalPanel(panel)) return
+  const values = authModalPanelValues(panel)
+  const body = { username: values.username }
+  if (panel === 'reset') body.new_password = values.password
+  else body.password = values.password
+  if (panel !== 'login') body.confirm_password = values.password2
+
+  const attempt = { panel, controller: new AbortController() }
+  const token = readAuthToken()
+  const isCurrent = () => authModalState.attempt === attempt && readAuthToken() === token
+  authModalState.attempt = attempt
+  setAuthModalSubmitting(panel, true)
+  try {
+    const result = await request('POST', path, body, {
+      authPolicy: AUTH_401_POLICIES.SILENT_VISITOR, signal: attempt.controller.signal, isCurrent,
+    })
+    if (!isCurrent()) return
+    if (result.code === 0 && panel === 'reset') {
+      showToast('密码重置成功，请登录', 'success')
+      switchAuthModalPanel('login')
+      document.getElementById('auth-modal-login-username').value = values.username
+      updateAuthModalSubmitState('login')
+    } else if (result.code === 0 && result.data?.token) {
+      await finishAuthModal(result.data.token, values.username)
+    } else {
+      const seconds = panel === 'login' && result.data?.remaining_seconds
+      const fallback = { login: '登录失败', register: '注册失败', reset: '重置失败' }
+      showToast(seconds ? '密码错误次数过多，请' + Math.ceil(seconds / 60) + '分钟后重试' : result.message || fallback[panel], 'error')
     }
-    showToast(message, 'error')
+  } catch (error) {
+    if (error.name !== 'AbortError' && error.name !== 'StaleRequestError') throw error
+  } finally {
+    if (authModalState.attempt === attempt) {
+      authModalState.attempt = null
+      setAuthModalSubmitting(panel, false)
+    }
   }
-  setAuthModalSubmitting('login', false)
-}
-
-async function submitAuthModalRegister(event) {
-  if (typeof window !== 'undefined' && window.AppShell?.services.ui) return window.AppShell.services.ui.submit('register', event)
-  event.preventDefault()
-  if (authModalState.submitting || !validateAuthModalPanel('register')) return
-  const values = authModalPanelValues('register')
-  setAuthModalSubmitting('register', true)
-  const result = await request('POST', '/api/auth/register', {
-    username: values.username,
-    password: values.password,
-    confirm_password: values.password2,
-  }, { authPolicy: AUTH_401_POLICIES.SILENT_VISITOR })
-  if (result.code === 0 && result.data && result.data.token) {
-    await finishAuthModal(result.data.token, values.username)
-  } else {
-    showToast(result.message || '注册失败', 'error')
-  }
-  setAuthModalSubmitting('register', false)
-}
-
-async function submitAuthModalReset(event) {
-  if (typeof window !== 'undefined' && window.AppShell?.services.ui) return window.AppShell.services.ui.submit('reset', event)
-  event.preventDefault()
-  if (authModalState.submitting || !validateAuthModalPanel('reset')) return
-  const values = authModalPanelValues('reset')
-  setAuthModalSubmitting('reset', true)
-  const result = await request('POST', '/api/auth/reset-password', {
-    username: values.username,
-    new_password: values.password,
-    confirm_password: values.password2,
-  }, { authPolicy: AUTH_401_POLICIES.SILENT_VISITOR })
-  if (result.code === 0) {
-    showToast('密码重置成功，请登录', 'success')
-    switchAuthModalPanel('login')
-    document.getElementById('auth-modal-login-username').value = values.username
-    updateAuthModalSubmitState('login')
-  } else {
-    showToast(result.message || '重置失败', 'error')
-  }
-  setAuthModalSubmitting('reset', false)
 }
 
 /**

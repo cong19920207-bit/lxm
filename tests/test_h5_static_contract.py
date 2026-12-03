@@ -64,8 +64,7 @@ def test_chat_html_immersive_surface_contract():
         "msg-content",
         "msg-time-divider",
         "chat-time.js",
-        "formatChatTime",
-        "shouldShowTimeStamp",
+        "ChatTimeRows.insert",
         "data-created-at",
         "input-area-inner",
         "#D8D8DC",
@@ -74,6 +73,9 @@ def test_chat_html_immersive_surface_contract():
         "#7C5CFF",
     ):
         assert fragment in html, fragment
+    time_js = _read_js("chat-time.js")
+    for fragment in ("formatChatTime", "shouldShowTimeStamp", "msg-time-divider"):
+        assert fragment in time_js, fragment
     assert 'class="more-btn"' not in html
     assert 'aria-label="更多"' not in html
     assert "msg-bubble .msg-time" not in html
@@ -384,7 +386,9 @@ def test_relationship_html_surface_contract():
         "/api/relationship/detail",
         "/api/relationship/growth-log",
         "亲密值",
-        "rel-hero-bar",
+        'aria-label="我们的关系导航"',
+        'aria-label="返回"',
+        '<h1>我们的关系</h1>',
         "bottom: 50px",
         "margin-top: -50px",
         "translateX(-50px)",
@@ -415,7 +419,7 @@ def test_index_html_home_surface_contract():
         "home-chat-btn-wrap",
         'id="status-text"',
         "home-status-bubble",
-        "/api/agent/unread-count",
+        "ChatUnread.getUnreadCount",
         "/api/relationship/detail",
         "/api/diary/list",
         "/api/feed/badge",
@@ -471,6 +475,7 @@ def test_index_html_home_surface_contract():
         "home-diary-icon.png",
     ):
         assert fragment in home_source, fragment
+    assert "/api/chat/unread" in _read_js("chat-unread.js")
     assert "resolveStatusText" in api_js
     assert "home-rel-card" not in html
     assert "home-feature-grid" not in html
@@ -501,11 +506,14 @@ def test_index_guest_mode_contract():
         "onclick=\"handleHomeQuickAction('video')\"",
         "onclick=\"handleHomeQuickAction('memory')\"",
         "onclick=\"handleHomeQuickAction('sleep')\"",
-        "onclick=\"handleHomeQuickAction('more')\"",
+        'id="bgm-home-entry"',
+        'id="bgm-home-slot"',
+        '/static/js/bgm-home.js',
         "onclick=\"goHomeDiary()\"",
     ):
         assert fragment in home_source, fragment
 
+    assert "handleHomeQuickAction('more')" not in html
     assert "checkLogin()" not in html
 
 

@@ -88,6 +88,15 @@ CONFIG_FEED_IMAGE_COUNT_1_WEIGHT = "feed_image_count_1_weight"
 CONFIG_FEED_IMAGE_COUNT_2_3_WEIGHT = "feed_image_count_2_3_weight"
 CONFIG_FEED_IMAGE_COUNT_4_WEIGHT = "feed_image_count_4_weight"
 
+# 朋友圈 v1.5 的方舟目标型号，按本批固定的目标张数选择。
+FEED_SEEDREAM_MODELS = {
+    "single": "doubao-seedream-5-5-261028",
+    "group": "doubao-seedream-4-0-20260415",
+}
+FEED_SEEDREAM_SIZES = {"single": "864x1152", "group": "1728x2304"}
+# 朋友圈单图与原生组图均显式关闭火山右下角的可见水印。
+FEED_SEEDREAM_WATERMARK = False
+
 CONFIG_FEED_IMAGE_TYPE_SELFIE_WEIGHT = "feed_image_type_selfie_weight"
 CONFIG_FEED_IMAGE_TYPE_DAILY_WEIGHT = "feed_image_type_daily_weight"
 CONFIG_FEED_IMAGE_TYPE_SCENERY_WEIGHT = "feed_image_type_scenery_weight"

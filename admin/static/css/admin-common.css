@@ -168,7 +168,7 @@ a:hover {
   font-size: 14px; /* 与一级菜单统一 */
 }
 
-.star-nav-icon, .report-nav-icon {
+.star-nav-icon, .report-nav-icon, .feed-image-nav-icon, .pet-nav-icon {
   display: inline-grid;
   place-items: center;
   width: 1.35em;
@@ -176,7 +176,8 @@ a:hover {
   line-height: 1;
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
-.star-nav-icon::before, .report-nav-icon::before { content: attr(data-icon); }
+.star-nav-icon::before, .report-nav-icon::before, .feed-image-nav-icon::before, .pet-nav-icon::before { content: attr(data-icon); }
+.pet-nav-icon { margin-inline-end: 4px; }
 .daily-star-group .menu-group-title {
   width: 100%;
   background: transparent;
