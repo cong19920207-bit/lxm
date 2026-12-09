@@ -211,11 +211,16 @@ async function detail(v, sign, past, page) {
   };
   v.header(header);
   if(!past)v.observe(v.root,'today_page',false);
-  const item = await v.public((past ? 'history/' + day : 'today') + '?sign=' + sign);
+  const explicit = past || validSign(v.params.get('sign')) || validSign(v.params.get('reading'));
+  const path = (past ? 'history/' + day : 'today') + (explicit ? '?sign=' + sign : '');
+  const item = await v.public(path);
   if (!v.current()) return;
+  if (!past) v.rememberToday(path, item);
+  if (validSign(item.sign)) sign = v.selectedSign = item.sign;
   void window.LxmVisitor?.signal(past ? 'star_history' : 'star_detail', v.token);
   const screen = element('article', null, 'z-page');
   const date = item.date || day;
+  if (!past && date !== day) v.header({...header, subtitle:'每日星语 · ' + dateParts(date).short});
   const historyLink = button(historyLabel, toHistory, 'z-secondary');
   if (!item.available) {
     v.header({ ...header, subtitle: '每日星语' });
@@ -224,7 +229,7 @@ async function detail(v, sign, past, page) {
       element('p', signs[sign] + '　·　' + dateParts(date).dotted),
       button('重试', v.reload, 'z-primary'), historyLink);
   } else {
-    const short = Boolean(item.content?.text && !item.content?.keyword);
+    const short = item.source === 'fallback' && !!item.content?.text;
     screen.classList.add(short ? 'z-fallback' : 'z-detail');
     screen.append(...(short ? fallbackReading(sign, date, item.content) : formalReading(sign, item, date)));
     if (item.disclosure) screen.append(element('p', item.disclosure, 'z-footnote z-disclosure'));
@@ -242,7 +247,7 @@ async function detail(v, sign, past, page) {
 
 export async function publicView(v) {
   const arg = v.params.get('sign');
-  const sign = validSign(arg) ? arg : v.scope.default_sign;
+  const sign = validSign(arg) ? arg : validSign(v.params.get('reading')) ? v.params.get('reading') : v.scope.default_sign;
   const page = Math.max(1, parseInt(v.params.get('page'), 10) || 1);
   v.selectedSign = sign;
   if (v.view === 'history') {

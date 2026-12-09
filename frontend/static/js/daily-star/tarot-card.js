@@ -69,6 +69,47 @@ export function reading(v, record, retry) {
   return section;
 }
 
+export async function revealCard(v, drawView, section, display) {
+  const back = drawView.querySelector('.tarot-frame-back');
+  const front = section.querySelector('.tarot-frame-face');
+  const image = front?.querySelector('img');
+  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+  if (!motion.matches || !back?.querySelector('img') || !image?.decode) return display();
+
+  // Decode the actual result in place, so slow or failed artwork can still use the normal reading and retry UI.
+  section.hidden = true;
+  drawView.after(section);
+  let timeout;
+  const ready = await Promise.race([
+    image.decode().then(() => true, () => false),
+    new Promise(resolve => { timeout = setTimeout(() => resolve(false), 1800); })
+  ]);
+  clearTimeout(timeout);
+  if (!v.current() || !drawView.isConnected) return;
+  section.hidden = false;
+  if (!ready || !motion.matches || !back.querySelector('img')) return display();
+
+  const start = back.getBoundingClientRect();
+  const flip = element('div', null, 'tarot-flip');
+  const glint = element('span', null, 'tarot-glint');
+  section.classList.add('tarot-from-draw', 'tarot-turning');
+  section.inert = true;
+  display();
+  front.replaceWith(flip);
+  flip.append(back, front);
+  front.append(glint);
+  const end = flip.getBoundingClientRect();
+  flip.style.setProperty('--start-y', (start.top + start.height / 2 - end.top - end.height / 2) + 'px');
+  flip.style.setProperty('--start-scale', start.width / front.offsetWidth);
+  flip.classList.add('is-turning');
+  const turn = flip.getAnimations()[0];
+  if (turn) await turn.finished.catch(() => {}); // Navigation or a motion preference change can cancel the turn.
+  glint.remove();
+  flip.replaceWith(front);
+  section.classList.remove('tarot-turning');
+  section.inert = false;
+}
+
 export function historyRow(v, card, open, retry) {
   const row = element('article', null, 'tarot-history-row');
   if (card.available && card.image) {

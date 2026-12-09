@@ -1,91 +1,54 @@
+import { guestSign, selectGuestSign } from './preference.js';
 import { art } from './art.js';
-import { button, element, session, signs } from './view.js';
+import { button, element, signs } from './view.js';
 import { backdrop, dateParts, icon, intro, picture, signGrid, signMedallion, swatch, validSign } from './zodiac.js';
 
-function skipKey(v) {
-  return 'skip:' + (v.owner?.account_id || 'guest');
-}
-
-function chooseSign(v, selected, offer) {
-  const page = element('section', null, 'z-page ' + (offer ? 'z-offer' : 'z-choose'));
+function chooseSign(v, selected) {
+  const page = element('section', null, 'z-page z-choose');
   const notice = element('div', null, 'z-notice');
   notice.setAttribute('role', 'status');
-  v.main.replaceChildren(page);
-  v.observe(page,'select_page',false);
+  const cancel = () => v.go('home', {reading: selected});
+  const heading = element('div', null, 'z-choose-heading');
+  heading.append(backdrop(), intro('我的星座', '选择星座', '点选后即可查看对应星语。'));
   let saving = false;
-  const finish = () => v.params.has('choose') ? v.go('home') : v.reload();
-  const skip = (explicit = false) => {
-    if (saving) return;
-    if(explicit)void window.LxmVisitor?.observe('skip');
-    session(skipKey(v), v.scope.date);
-    finish();
-  };
-  v.title.textContent = offer ? '我的星座' : '选择我的星座';
-  v.header({ subtitle: '每日星语 · 星座', back: () => skip(), backLabel: '返回星语首页', backIcon: 'back',
-    action: () => v.go('history', { sign: selected }), actionLabel: '历史', actionIcon: 'history' });
-
-  async function save(sign, requestId) {
+  async function save(sign, requestId = undefined) {
     if (saving) return;
     saving = true;
-    page.setAttribute('aria-busy', 'true');
-    notice.replaceChildren();
+    page.inert = true;
     try {
-      if (v.owner) {
+      if (v.token) {
+        if (!v.owner) throw new Error('账号信息暂时未加载');
         requestId ??= crypto.randomUUID();
-        await v.private('me/sign', { method: 'PUT', body: { ...v.owner, sign, request_id: requestId } });
+        await v.private('me/sign', {method:'PUT', body:{...v.owner, sign, request_id:requestId}});
         if (!v.current()) return;
-        session('guest-sign', null);
-      } else {
-        const previous = session('guest-sign');
-        session('guest-sign', sign);
-        if (previous !== sign && session('guest-sign') === sign) {
-          void window.LxmVisitor?.signal('star_guest_pick', null);
-        }
-      }
-      finish();
-    } catch (error) {
-      v.error(notice, error, () => save(sign, requestId));
-    } finally {
-      saving = false;
-      page.removeAttribute('aria-busy');
-    }
+      } else selectGuestSign(sign);
+      v.go('home', {reading:sign});
+    } catch (error) { v.error(notice, error, () => save(sign, requestId)); }
+    finally { saving = false; page.inert = false; }
   }
-
-  const heading = element('div', null, 'z-choose-heading');
-  heading.append(backdrop());
-  if (offer) {
-    const name = signs[offer];
-    page.append(heading, intro('本次浏览的选择', '沿用' + name + '？'));
-    const card = element('section', null, 'z-offer-card');
-    const words = element('div');
-    words.append(element('h3', name), element('p', '保存为我的星座后，首页会优先展示它的每日星语。'));
-    card.append(signMedallion(offer, true), words);
-    const actions = element('div', null, 'z-offer-actions');
-    const defer = button('暂不采用', () => skip(true), 'z-flat-link');
-    defer.append(icon('arrow-skip'));
-    actions.append(button('使用这个星座', () => save(offer), 'z-primary'),
-      button('重新选择', () => v.go('home', { choose: 'sign' }), 'z-secondary'), defer);
-    page.append(card, notice, actions);
-    return;
-  }
-
-  heading.append(intro('我的星座', '选择星座', '点选后即可查看对应星语。'));
-  page.append(heading, signGrid(selected, save), notice, button('暂时跳过', () => skip(true), 'z-secondary'));
-  if (!v.owner) page.append(element('p', '游客的选择仅在本次浏览中使用。', 'z-footnote'));
+  page.append(heading, signGrid(selected, save), notice);
+  if (!v.token) page.append(button('跟随当前日期', () => {
+    selectGuestSign(null); v.go('home', {reading:null});
+  }, 'z-secondary'));
+  page.append(button('取消', cancel, 'z-secondary'));
+  v.title.textContent = '选择我的星座';
+  v.header({subtitle:'每日星语 · 星座', back:cancel, backLabel:'返回星语首页', backIcon:'back', action:null});
+  v.main.replaceChildren(page);
+  v.observe(page, 'select_page', false);
 }
 
 function summaryCard(v, sign, entry, retry) {
   const card = element('section', null, 'z-summary');
   card.append(backdrop('zodiac/' + sign));
   const content = entry.content || {};
-  const textOnly = Boolean(content.text && !content.keyword);
+  const fallback = entry.source === 'fallback';
   const reading = element('div', null, 'z-summary-reading');
   const label = element('p', null, 'z-summary-label');
-  label.append(icon('spark'), element('span', entry.source_label || (textOnly ? '今日生活灵感' : '今日星运')));
+  label.append(icon('spark'), element('span', entry.source_label || (fallback ? '今日生活灵感' : '今日星运')));
   reading.append(label);
   if (entry.available) {
     if (content.keyword) reading.append(element('h3', content.keyword));
-    const overview = content.overview?.match(/^[^。！？]*[。！？]/u)?.[0] || content.overview || content.text;
+    const overview = fallback ? content.text || content.overview || content.theme : content.overview;
     if (overview) reading.append(element('p', overview, 'z-summary-text'));
   } else {
     reading.append(element('p', '今天的星语还在准备中', 'z-summary-text'));
@@ -100,10 +63,10 @@ function summaryCard(v, sign, entry, retry) {
     meta.append(color);
   }
   if (entry.available && content.number != null) meta.append(element('span', '幸运数字 ' + content.number));
-  const link = button(entry.available ? '星座详情' : '重试',
+  const link = button(entry.available ? '查看完整星运' : '重试',
     entry.available ? () => v.go('detail', { sign }) : retry, 'z-summary-link');
   if (entry.available) {
-    link.setAttribute('aria-label', '查看星座详情');
+    link.setAttribute('aria-label', '查看完整星运');
     link.append(icon('arrow'));
   }
   meta.append(link);
@@ -202,58 +165,101 @@ async function personalGreeting(v, host) {
 }
 
 export async function home(v) {
-  let choice = null;
-  const guest = session('guest-sign');
-  if (v.owner && v.scope.zodiac) {
-    try { choice = (await v.private('me/sign')).sign; }
-    catch { if (!v.current()) return; }
-  }
-  if (!v.current()) return;
-  const selected = validSign(choice) ? choice : !v.token && validSign(guest) ? guest : v.scope.default_sign;
+  const pinned = v.params.get('reading');
+  const guest = guestSign();
+  let choice = validSign(pinned) ? pinned : !v.token ? guest : null;
+  let selected = choice || v.scope.default_sign;
   v.selectedSign = selected;
-  const manual = v.params.get('choose') === 'sign';
-  const prompt = !validSign(choice) && (v.owner || !validSign(guest)) && session(skipKey(v)) !== v.scope.date;
-  if (v.scope.zodiac && (manual || prompt)) {
-    chooseSign(v, selected, !manual && v.owner && validSign(guest) ? guest : null);
+  if (v.scope.zodiac && v.params.get('choose') === 'sign') {
+    if (v.token) v.owner = await v.binding();
+    if (v.current()) chooseSign(v, selected);
     return;
   }
 
-  v.title.textContent = '林小梦';
-  v.header({ subtitle: '每日星语' + (v.scope.zodiac ? ' · ' + signs[selected] : ''),
-    backIcon: 'home', backLabel: '返回 LXM 主页', action: () => v.go('history', { sign: selected }),
-    actionIcon: 'history', actionLabel: '历史' });
   const page = element('div', null, 'z-page z-home');
   const head = element('div', null, 'z-home-head');
-  const when = dateParts(v.scope.date);
-  head.append(backdrop(), element('p', [when.short, when.week].filter(Boolean).join('　·　'), 'z-home-date'),
-    element('h2', '每日星语', 'z-home-title'));
+  const date = element('p', null, 'z-home-date');
   const phase = element('p', null, 'z-phase');
-  head.append(phase);
-  if (v.scope.zodiac) {
-    const pick = button('', () => v.go('home', { choose: 'sign' }), 'z-home-sign');
-    pick.setAttribute('aria-label', '选择我的星座');
-    pick.append(icon('sign-' + selected), element('span', signs[selected], 'star-sign-name'), icon('down'));
-    head.append(pick);
-  }
-
+  const pick = button('', () => v.go('home', {choose:'sign', reading:selected}), 'z-home-sign');
+  pick.setAttribute('aria-label', '选择我的星座');
   const summary = element('div', null, 'z-home-public');
+  const account = element('div');
   const actions = element('div', null, 'z-entrances');
   const personal = element('div');
-  actions.append(tarotEntrance(v), wishEntrance(v));
-  page.append(head, summary, actions, personal);
+  const showActions = () => actions.replaceChildren(tarotEntrance(v), wishEntrance(v));
+  function showSign(day, sign) {
+    selected = v.selectedSign = sign;
+    const when = dateParts(day);
+    date.textContent = [when.short, when.week].filter(Boolean).join('　·　');
+    pick.replaceChildren(icon('sign-' + sign), element('span', signs[sign], 'star-sign-name'), icon('down'));
+    v.title.textContent = '林小梦';
+    v.header({ subtitle:'每日星语' + (v.scope.zodiac ? ' · ' + signs[sign] : ''),
+      backIcon:'home', backLabel:'返回 LXM 主页', action:() => v.go('history', {sign:selected}),
+      actionIcon:'history', actionLabel:'历史' });
+  }
+  showSign(v.scope.date, selected);
+  head.append(backdrop(), date, element('h2', '每日星语', 'z-home-title'), phase);
+  if (v.scope.zodiac) head.append(pick);
+  page.append(head, account, summary, actions, personal);
   v.main.replaceChildren(page);
-  if (!v.scope.zodiac) return;
-  v.observe(page,'today_page',false);
-
+  showActions();
+  let revision = 0;
   async function loadPublic() {
+    const id = ++revision;
     try {
-      const entry = await v.public('today?sign=' + selected);
-      if (!v.current()) return;
+      const path = choice ? 'today?sign=' + choice : 'today';
+      const entry = await v.public(path);
+      if (!v.current() || revision !== id) return;
+      v.rememberToday(path, entry);
+      showSign(entry.date || v.scope.date, entry.sign || choice || v.scope.default_sign);
       phase.replaceChildren();
       if (entry.moon_phase) phase.append(icon('moon'), element('span', entry.moon_phase));
       summary.replaceChildren(summaryCard(v, selected, entry, loadPublic));
-    } catch (error) { v.error(summary, error, loadPublic); }
+    } catch (error) { if (id === revision) v.error(summary, error, loadPublic); }
   }
-  if (v.owner) void personalGreeting(v, personal);
-  await loadPublic();
+  if (v.scope.zodiac) {
+    v.observe(page, 'today_page', false);
+    if (v.token && !choice) account.textContent = '今日推荐';
+    // During restoration, do not start a default-sign read before the account binding is known.
+    if (!v.restoredChoice || choice || !v.token) void loadPublic();
+  }
+  if (!v.token) return;
+  async function accountChoice() {
+    try {
+      v.owner = await v.binding();
+      if (!v.current()) return;
+      showActions();
+      if (!v.scope.zodiac) return;
+      if (!personal.childNodes.length) void personalGreeting(v, personal);
+      const result = await v.accountSign();
+      if (!v.current()) return;
+      if (result.account_id !== v.owner.account_id || result.generation !== v.owner.generation) {
+        throw new Error('账号选择已更新，请重试');
+      }
+      account.replaceChildren();
+      if (!validSign(pinned)) {
+        const next = validSign(result.sign) ? result.sign : null;
+        if (next !== choice || (v.restoredChoice && !summary.childNodes.length)) {
+          choice = next; void loadPublic();
+        }
+      }
+      if (!result.sign && guest) {
+        const notice = element('div');
+        const save = async (id = crypto.randomUUID()) => {
+          try {
+            await v.private('me/sign', {method:'PUT', body:{...v.owner, sign:guest, request_id:id}});
+            if (v.current()) { if (pinned === guest) v.reload(); else v.go('home', {reading:guest}); }
+          } catch (error) { v.error(notice, error, () => save(id)); }
+        };
+        account.append(button('将' + signs[guest] + '设为我的星座', () => save(), 'z-secondary'),
+          button('暂不采用', () => account.replaceChildren(), 'z-flat-link'), notice);
+      }
+    } catch (error) {
+      if (!v.current()) return;
+      if (v.restoredChoice && !summary.childNodes.length) void loadPublic();
+      account.replaceChildren(element('span', validSign(pinned) ? '账号星座暂时未加载' : '今日推荐'),
+        button('重试账号星座', accountChoice, 'z-flat-link'));
+    }
+  }
+  await accountChoice();
 }

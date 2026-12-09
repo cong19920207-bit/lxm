@@ -1,20 +1,21 @@
-import { updateEntry } from '../daily-star/scope.js';
+import { mountStarCard } from '../daily-star/home-card.js';
 import { createHomeStartup } from './home-startup.js';
 import { createPageTimers } from '../app/page-timers.js';
+
+let deferredDiaryEntry;
 
 export async function mount(context) {
   const { root, services } = context, byId = id => root.querySelector('#' + id);
   const { setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame } = createPageTimers(context);
   const HomeStartup = createHomeStartup(context);
   let feedBadge = { unread: 0, hasNew: false, newCount: 0 };
-  const styles = ['css/home-scene.css', 'css/bgm.css', 'css/voice-entry.css'];
+  const styles = ['css/home-scene.css', 'css/home-star-card.css', 'css/bgm.css', 'css/voice-entry.css'];
   await Promise.all(styles.map(key => context.scope.adopt(services.resources.style(key), release => release())));
   for (const name of ['home-scene-core','home-scene','chat-unread','home-data','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-home']) {
     await services.shared.script('js/' + name + '.js'); if (!context.valid()) return { unmount() {} };
   }
 
     const LEVEL_NAMES = ['陌生', '朋友', '亲密', '知己']
-    const DIARY_PLACEHOLDER = '今天记录点什么好呢...'
     const HOME_LOADER_KEY = 'lxm_home_loader_done'
     const LOADER_MIN_MS = 3000
     const LOADER_HOLD_MS = 500
@@ -26,7 +27,7 @@ export async function mount(context) {
     const STATIC_ASSETS = [
       '/static/images/home-scene/v4/background.c094490a4d8e.webp',
       '/static/images/Index/home-feed-icon.png',
-      '/static/images/Index/home-diary-icon.png',
+      '/static/images/Index/home-diary-icon.svg',
     ]
 
     const HOME_AVATAR_MAP = {
@@ -420,36 +421,11 @@ export async function mount(context) {
       progressFill.style.width = percent + '%'
     }
 
-    function renderDiaryPreview(items, level) {
-      const previewEl = byId('diary-preview')
-      const timeEl = byId('diary-time')
-      const newEl = byId('diary-new')
-      const lockEl = byId('diary-lock')
-      if (!previewEl) return
-
-      previewEl.textContent = DIARY_PLACEHOLDER
-
-      if (lockEl) {
-        lockEl.dataset.lockState = level == null ? 'unknown' : (level === 0 ? 'locked' : 'unlocked')
-        lockEl.textContent = level == null ? '…' : '🔒'
-        lockEl.setAttribute('aria-label', level == null ? '解锁状态待确认' : '尚未解锁')
-        lockEl.style.display = level == null || level === 0 ? 'inline' : 'none'
-      }
-
-      if (!items || items.length === 0) {
-        if (timeEl) timeEl.textContent = ''
-        if (newEl) newEl.style.display = 'none'
-        return
-      }
-
-      const item = items[0]
-      if (timeEl) {
-        const rel = formatTime(item.created_at)
-        timeEl.textContent = rel ? '刚刚写下 · ' + rel : '—'
-      }
-      if (newEl) {
-        newEl.style.display = item.is_read === false ? 'inline-block' : 'none'
-      }
+    function renderDiaryDot(items) {
+      const dot = root.querySelector('.home-diary-dot')
+      dot.hidden = items?.[0]?.is_read !== false
+      const button = dot.closest('button')
+      button.setAttribute('aria-label', dot.hidden ? '她的日记' : '她的日记，有未读日记')
     }
 
     function renderRelationshipPreview(d) {
@@ -492,7 +468,7 @@ export async function mount(context) {
       renderRelationshipPreview({ level: 0, level_name: LEVEL_NAMES[0] })
       renderTopBarIntimacy({ current_growth: 0, next_threshold: 200, progress_percent: 0 })
       renderVisitorKnownDays()
-      renderDiaryPreview([], 0)
+      renderDiaryDot([])
       hideUnreadBadge()
       renderFeedReplyPill(0)
       renderFeedFooter(0)
@@ -525,7 +501,9 @@ export async function mount(context) {
     }
 
     function goHomeDiary() {
-      if (homeAuthMode === 'visitor' || !HomeStartup.auth().token) {
+      const auth = HomeStartup.auth()
+      if (!auth.known) { deferredDiaryEntry = services.history.current?.entryId; return }
+      if (!auth.token) {
         openHomeLoginModal()
         return
       }
@@ -533,7 +511,6 @@ export async function mount(context) {
     }
 
     function handleHomeQuickAction(action) {
-      if (action === 'xingyu') { context.router.navigate('/pages/xingyu.html'); return }
       if (homeAuthMode === 'visitor' || !HomeStartup.auth().token) {
         openHomeLoginModal()
         return
@@ -644,9 +621,8 @@ export async function mount(context) {
 
     let homeDataController = null
     let homeRelationshipLevel = null
-    let homeDiaryItems = null
     const homeModuleLabels = { relationship:'关系', days:'陪伴天数', diary:'日记', unread:'消息', feedList:'动态', feedBadge:'动态提醒' }
-    const homeModuleTargets = { relationship:'.bar-right', days:'.home-top-meta', diary:'.home-diary-card .home-card-body', unread:'.home-chat-btn-wrap', feedList:'.home-feed-head-text', feedBadge:'.home-feed-footer' }
+    const homeModuleTargets = { relationship:'.bar-right', days:'.home-top-meta', diary:'.home-diary-slot', unread:'.home-chat-btn-wrap', feedList:'.home-feed-head-text', feedBadge:'.home-feed-footer' }
     function renderHomeModuleState(key, state) {
       let note = root.querySelector('[data-home-module="' + key + '"]')
       if (!note) {
@@ -656,7 +632,7 @@ export async function mount(context) {
         note.dataset.homeModule = key; note.setAttribute('aria-live','polite'); target.appendChild(note)
       }
       note.dataset.state = state.status; note.replaceChildren()
-      if (state.status === 'pending' && !state.data) note.textContent = homeModuleLabels[key] + '加载中…'
+      if (state.status === 'pending' && !state.data && key !== 'diary') note.textContent = homeModuleLabels[key] + '加载中…'
       else if (state.status === 'unknown') note.textContent = '登录状态暂不可用'
       else if (state.status === 'error') {
         note.append(homeModuleLabels[key] + (state.data ? '更新失败 ' : '暂时未加载 '))
@@ -667,7 +643,12 @@ export async function mount(context) {
       note.hidden = !note.childNodes.length
     }
     function resetHomeData(auth) {
-      homeRelationshipLevel = null; homeDiaryItems = null
+      homeRelationshipLevel = null
+      if (deferredDiaryEntry && deferredDiaryEntry !== services.history.current?.entryId) deferredDiaryEntry = null
+      if (auth.known && deferredDiaryEntry) {
+        deferredDiaryEntry = null
+        queueMicrotask(() => { if (context.valid()) goHomeDiary() })
+      }
       if (auth.known && !auth.token) { renderVisitorHome(); return }
       homeAuthMode = auth.token ? 'authenticated' : 'unknown'; homeVisitorRendered = false
       const avatarAuth = HomeStartup.auth()
@@ -677,7 +658,7 @@ export async function mount(context) {
       byId('progress-fill').style.width = '0%'
       byId('status-text').textContent = DEFAULT_STATUS_TEXT
       byId('known-days').textContent = '—'
-      renderDiaryPreview([],null); hideUnreadBadge()
+      renderDiaryDot([]); hideUnreadBadge()
       renderFeedPreview([]); renderFeedReplyPill(0); renderFeedFooter(0)
       feedBadge = {unread:0,hasNew:false,newCount:0}
     }
@@ -688,9 +669,8 @@ export async function mount(context) {
         byId('status-text').textContent = resolveStatusText(data)
         renderTopBarIntimacy(data); renderRelationshipPreview(data)
         HomeStartup.storage('localStorage','setItem','relationship_level',homeRelationshipLevel)
-        renderDiaryPreview(homeDiaryItems || [],homeRelationshipLevel)
       } else if (key === 'days') renderKnownDays(data.milestones)
-      else if (key === 'diary') { homeDiaryItems = data.items || []; renderDiaryPreview(homeDiaryItems,homeRelationshipLevel) }
+      else if (key === 'diary') renderDiaryDot(data.items)
       else if (key === 'unread') renderUnreadBadge({code:0,data})
       else if (key === 'feedList') renderFeedPreview(data.posts || [])
       else if (key === 'feedBadge') {
@@ -743,8 +723,9 @@ export async function mount(context) {
     const element = event.target.closest('[data-home-action]');
     if (element && element.tagName !== 'BUTTON' && ['Enter', ' '].includes(event.key)) { event.preventDefault(); activate(element); }
   });
-  void updateEntry(root, context.signal);
+  const starCard = mountStarCard(root, {signal: context.signal, restored: ['pop','resume'].includes(context.reason) ? context.state?.starCard : null,
+    navigate: path => context.router.navigate(path)});
   void initHomePage();
   consumeLoginModalSignal();
-  return { unmount() {}, captureState: () => ({ loaderDone: HomeStartup.phase === 'ready', loaderStartedAt: HomeStartup.startedAt }), inspect: () => ({ scene: scene?.inspect(), data: homeDataController?.inspect() }) };
+  return { unmount() {}, captureState: () => ({ starCard: starCard.snapshot(), loaderDone: HomeStartup.phase === 'ready', loaderStartedAt: HomeStartup.startedAt }), inspect: () => ({ scene: scene?.inspect(), data: homeDataController?.inspect() }) };
 }

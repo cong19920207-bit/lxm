@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require(process.env.VOICE_PLAYWRIGHT_PATH||'playwright');
-const evidence='docs/design/realtime_voice/P1/execution/evidence/m6-20260913/';
+const evidence=(process.env.VOICE_EVIDENCE_DIR||'docs/design/realtime_voice/P1/execution/evidence/m6-20260913').replace(/\/$/,'')+'/';
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});const checks=[];
 try{
  for(const mode of ['prompt','query_unavailable','cancel_before_permission','cancel_during_permission','cancel_during_query','pagehide','deny','known_denied','granted']){
@@ -33,7 +33,7 @@ try{
   }
   if(mode==='cancel_during_query'){
    await page.waitForFunction(()=>typeof finishQuery==='function');
-   await page.getByRole('button',{name:'关闭通话'}).click();await page.locator('#start').click();await page.evaluate(()=>finishQuery());
+   await page.getByRole('button',{name:'暂时不用'}).click();await page.locator('#start').click();await page.evaluate(()=>finishQuery());
   }
   if(mode!=='granted'){
    await page.getByRole('heading',{name:'打开麦克风，她才能听见你',exact:true}).waitFor({timeout:3000});
@@ -41,7 +41,8 @@ try{
    assert.equal(await page.evaluate(()=>micRequests),0);assert.equal(requests.length,0);
    for(const [width,height] of [[402,874],[874,402],[320,480]]){
     await page.setViewportSize({width,height});
-    for(const name of ['允许麦克风','先不打了','关闭通话']){const b=page.getByRole('button',{name,exact:true});assert.equal(await b.isVisible(),true);const r=await b.boundingBox();assert.ok(r.width>=44&&r.height>=44&&r.x>=0&&r.y>=0&&r.x+r.width<=width&&r.y+r.height<=height);}
+    assert.equal(await page.locator('.voice-entry-close').count(),0);
+    for(const name of ['允许麦克风','先不打了']){const b=page.getByRole('button',{name,exact:true});assert.equal(await b.isVisible(),true);const r=await b.boundingBox();assert.ok(r.width>=44&&r.height>=44&&r.x>=0&&r.y>=0&&r.x+r.width<=width&&r.y+r.height<=height);}
    }
    if(mode==='prompt')await page.screenshot({path:evidence+'step036-permission-prompt.png'});
    if(mode==='pagehide'){
@@ -60,7 +61,7 @@ try{
   }
   await page.waitForFunction(()=>micRequests===1);assert.equal(requests.length,0);
   if(mode==='cancel_during_permission'){
-   await page.getByRole('button',{name:'关闭通话',exact:true}).click();await page.evaluate(()=>finishPermission());
+   await page.getByRole('button',{name:'暂时不用',exact:true}).click();await page.evaluate(()=>finishPermission());
    await page.waitForFunction(()=>stopped===1);assert.equal(requests.length,0);assert.equal(await page.evaluate(()=>testSockets.length),0);
    await page.locator('#start').click();await page.getByRole('button',{name:'允许麦克风',exact:true}).waitFor();
   }else if(mode==='deny'){

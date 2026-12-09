@@ -195,7 +195,7 @@ async function pending(page) {
         const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/end'));
         await start(page);
         await requested;
-        await page.getByRole('button', {name: '关闭通话', exact: true}).click();
+        await page.getByRole('button', {name: '取消', exact: true}).click();
         await page.locator('.voice-entry').waitFor({state: 'hidden'});
         const finished = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/end'));
         releaseEnd();

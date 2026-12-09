@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http');
 const {chromium}=require(process.env.VOICE_PLAYWRIGHT_PATH||'playwright');
-const evidence='docs/design/realtime_voice/P1/execution/evidence/m6-20260913/';
+const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/execution/evidence/m6-20260913/';
 const banner='如果你有伤害自己的念头，请先联系身边可信任的人，或拨打 12356。';
 const resource='如果你可能马上伤害自己，请立即拨打 110/120，并请一位可信任的人来到你身边；也可以拨打 12356 心理援助热线。';
 (async()=>{
@@ -41,7 +41,7 @@ const resource='如果你可能马上伤害自己，请立即拨打 110/120，�
   await send({type:'crisis_detected',call_id:callId,banner});
   for(const width of [390,320]){
    await page.setViewportSize({width,height:width===320?568:844});
-   await page.waitForFunction(()=>Math.abs(parseFloat(document.querySelector('.voice-entry').style.getPropertyValue('--voice-crisis-height'))-document.querySelector('.voice-crisis-banner').getBoundingClientRect().height)<.01);
+   assert.ok((await page.locator('.voice-crisis-banner').boundingBox()).height > 0);
    for(const state of ['listening','thinking','speaking','reconnecting']){
     await page.evaluate(state=>testAudio.options.onState(state),state);
     assert.equal(await page.locator('.voice-crisis-banner').count(),1);
@@ -58,7 +58,7 @@ const resource='如果你可能马上伤害自己，请立即拨打 110/120，�
   await send({type:'crisis_detected',call_id:callId,banner});
   await page.locator('.voice-call-hangup').click();await page.getByRole('heading',{name:'通话已结束'}).waitFor();
   assert.equal(await page.locator('.voice-crisis-banner').isVisible(),false);
-  await page.getByRole('button',{name:'关闭通话'}).click();
+  await page.getByRole('button',{name:'回到首页'}).click();
   await page.evaluate(({crisis,callId})=>document.querySelector('#cards').append(VoiceCallCards.render({source:'call',call_id:callId,call_status:'ended',summary_status:'not_applicable',duration_seconds:30,crisis_resource:crisis},Date.now())),{crisis,callId});
   const card=page.locator('.voice-crisis-resource');assert.equal(await card.innerText(),resource);
   assert.equal(await card.locator('button,a,h1,h2,h3').count(),0);

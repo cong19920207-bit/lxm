@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const {setup, ready, root} = require('./home_browser_helpers.cjs');
 const output = process.env.HOME_REGRESSION_EVIDENCE_DIR || path.join(root, 'docs/design/home-redesign/execution/evidence/home-m4');
 const results = [];
-const more = "button[onclick=\"handleHomeQuickAction('more')\"]";
+const diaryEntry = '.home-diary-slot button';
 const quick = action => `button[onclick="handleHomeQuickAction('${action}')"]`;
 async function start(token) {
   const s = await setup({token});
@@ -55,7 +55,7 @@ async function activate(page, selector, method) {
       assert.equal(await s.page.locator('#relationship-level-name').textContent(), item.label);
       assert.equal(await s.page.locator('#progress-info').textContent(), item.value);
       assert.equal(await s.page.locator('#progress-fill').evaluate(el => el.style.width), item.percent);
-      assert.equal(await s.page.locator('#diary-lock').getAttribute('data-lock-state'), item.lock);
+      assert.equal(await s.page.locator('.home-diary-slot button').first().isEnabled(), true);
     }
     assert.equal(await s.page.locator('#known-days').textContent(), '陪伴你的第 42 天');
     assert.equal(await s.page.locator('#feed-preview-text').textContent(), '窗边的日常');
@@ -73,21 +73,12 @@ async function activate(page, selector, method) {
       assert.equal(await s.page.locator('#status-text').textContent(), expected);
     }
     results.push({case:'status text, emotion and default priority',pass:true});
-    const now = Date.parse('2026-10-02T04:00:00Z');
-    for (const [age, expected] of [[30000,'刚刚'],[5*60000,'5分钟前'],[3*3600000,'3小时前'],[2*86400000,'9月30日']]) {
-      diary = {items:[{created_at:new Date(now-age).toISOString(),is_read:false,content:'不应泄漏的日记正文'}]};
+    for (const [items, unread] of [[[],false], [[{is_read:true},{is_read:false}],false], [[{}],false], [[{is_read:false}],true]]) {
+      diary = {items};
       await s.page.evaluate(() => getHomeDataController().retry('diary'));
-      assert.equal(await s.page.locator('#diary-preview').textContent(), '今天记录点什么好呢...');
-      assert.equal(await s.page.locator('#diary-time').textContent(), '刚刚写下 · ' + expected);
-      assert.equal(await s.page.locator('#diary-new').isVisible(), true);
+      assert.equal(await s.page.locator('.home-diary-dot').isVisible(), unread);
     }
-    diary.items[0].is_read = true;
-    await s.page.evaluate(() => getHomeDataController().retry('diary'));
-    assert.equal(await s.page.locator('#diary-new').isVisible(), false);
-    diary = {items:[]};
-    await s.page.evaluate(() => getHomeDataController().retry('diary'));
-    assert.equal(await s.page.locator('#diary-time').textContent(), '');
-    results.push({case:'fixed diary sentence, four relative time bands, strict NEW and empty list',pass:true});
+    results.push({case:'only the first explicitly unread entry shows a diary dot',pass:true});
     const periods = [
       ['00:00','深夜',true],['04:59','深夜',true],['05:00','清晨',false],['07:59','清晨',false],
       ['08:00','上午',false],['11:59','上午',false],['12:00','中午',false],['13:59','中午',false],
@@ -110,7 +101,7 @@ async function activate(page, selector, method) {
     ['#linxiaomeng-avatar','/pages/settings.html',false],
     ['.home-intimacy-pill','/pages/relationship.html',true],
     [quick('memory'),'/pages/memory.html',true],
-    ['.home-diary-card','/pages/diary.html',true],
+    [diaryEntry,'/pages/diary.html',true],
     ['#feed-entry-card','/pages/feed.html',false],
     ['.home-cta-btn','/pages/chat.html',false],
   ];
@@ -135,32 +126,18 @@ async function activate(page, selector, method) {
           }
           results.push({identity:token?'authenticated':'visitor',method,target,gated:!token&&gated,pass:true});
         }
-        await home(s);
-        await activate(s.page,more,method);
-        await s.page.waitForSelector(token?'.toast-item':'#auth-login-modal.is-open');
-        if (token) assert.equal(await s.page.locator('.toast-item').last().textContent(), '敬请期待');
-        assert.equal(await s.page.locator('#home-motion-panel').count(), 0);
-        assert.equal(await s.page.evaluate(() => HomeScene.tilt.inspect().intent), false);
-        await s.page.keyboard.press('Escape');
-        results.push({identity:token?'authenticated':'visitor',method,target:'more placeholder',pass:true});
       }
-      for (const action of ['video','sleep','voice']) {
-        await home(s);
-        await s.page.locator(quick(action)).click();
-        if (!token) await s.page.waitForSelector('#auth-login-modal.is-open');
-        else if (action !== 'voice') {
-          await s.page.waitForSelector('.toast-item');
-          assert.equal(await s.page.locator('.toast-item').last().textContent(), '敬请期待');
-        }
-        else {
-          await s.page.waitForSelector('.voice-entry:not([hidden])');
-          assert.equal(await s.page.locator('#voice-entry-title').textContent(), '换个浏览器，再和她说话');
-          assert.equal(await s.page.evaluate(() => HomeScene.current.running), false);
-          await s.page.getByRole('button',{name:'关闭通话',exact:true}).click();
-        }
-        assert.equal(new URL(s.page.url()).pathname, '/pages/index.html');
-        results.push({identity:token?'authenticated':'visitor',target:action,pass:true});
+      await home(s);
+      await s.page.locator(quick('voice')).click();
+      if (!token) await s.page.waitForSelector('#auth-login-modal.is-open');
+      else {
+        await s.page.waitForSelector('.voice-entry:not([hidden])');
+        assert.equal(await s.page.locator('#voice-entry-title').textContent(), '换个浏览器，再和她说话');
+        assert.equal(await s.page.evaluate(() => HomeScene.current.running), false);
+        await s.page.getByRole('button',{name:'暂时不用',exact:true}).click();
       }
+      assert.equal(new URL(s.page.url()).pathname, '/pages/index.html');
+      results.push({identity:token?'authenticated':'visitor',target:'voice',pass:true});
       assert.deepEqual(s.errors, []);
     } finally { await s.close(); }
   }
@@ -177,7 +154,7 @@ async function activate(page, selector, method) {
     });
     await s.page.route('**/api/auth/login', route => route.fulfill({json:{code:0,data:{token:'controlled-login-token'}}}));
     await home(s);
-    await s.page.locator(more).click();
+    await s.page.locator(diaryEntry).click();
     await s.page.locator('#auth-modal-login-username').fill('fixtureuser');
     await s.page.locator('#auth-modal-login-password').fill('Fixture123');
     privateRequests.length = 0;
@@ -187,7 +164,7 @@ async function activate(page, selector, method) {
     assert.equal(await s.page.locator('#home-motion-panel').count(), 0);
     assert.equal(await s.page.evaluate(() => window.__permissionCalls), 0);
     assert.equal(await s.page.evaluate(() => HomeScene.tilt.inspect().intent), false);
-    for (const endpoint of ['/api/relationship/status','/api/relationship/detail','/api/diary/list','/api/agent/unread-count','/api/feed/list','/api/feed/badge']) {
+    for (const endpoint of ['/api/relationship/status','/api/relationship/detail','/api/diary/list','/api/chat/unread','/api/feed/list','/api/feed/badge']) {
       assert.equal(privateRequests.filter(request => request.path === endpoint).length, 1, 'Exactly one restoration request: '+endpoint);
     }
     assert.equal(privateRequests.filter(request => request.path === '/api/auth/login').length, 1);

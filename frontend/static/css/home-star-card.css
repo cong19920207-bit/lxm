@@ -1,0 +1,31 @@
+.home-diary-slot { position: relative; display: flex; justify-content: center; flex: 1; min-width: 0; }
+.home-diary-slot .home-quick-icon { position: relative; }
+.home-diary-slot .home-quick-icon img { width: 26px; height: 26px; }
+.home-diary-dot { position: absolute; width: 7px; height: 7px; right: 0; top: 0; border-radius: 50%; background: #ff617f; }
+.home-diary-slot .home-module-note { position: absolute; top: 100%; z-index: 1; font-size: 10px; }
+.home-star-card {
+  box-sizing: border-box; flex: none; width: 100%; height: clamp(62px, 10svh, 82px);
+  display: flex; align-items: center; gap: 12px; padding: 10px 13px 10px 10px;
+  text-align: left; color: #f3f4f6; font: inherit; cursor: pointer;
+  border-radius: 22px; border: 1px solid rgba(168,85,247,.22);
+  background: rgba(26,16,48,.38); box-shadow: 0 4px 20px rgba(0,0,0,.18), 0 0 16px rgba(124,58,237,.1);
+}
+.home-star-card[hidden], .home-star-card [hidden], .home-diary-dot[hidden] { display: none; }
+.home-star-card:disabled { cursor: default; }
+.home-star-illustration { position: relative; height: 100%; aspect-ratio: 58/60; flex: none; }
+.home-star-art { display: block; width: 100%; height: 100%; object-fit: cover; object-position: right center;
+  border-radius: 12px; border: 1px solid rgba(212,180,235,.4); box-sizing: border-box; }
+.home-star-badge {
+  position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px;
+  display: grid; place-items: center; border-radius: 5px;
+  background: #fff8ed; box-shadow: 0 1px 3px rgba(35,22,16,.24);
+}
+.home-star-badge img { display: block; width: 14px; height: 14px; }
+.home-star-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 17px; color: #f3effa; }
+.home-star-copy strong { font-size: 15px; line-height: 21px; color: #f3f4f6; }
+.home-star-luck { display: flex; align-items: center; gap: 9px; white-space: nowrap; color: #dbcee9; font-size: 10px; line-height: 15px; }
+.home-star-color { display: inline-flex; align-items: center; gap: 4px; }
+.home-star-color i { width: 8px; height: 8px; border-radius: 50%; }
+.home-star-card .home-card-chevron { margin-left: auto; flex: none; }
+.home-star-fallback { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.home-star-account-retry { align-self: flex-end; color: #dbcee9; background: transparent; border: 0; cursor: pointer; }

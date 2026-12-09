@@ -85,7 +85,7 @@ const {chromium} = require(process.env.VOICE_PLAYWRIGHT_PATH || 'playwright');
     assert.equal(keys[0], keys[1], 'network retry must retain the idempotency key');
     await page.getByRole('button', {name: '取消'}).waitFor();
     await page.evaluate(() => {
-      const cancel = document.querySelector('.voice-entry-primary').onclick;
+      const cancel = document.querySelector('.voice-call-hangup').onclick;
       cancel(); cancel();
     });
     releaseCreate();

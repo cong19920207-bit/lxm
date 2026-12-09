@@ -10,6 +10,7 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
    '/static/js/voice-audio-transport.js':'frontend/static/js/voice-audio-transport.js',
    '/static/js/voice-microphone-worklet.js':'frontend/static/js/voice-microphone-worklet.js',
    '/static/css/voice-entry.css':'frontend/static/css/voice-entry.css',
+   '/static/images/avatar/default.png':'frontend/static/images/avatar/default.png',
    '/static/images/Index/Index.png':'frontend/static/images/Index/Index.png'};
   if(assets[req.url]){res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':'image/png');res.end(fs.readFileSync(assets[req.url]));return;}
   res.setHeader('Content-Type','text/html');res.end('<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="/static/css/voice-entry.css"><button onclick="VoiceEntry.begin()">发起通话</button><script src="/static/js/voice-playback.js"></script><script src="/static/js/voice-audio-transport.js"></script><script src="/static/js/voice-entry.js"></script>');
@@ -47,6 +48,9 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
   await send({type:'state',status:'connected',reconnect_timeout_ms:5000});
   await page.locator('.voice-entry.is-in-call').waitFor();
   assert.equal(await page.locator('.voice-entry-description').innerText(),'在听');
+  assert.equal(await page.locator('.voice-call-avatar').isVisible(),true);
+  assert.equal(await page.locator('.voice-speaking-bars').count(),0);
+  assert.equal(await page.locator('.voice-avatar-ripples').isVisible(),false);
   await send({type:'clock',duration_seconds:65});assert.equal(await page.locator('.voice-call-clock').innerText(),'01:05');
   await page.locator('.voice-call-mute').click();
   assert.equal(await page.locator('.voice-call-mute').getAttribute('aria-pressed'),'true');
@@ -56,19 +60,52 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
   await page.locator('.voice-call-mute').click();
   await send({type:'provider_event',metadata:{kind:'asr_final',reply_id:null},data:{text:'不应出现在页面上的转写'}});
   await page.waitForFunction(()=>document.querySelector('.voice-entry').dataset.callState==='thinking');
+  assert.equal(await page.locator('.voice-avatar-ripples').isVisible(),false);
   assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.voice-entry-description'),'::before').animationName),'none');
   assert.ok(!(await page.locator('body').innerText()).includes('不应出现在页面上的转写'));
   await page.screenshot({path:evidence+'step020-thinking.png'});
   await send({type:'audio',pcm_base64:Buffer.alloc(48000).toString('base64'),metadata:{reply_id:'r1'}});
   await page.waitForFunction(()=>document.querySelector('.voice-entry').dataset.callState==='speaking');
+  assert.equal(await page.locator('.voice-avatar-ripples').isVisible(),true);
+  assert.equal(await page.locator('.voice-avatar-ripples i').first().evaluate(n=>getComputedStyle(n).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const rings=await page.locator('.voice-avatar-ripples i').evaluateAll(nodes=>nodes.map(node=>{
+    const avatar=node.closest('.voice-call-avatar').getBoundingClientRect();
+    const bounds=node.getBoundingClientRect(), style=getComputedStyle(node);
+    const frames=node.getAnimations()[0].effect.getKeyframes();
+    return {centered:Math.abs(bounds.x+bounds.width/2-avatar.x-avatar.width/2)<1 &&
+      Math.abs(bounds.y+bounds.height/2-avatar.y-avatar.height/2)<1,
+      growth:frames.map(f=>CSSStyleValue.parse('transform', f.transform).toMatrix().a),
+      opacity:frames.map(f=>Number(f.opacity)),delay:style.animationDelay};
+  }));
+  assert.equal(rings.length,3);
+  assert.equal(new Set(rings.map(r=>r.delay)).size,3);
+  for(const ring of rings) {
+    assert.ok(ring.centered && ring.growth[0]===1 && ring.growth.at(-1)>1);
+    assert.ok(ring.opacity[0]>0 && ring.opacity.at(-1)===0);
+  }
   await page.screenshot({path:evidence+'step020-speaking.png'});
+  await page.emulateMedia({reducedMotion:'reduce'});
   await send({type:'stop_playback',reply_id:'r1'});
   await page.waitForFunction(()=>document.querySelector('.voice-entry').dataset.callState==='listening');
+  assert.equal(await page.locator('.voice-avatar-ripples').isVisible(),false);
   assert.ok(await page.evaluate(()=>testSockets[0].sent.some(f=>f.type==='client_barge_in')));
   assert.ok(!await page.evaluate(()=>testSockets[0].sent.some(f=>f.type==='client_reply_playback_completed')));
+  const ripples=page.locator('.voice-avatar-ripples');
+  // A gap in one reply must clear the visual even before TTS completion arrives.
+  for(let part=0;part<2;part++) {
+    await send({type:'audio',pcm_base64:Buffer.alloc(24000).toString('base64'),metadata:{reply_id:'r2'}});
+    await ripples.waitFor({state:'visible'});
+    if(part===1) await send({type:'provider_event',metadata:{kind:'tts_finished',reply_id:'r2'}});
+    await ripples.waitFor({state:'hidden',timeout:2000});
+  }
+  await page.getByText('在听',{exact:true}).waitFor();
   await page.locator('.voice-call-mute').click();
+  await send({type:'audio',pcm_base64:Buffer.alloc(96000).toString('base64'),metadata:{reply_id:'before-reconnect'}});
+  await ripples.waitFor({state:'visible'});
   await page.evaluate(()=>{testSockets[0].readyState=3;testSockets[0].onclose();});
   await page.waitForFunction(()=>testSockets.length===2);
+  assert.equal(await ripples.isVisible(),false);
   assert.ok(await page.evaluate(()=>testSockets[1].url.endsWith('/reconnect-stream')));
   await send({type:'state',status:'connected',reconnected:true,reconnect_timeout_ms:5000});
   await page.waitForFunction(()=>document.querySelector('.voice-entry').dataset.callState==='listening');
@@ -76,8 +113,11 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
   assert.equal(await page.evaluate(()=>testStreams.length),1);assert.equal(createRequests,1);assert.equal(reconnectRequests,1);
   const bounds=await page.locator('.voice-call-controls').boundingBox();assert.ok(bounds.y+bounds.height<=874-20);
   await page.screenshot({path:evidence+'step020-listening.png'});
+  await send({type:'audio',pcm_base64:Buffer.alloc(96000).toString('base64'),metadata:{reply_id:'before-hangup'}});
+  await ripples.waitFor({state:'visible'});
   await page.locator('.voice-call-hangup').dblclick();
   await page.getByRole('heading',{name:'通话已结束'}).waitFor();
+  assert.equal(await ripples.isVisible(),false);
   assert.equal(endRequests,1);assert.equal(await page.locator('.voice-call-clock').innerText(),'01:13');
   assert.equal(await page.locator('.voice-entry-description').innerText(),'就先聊到这');
   assert.equal(await page.locator('.voice-call-controls').isVisible(),false);
@@ -89,7 +129,7 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
     [true,'ended','provider_error','通话暂时中断，请稍后再试'],
     [true,'ended','system_error','通话暂时中断，请稍后再试'],
     [false,'missed','character_missed','她现在可能不方便']]) {
-    await page.getByRole('button',{name:'关闭通话'}).click();
+    await page.getByRole('button',{name:'回到首页'}).click();
     result={...result,status,end_reason:reason,has_connected:connected,duration_seconds:connected?7:0,end_message:copy};
     const previous=await page.evaluate(()=>testSockets.length);
     await page.getByRole('button',{name:'发起通话'}).click();
@@ -105,7 +145,7 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
     assert.equal(await page.locator('.voice-entry-description').innerText(),copy);
     assert.equal(await page.locator('.voice-call-clock').isVisible(),connected);
   }
-  await page.getByRole('button',{name:'关闭通话'}).click();
+  await page.getByRole('button',{name:'回到首页'}).click();
   result={...result,status:'cancelled',end_reason:'user_cancel',show_end_page:false,has_connected:false};
   const previous=await page.evaluate(()=>testSockets.length);
   await page.getByRole('button',{name:'发起通话'}).click();await page.waitForFunction(n=>testSockets.length>n,previous);
@@ -144,7 +184,7 @@ const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/
   const afterBack=await page.evaluate(()=>testSockets.length);
   await page.getByRole('button',{name:'发起通话'}).click();
   await page.waitForFunction(n=>testSockets.length>n,afterBack);
-  await page.getByRole('button',{name:'关闭通话'}).click();
+  await page.getByRole('button',{name:'取消'}).click();
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({status:'passed',scope:'production H5 + real Chrome audio, controlled media/HTTP/socket',createRequests,reconnectRequests,endRequests,errors}));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}

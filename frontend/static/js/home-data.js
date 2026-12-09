@@ -109,7 +109,15 @@
       if (!same(snapshot,auth())) changeAuth()
       else start(snapshot.token ? ['feedList','feedBadge'] : ['feedList'])
     }
-    const onShow = () => { for (const batch of [...batches]) deadline(batch); if(!same(snapshot,auth())) changeAuth() }
+    const onShow = event => {
+      for (const batch of [...batches]) deadline(batch)
+      if (!same(snapshot,auth())) changeAuth()
+      else if (event.persisted && snapshot.token) {
+        // The first page may have changed while the diary was open.
+        const pending = [...batches].find(batch => batch.pending.has('diary'))
+        Promise.resolve(pending?.promise).then(() => start(['diary']))
+      }
+    }
     const stopUnread = ChatUnread.watch(async refreshAfterPending => {
       const owner = auth()
       if (!owner.token) return

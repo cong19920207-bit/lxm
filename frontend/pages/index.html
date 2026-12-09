@@ -618,8 +618,12 @@
       font-size: 16px;
     }
 
-    .home-card-icon--feed,
     .home-card-icon--diary {
+      width: 44px;
+      height: 44px;
+    }
+
+    .home-card-icon--feed {
       width: 44px;
       height: 44px;
       border-radius: 14px;
@@ -630,8 +634,7 @@
       padding: 0;
     }
 
-    .home-card-icon--feed img,
-    .home-card-icon--diary img {
+    .home-card-icon--feed img {
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -1338,6 +1341,7 @@
     }
   </style>
   <link rel="stylesheet" href="/static/css/home-scene.css">
+  <link rel="stylesheet" href="/static/css/home-star-card.css">
 </head>
 <body class="h5-skin home-scene-page">
   <div id="home-loading-screen" class="home-loading-screen" aria-live="polite" aria-busy="true">
@@ -1481,12 +1485,15 @@
               </span>
               <span>语音通话</span>
             </button>
-            <button type="button" class="home-quick-btn" onclick="handleHomeQuickAction('xingyu')" data-star-entry disabled>
-              <span class="home-quick-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 2.8 6.8L22 12l-7.2 3.2L12 22l-2.8-6.8L2 12l7.2-3.2Z"/></svg>
-              </span>
-              <span>每日星语</span>
-            </button>
+            <div class="home-diary-slot">
+              <button type="button" class="home-quick-btn" onclick="goHomeDiary()">
+                <span class="home-quick-icon" aria-hidden="true">
+                  <img src="/static/images/Index/home-diary-quick.png" width="26" height="26" alt="">
+                  <i class="home-diary-dot" hidden></i>
+                </span>
+                <span>她的日记</span>
+              </button>
+            </div>
             <button type="button" class="home-quick-btn" onclick="handleHomeQuickAction('memory')">
               <span class="home-quick-icon" aria-hidden="true">
                 <img src="/static/images/chat/icon-memory-nebula.png" alt="">
@@ -1533,31 +1540,13 @@
             </div>
           </article>
 
-          <article class="home-preview-card home-glass-card home-diary-card home-enter-item" style="--enter-delay: 0.42s" role="button" tabindex="0" onclick="goHomeDiary()" onkeydown="if(event.key==='Enter'||event.key===' '){goHomeDiary()}">
-            <div class="home-card-icon home-card-icon--diary" aria-hidden="true">
-              <img src="/static/images/Index/home-diary-icon.png" alt="" width="44" height="44">
-            </div>
-            <div class="home-card-body">
-              <div class="home-card-title-row">
-                <h3 class="home-card-title">她的日记</h3>
-                <span class="home-card-badge" id="diary-new" style="display:none">NEW</span>
-              </div>
-              <p class="home-card-sub">记录她的心情和生活</p>
-            </div>
-            <div class="home-card-right">
-              <div class="home-card-right-text">
-                <p class="home-card-preview" id="diary-preview">今天记录点什么好呢...</p>
-                <div class="home-card-meta-row">
-                  <p class="home-card-meta" id="diary-time"></p>
-                  <span class="home-card-lock" id="diary-lock" style="display:none" aria-label="未解锁">🔒</span>
-                </div>
-              </div>
-              <div class="home-card-thumb">
-                <img src="/static/images/home-thumbnails/v2/diary_1.1ff65a5fb6c1.webp" alt="" loading="lazy">
-              </div>
-              <span class="home-card-chevron" aria-hidden="true">›</span>
-            </div>
-          </article>
+          <button type="button" class="home-star-card home-glass-card home-enter-item" style="--enter-delay: 0.42s" data-star-entry disabled>
+            <span class="home-star-copy">
+              <strong>每日星语</strong>
+              <span>正在读取今日星语…</span>
+            </span>
+            <span class="home-card-chevron" aria-hidden="true">›</span>
+          </button>
         </div>
 
         <div class="action-section home-enter-item" style="--enter-delay: 0.6s">
@@ -1592,7 +1581,6 @@
   <script src="/static/js/voice-entry.js?v=20260928-call-results"></script>
   <script>
     const LEVEL_NAMES = ['陌生', '朋友', '亲密', '知己']
-    const DIARY_PLACEHOLDER = '今天记录点什么好呢...'
     const HOME_LOADER_KEY = 'lxm_home_loader_done'
     const LOADER_MIN_MS = 3000
     const LOADER_HOLD_MS = 500
@@ -1604,7 +1592,7 @@
     const STATIC_ASSETS = [
       '/static/images/home-scene/v4/background.c094490a4d8e.webp',
       '/static/images/Index/home-feed-icon.png',
-      '/static/images/Index/home-diary-icon.png',
+      '/static/images/Index/home-diary-icon.svg',
     ]
 
     const HOME_AVATAR_MAP = {
@@ -1984,36 +1972,11 @@
       progressFill.style.width = percent + '%'
     }
 
-    function renderDiaryPreview(items, level) {
-      const previewEl = document.getElementById('diary-preview')
-      const timeEl = document.getElementById('diary-time')
-      const newEl = document.getElementById('diary-new')
-      const lockEl = document.getElementById('diary-lock')
-      if (!previewEl) return
-
-      previewEl.textContent = DIARY_PLACEHOLDER
-
-      if (lockEl) {
-        lockEl.dataset.lockState = level == null ? 'unknown' : (level === 0 ? 'locked' : 'unlocked')
-        lockEl.textContent = level == null ? '…' : '🔒'
-        lockEl.setAttribute('aria-label', level == null ? '解锁状态待确认' : '尚未解锁')
-        lockEl.style.display = level == null || level === 0 ? 'inline' : 'none'
-      }
-
-      if (!items || items.length === 0) {
-        if (timeEl) timeEl.textContent = ''
-        if (newEl) newEl.style.display = 'none'
-        return
-      }
-
-      const item = items[0]
-      if (timeEl) {
-        const rel = formatTime(item.created_at)
-        timeEl.textContent = rel ? '刚刚写下 · ' + rel : '—'
-      }
-      if (newEl) {
-        newEl.style.display = item.is_read === false ? 'inline-block' : 'none'
-      }
+    function renderDiaryDot(items) {
+      const dot = document.querySelector('.home-diary-dot')
+      dot.hidden = items?.[0]?.is_read !== false
+      const button = dot.closest('button')
+      button.setAttribute('aria-label', dot.hidden ? '她的日记' : '她的日记，有未读日记')
     }
 
     function renderRelationshipPreview(d) {
@@ -2056,7 +2019,7 @@
       renderRelationshipPreview({ level: 0, level_name: LEVEL_NAMES[0] })
       renderTopBarIntimacy({ current_growth: 0, next_threshold: 200, progress_percent: 0 })
       renderVisitorKnownDays()
-      renderDiaryPreview([], 0)
+      renderDiaryDot([])
       hideUnreadBadge()
       renderFeedReplyPill(0)
       renderFeedFooter(0)
@@ -2089,7 +2052,9 @@
     }
 
     function goHomeDiary() {
-      if (homeAuthMode === 'visitor' || !HomeStartup.auth().token) {
+      const auth = HomeStartup.auth()
+      if (!auth.known) { pendingDiaryClick = true; return }
+      if (!auth.token) {
         openHomeLoginModal()
         return
       }
@@ -2097,7 +2062,6 @@
     }
 
     function handleHomeQuickAction(action) {
-      if (action === 'xingyu') { location.href = '/pages/xingyu.html'; return }
       if (homeAuthMode === 'visitor' || !HomeStartup.auth().token) {
         openHomeLoginModal()
         return
@@ -2185,9 +2149,9 @@
 
     let homeDataController = null
     let homeRelationshipLevel = null
-    let homeDiaryItems = null
+    let pendingDiaryClick = false
     const homeModuleLabels = { relationship:'关系', days:'陪伴天数', diary:'日记', unread:'消息', feedList:'动态', feedBadge:'动态提醒' }
-    const homeModuleTargets = { relationship:'.bar-right', days:'.home-top-meta', diary:'.home-diary-card .home-card-body', unread:'.home-chat-btn-wrap', feedList:'.home-feed-head-text', feedBadge:'.home-feed-footer' }
+    const homeModuleTargets = { relationship:'.bar-right', days:'.home-top-meta', diary:'.home-diary-slot', unread:'.home-chat-btn-wrap', feedList:'.home-feed-head-text', feedBadge:'.home-feed-footer' }
     function renderHomeModuleState(key, state) {
       let note = document.querySelector('[data-home-module="' + key + '"]')
       if (!note) {
@@ -2197,7 +2161,7 @@
         note.dataset.homeModule = key; note.setAttribute('aria-live','polite'); target.appendChild(note)
       }
       note.dataset.state = state.status; note.replaceChildren()
-      if (state.status === 'pending' && !state.data) note.textContent = homeModuleLabels[key] + '加载中…'
+      if (state.status === 'pending' && !state.data && key !== 'diary') note.textContent = homeModuleLabels[key] + '加载中…'
       else if (state.status === 'unknown') note.textContent = '登录状态暂不可用'
       else if (state.status === 'error') {
         note.append(homeModuleLabels[key] + (state.data ? '更新失败 ' : '暂时未加载 '))
@@ -2208,7 +2172,8 @@
       note.hidden = !note.childNodes.length
     }
     function resetHomeData(auth) {
-      homeRelationshipLevel = null; homeDiaryItems = null
+      homeRelationshipLevel = null
+      if (auth.known && pendingDiaryClick) { pendingDiaryClick = false; queueMicrotask(goHomeDiary) }
       if (auth.known && !auth.token) { renderVisitorHome(); return }
       homeAuthMode = auth.token ? 'authenticated' : 'unknown'; homeVisitorRendered = false
       const avatarAuth = HomeStartup.auth()
@@ -2218,7 +2183,7 @@
       document.getElementById('progress-fill').style.width = '0%'
       document.getElementById('status-text').textContent = DEFAULT_STATUS_TEXT
       document.getElementById('known-days').textContent = '—'
-      renderDiaryPreview([],null); hideUnreadBadge()
+      renderDiaryDot([]); hideUnreadBadge()
       renderFeedPreview([]); renderFeedReplyPill(0); renderFeedFooter(0)
       window.__feedBadge = {unread:0,hasNew:false,newCount:0}
     }
@@ -2229,9 +2194,8 @@
         document.getElementById('status-text').textContent = resolveStatusText(data)
         renderTopBarIntimacy(data); renderRelationshipPreview(data)
         HomeStartup.storage('localStorage','setItem','relationship_level',homeRelationshipLevel)
-        renderDiaryPreview(homeDiaryItems || [],homeRelationshipLevel)
       } else if (key === 'days') renderKnownDays(data.milestones)
-      else if (key === 'diary') { homeDiaryItems = data.items || []; renderDiaryPreview(homeDiaryItems,homeRelationshipLevel) }
+      else if (key === 'diary') renderDiaryDot(data.items)
       else if (key === 'unread') renderUnreadBadge({code:0,data})
       else if (key === 'feedList') renderFeedPreview(data.posts || [])
       else if (key === 'feedBadge') {
@@ -2263,7 +2227,11 @@
       const img = document.getElementById(id)
       if (img && img.complete && !img.naturalWidth) homeAvatarFallback(img)
     }
-    import('/static/js/daily-star/scope.js').then(({ updateEntry }) => updateEntry(document))
+    import('/static/js/daily-star/home-card.js').then(({ mountStarCard }) => {
+      const controller = new AbortController()
+      window.addEventListener('pagehide', event => { if (!event.persisted) controller.abort() })
+      mountStarCard(document, {signal: controller.signal, navigate: path => location.assign(path)})
+    })
     initHomePage()
     consumeLoginModalSignal({ onSuccess: refreshHomeAfterLogin })
   </script>

@@ -31,7 +31,7 @@ function harness() {
   vm.runInNewContext(source,context);
   return {context,nodes,pending,requests,sockets,tracks,events,
     resolve(){pending.shift()({status:200,ok:true,json:async()=>({code:0,data:{call_id:'call-'+requests.length,call_ticket:'test'}})})},
-    close(){nodes.get('.voice-entry-close').onclick()}};
+    close(){nodes.get('.voice-call-hangup').onclick()}};
 }
 (async()=>{
   const h=harness();

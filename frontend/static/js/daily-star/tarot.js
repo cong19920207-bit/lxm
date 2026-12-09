@@ -1,6 +1,6 @@
 import { art } from './art.js';
 import { historyTabs, pagination } from './public.js';
-import { dateLabel, dateLine, historyRow, icon, illustration, reading } from './tarot-card.js';
+import { dateLabel, dateLine, historyRow, icon, illustration, reading, revealCard } from './tarot-card.js';
 import { element, button, session, signs } from './view.js';
 
 const recordId = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -46,9 +46,17 @@ function state(heading, message, actionText, action, openHistory) {
 
 function undrawn(v, today, draw, openHistory) {
   const section = element('section', null, 'tarot-draw');
+  const figure = illustration(v, today, true, v.reload);
+  if (today.card_back) {
+    const flip = button('', draw, 'tarot-card-trigger');
+    flip.setAttribute('aria-label', '翻开今日塔罗牌');
+    figure.append(flip);
+  }
+  const hint = element('p', '轻点牌面或下方按钮，每天可抽一张。');
+  hint.setAttribute('role', 'status');
   section.append(dateLine(today.date || v.scope.date), element('h2', '今日塔罗', 'tarot-title'),
-    illustration(v, today, true, v.reload), element('h3', '翻开今天的一点灵感'),
-    element('p', '每天可以抽取一张牌。'), button('抽取今日卡牌', draw, 'tarot-primary'), historyLink(openHistory));
+    figure, element('h3', '翻开今天的一点灵感'), hint,
+    button('抽取今日卡牌', draw, 'tarot-primary'), historyLink(openHistory));
   return section;
 }
 
@@ -81,7 +89,7 @@ export async function tarot(v) {
   function showState(...options) {
     pageView.show('state', state(...options));
   }
-  function showReading(record, inHistory, action) {
+  function showReading(record, inHistory, action, drawView) {
     const snapshot = inHistory && record.date !== v.scope.date;
     if (inHistory) header(snapshot ? '塔罗快照 · ' + dateLabel(record.date) : '每日星语 · 塔罗', snapshot);
     if (!record.available) {
@@ -93,10 +101,14 @@ export async function tarot(v) {
     const link = button(snapshot ? '返回塔罗历史' : '查看塔罗历史', openHistory, 'tarot-secondary');
     foot.append(link);
     section.append(foot);
-    pageView.show('reading', section);
-    const meaning=section.querySelector('.tarot-meaning p');
-    if(inHistory)v.observe(meaning,'tarot_record');
-    if(action)v.observe(meaning,action);
+    function display() {
+      pageView.show('reading', section);
+      const meaning = section.querySelector('.tarot-meaning p');
+      if (inHistory) v.observe(meaning, 'tarot_record');
+      if (action) v.observe(meaning, action);
+    }
+    if (drawView) return revealCard(v, drawView, section, display);
+    display();
   }
   async function loadRecord(id) {
     if (!recordId.test(id)) throw new Error('这条记录暂不可用');
@@ -173,11 +185,11 @@ export async function tarot(v) {
   function uncertain() {
     showState('抽牌结果尚未确认', '核对上次抽牌后，即可查看这次的结果。', '核对上次抽牌', draw, openHistory);
   }
-  function showToday(record, readingAction) {
+  function showToday(record, readingAction, drawView) {
     if (record.state === 'drawn') {
       clearAttempt(attempt);
       attempt = null;
-      showReading(record, false, readingAction);
+      return showReading(record, false, readingAction, drawView);
     } else if (record.state === 'cleared') {
       clearAttempt(attempt);
       attempt = null;
@@ -194,13 +206,19 @@ export async function tarot(v) {
   async function draw() {
     if (submitting || !v.current()) return;
     submitting = true;
+    const drawView = pageView.content.querySelector('.tarot-draw');
+    if (drawView) {
+      drawView.setAttribute('aria-busy', 'true');
+      drawView.querySelectorAll('.tarot-card-trigger, .tarot-primary').forEach(control => { control.disabled = true; });
+      drawView.querySelector('[role="status"]').textContent = '正在翻开今天的牌…';
+    }
     try {
       attempt ||= {date:v.scope.date, id:crypto.randomUUID()};
       session(key, JSON.stringify(attempt));
       const result = await v.private('me/tarot', {
         method:'POST', body:{...v.owner, page_date:attempt.date, request_id:attempt.id}
       });
-      if (v.current()) showToday(result, result.id===attempt.id?'interpretation':null);
+      if (v.current()) await showToday(result, result.id===attempt.id?'interpretation':null, drawView);
     } catch (e) {
       if (!v.current() || e.name === 'AbortError') return;
       if (e.code === 10901) {

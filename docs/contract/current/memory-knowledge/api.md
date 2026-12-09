@@ -18,7 +18,7 @@
 > **H5 展示（2026-07-12 · 以页面实况为准）**：**`frontend/pages/memory.html`**（`body.memory-nebula-page`）为 **Three.js 真 3D 记忆星云**，**不**改本模块 HTTP/库表。
 >
 > - **脚本**：`/static/js/api.js` → **`three.min.js`（r149）** → **`three-line2.js`** → **`memory-connection-layer.js`** → **`memory-nebula.js`**
-> - **顶栏**：返回（优先 `history.back` 当 referrer 为 index/chat，否则 → `/pages/chat.html`）；主标题 **「记忆星云」**；副标题 **`#nebula-count-subtitle`**「**N 颗记忆星体**」；右上 **`#nebula-tip`** 说明 Toast；**`#nebula-count-num`** 为 **hidden** 兼容锚点（可见计数以 subtitle 为准）
+> - **顶栏**：独立 H5 和 AppShell 共用星语的返回按钮、角色头像和圆形说明按钮样式。返回（优先 `history.back` 当 referrer 为 index/chat，否则 → `/pages/chat.html`）；主标题 **「记忆星云」**；副标题 **`#nebula-count-subtitle`**「**N 颗记忆星体**」；右上 **`#nebula-tip`** 说明 Toast；**`#nebula-count-num`** 为 **hidden** 兼容锚点（可见计数以 subtitle 为准）
 > - **场景**：全屏背景图 **`/static/images/memory-nebula/nebula-bg.jpg`** + WebGL；中心恒星贴图 **`core-star.png`**（节点 id **`core-memory`**）；卫星贴图按 `key` 首段分桶（teal/green/purple/pink/gold）；装饰背景星点 + 轨道环；**`MemoryConnectionLayer`** 绘制默认/选中关系线（Line2）
 > - **交互**：自动慢转（`prefers-reduced-motion` 关闭）；单指环视；双指远近（半径 clamp **6～28**）；点选打开底部详情卡；**回到中心**；点选后选中高亮 + 关系线激活
 > - **详情卡**：分类「她记得 · …」；标题 **`titleFromValue(value)`**（**不展示 key**）；正文 `value||content`；来源「来自你们的对话」；角标「长期记忆」。点中心核 →「她记得 · 记忆总览」+ 记忆条数文案

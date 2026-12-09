@@ -1,11 +1,12 @@
 (() => {
   'use strict';
   class VoiceAudioTransport {
-    constructor({context, send, onState = () => {}, resources = window.AppShell?.resources}) {
+    constructor({context, send, onState = () => {}, onActivity, resources = window.AppShell?.resources}) {
       this.context = context; this.send = send; this.onState = onState; this.closed = false; this.started = false; this.paused = false;
       this.playback = null; this.microphone = null; this.source = null;
       this.track = null; this.muted = false; this.reportMic = () => {};
       this.resources = resources;
+      this.onActivity = onActivity;
       this.versionRequired = !!window.AppShell || resources !== undefined;
     }
     async start(callId, stream) {
@@ -20,7 +21,7 @@
       if (this.closed) return;
       await this.context.audioWorklet.addModule(workletURL);
       if (this.closed) return;
-      this.playback = new window.VoicePlaybackOutput({callId, context: this.context, send: this.send, onState:this.onState});
+      this.playback = new window.VoicePlaybackOutput({callId, context: this.context, send: this.send, onState:this.onState, onActivity:this.onActivity});
       this.source = this.context.createMediaStreamSource(stream);
       this.microphone = new AudioWorkletNode(this.context, 'voice-microphone', {numberOfInputs:1,numberOfOutputs:0});
       this.microphone.port.onmessage = event => {

@@ -61,6 +61,14 @@ body.xingyu-page {
 .daily-star :where(button, a, input, textarea, select):focus-visible { outline: 2px solid #946aab; outline-offset: 3px; }
 .daily-star [hidden] { display: none !important; }
 
+.daily-star:is(
+  [data-view="home"], [data-view="detail"], [data-view="history"], [data-view="history-detail"], .star-tarot-page
+) .star-bar-action {
+  width: 44px;
+  border-radius: 50%;
+  justify-self: end;
+}
+
 .star-tarot-page .star-bar {
   --bar-surface: rgb(45 41 68 / 76%);
   --bar-line: #49415f;

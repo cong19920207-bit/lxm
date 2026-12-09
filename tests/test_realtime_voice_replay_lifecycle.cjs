@@ -99,7 +99,11 @@ function harness(handler) {
   let hangingPending = true;
   const hanging = harness(url => url === '/api/voice/calls' ? ok({call_id: 'original', call_ticket: 'ticket'})
     : url.endsWith('/end') ? ok({cleanup_pending: hangingPending}) : ok(terminal()));
-  await hanging.begin(); await hanging.hangup();
+  await hanging.begin();
+  hanging.sockets[0].onmessage({data: JSON.stringify({v: 1, type: 'state', status: 'connected', reconnect_timeout_ms: 5000})});
+  await tick();
+  assert.equal(hanging.nodes.get('.voice-entry-description').textContent, '在听');
+  await hanging.hangup();
   hanging.sockets[0].onmessage({data: JSON.stringify({v: 1, type: 'state', status: 'ended'})});
   await tick(); await hanging.begin();
   assert.equal(hanging.nodes.get('.voice-entry-primary').textContent, '重新检查');

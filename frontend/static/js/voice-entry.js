@@ -3,7 +3,7 @@
   'use strict';
   function create(pageContext = null) {
   const services = pageContext?.services, documentAudio = services?.audio, owners = services?.voice
-  let disposed = false, callRequestIdentity = null, crisisResize = null, delayTimers = new Map()
+  let disposed = false, callRequestIdentity = null, delayTimers = new Map()
   const pageValid = () => !disposed && (!pageContext || pageContext.valid())
   const live = () => pageValid() && (!callRequestIdentity || callRequestIdentity.current())
   const rejectStale = () => Object.assign(new Error('通话归属已失效'), {name:'StaleRequestError'})
@@ -24,7 +24,7 @@
     network: ['暂时没有收到结果', '可以重新检查，本次请求会沿用原来的编号。'],
     default: ['暂时无法接通', '请稍后再试，或先回聊天找她。'],
   };
-  let panel, title, description, primary, secondary, closeButton, guide, clockLabel, controls, muteButton, outputButton, hangupButton;
+  let panel, title, description, primary, secondary, homeButton, guide, clockLabel, controls, muteButton, outputButton, hangupButton;
   let attempt = null, stream = null, socket = null, heartbeat = null, audio = null;
   let busy = false, closed = true, callId = null, seq = 0, returnFocus = null;
   let hasConnected = false, reconnecting = false, reconnectWindowMs = 0, reconnectDeadline = null, recoveryRun = null;
@@ -139,12 +139,16 @@
     panel.className = 'voice-entry'; panel.hidden = true;
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-labelledby', 'voice-entry-title');
-    panel.innerHTML = `<button class="voice-entry-close" type="button" aria-label="关闭通话">×</button>
-      <time class="voice-call-clock" hidden aria-label="已通话">00:00</time>
+    panel.tabIndex = -1;
+    panel.innerHTML = `<time class="voice-call-clock" hidden aria-label="已通话">00:00</time>
       <div class="voice-entry-card"><p class="voice-entry-label">林小梦 · 语音通话</p>
+      <span class="voice-call-avatar" aria-hidden="true">
+        <span class="voice-avatar-ripples"><i></i><i></i><i></i></span>
+      </span>
       <h1 id="voice-entry-title"></h1><p class="voice-entry-description" aria-live="polite"></p>
       <div class="voice-entry-guide" hidden>在浏览器的网站权限中允许麦克风。如果系统权限也被关闭，请在系统设置中允许浏览器访问麦克风，然后回来重新检测。</div>
-      <button class="voice-entry-primary" type="button"></button><button class="voice-entry-secondary" type="button"></button></div>
+      <div class="voice-entry-actions"><button class="voice-entry-primary" type="button"></button>
+        <button class="voice-entry-secondary" type="button"></button><button class="voice-entry-home" type="button" hidden>回到首页</button></div></div>
       <div class="voice-call-controls" hidden role="group" aria-label="通话控制">
         <button class="voice-call-mute" type="button" aria-pressed="false"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2Z"/></svg></span><b>静音</b></button>
         <button class="voice-call-hangup" type="button"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9Z"/></svg></span><b>挂断</b></button>
@@ -154,15 +158,13 @@
     crisisBanner = document.createElement('p');
     crisisBanner.className = 'voice-crisis-banner'; crisisBanner.hidden = true;
     crisisBanner.setAttribute('role', 'status'); panel.appendChild(crisisBanner);
-    crisisResize = new ResizeObserver(() => panel.style.setProperty('--voice-crisis-height', crisisBanner.getBoundingClientRect().height + 'px')); crisisResize.observe(crisisBanner);
     title = panel.querySelector('h1'); description = panel.querySelector('.voice-entry-description');
     primary = panel.querySelector('.voice-entry-primary'); secondary = panel.querySelector('.voice-entry-secondary');
-    closeButton = panel.querySelector('.voice-entry-close'); guide = panel.querySelector('.voice-entry-guide');
+    homeButton = panel.querySelector('.voice-entry-home'); guide = panel.querySelector('.voice-entry-guide');
     clockLabel = panel.querySelector('.voice-call-clock'); controls = panel.querySelector('.voice-call-controls');
     muteButton = panel.querySelector('.voice-call-mute'); outputButton = panel.querySelector('.voice-call-output');
     hangupButton = panel.querySelector('.voice-call-hangup');
-    closeButton.onclick = () => hasConnected && !callFinished && !closed ? hangup() : close();
-    hangupButton.onclick = hangup;
+    homeButton.onclick = close;
     muteButton.onclick = () => {
       if (endingRequest || !audio) return;
       try {
@@ -183,9 +185,14 @@
       finally { if (!closed) outputButton.disabled = !audio?.supportsOutputSelection(); }
     };
     panel.addEventListener('keydown', event => {
-      if (event.key === 'Escape') { event.preventDefault(); closeButton.onclick(); }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (hasConnected && !callFinished && !closed) hangup();
+        else close();
+      }
       if (event.key === 'Tab') {
         const buttons = [...panel.querySelectorAll('button')].filter(b => !b.hidden && !b.disabled && b.getClientRects().length > 0);
+        if (!buttons.length) { event.preventDefault(); panel.focus(); return; }
         const first = buttons[0], last = buttons[buttons.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
@@ -194,12 +201,40 @@
   }
   function show(head, text, label, action, secondLabel = '暂时不用', secondAction = close) {
     if (returningToChat || !live()) return;
-    elements(); panel.hidden = false; panel.classList.remove('is-in-call'); controls.hidden = true; clockLabel.hidden = true;
+    elements();
+    const newSheet = panel.hidden || title.textContent !== head;
+    panel.hidden = false;
+    panel.classList.remove('is-in-call', 'is-calling', 'is-playing-audio');
+    delete panel.dataset.callState;
+    controls.hidden = clockLabel.hidden = true;
     title.textContent = head; description.textContent = text;
     guide.hidden = true; primary.textContent = label; primary.onclick = action;
     primary.hidden = !label; primary.disabled = !action; primary.removeAttribute('aria-busy');
-    secondary.disabled = false; closeButton.disabled = false;
+    secondary.disabled = false; homeButton.disabled = false;
     secondary.textContent = secondLabel; secondary.onclick = secondAction; secondary.hidden = !secondLabel;
+    homeButton.hidden = action === close || (!!secondLabel && secondAction === close);
+    focusAvailable([primary, secondary, homeButton], newSheet);
+  }
+  function focusAvailable(buttons, reset = false) {
+    const enabled = buttons.filter(button => !button.hidden && !button.disabled);
+    if (reset || !enabled.includes(document.activeElement)) (enabled[0] || panel).focus();
+  }
+  function showCalling(status) {
+    if (returningToChat || !live()) return;
+    elements();
+    panel.hidden = false;
+    panel.classList.remove('is-in-call', 'is-playing-audio');
+    panel.classList.add('is-calling');
+    delete panel.dataset.callState;
+    title.textContent = '林小梦';
+    description.textContent = status;
+    guide.hidden = primary.hidden = secondary.hidden = homeButton.hidden = clockLabel.hidden = true;
+    controls.hidden = false;
+    muteButton.hidden = outputButton.hidden = true;
+    hangupButton.disabled = false;
+    hangupButton.querySelector('b').textContent = '取消';
+    hangupButton.onclick = close;
+    focusAvailable([hangupButton]);
   }
   function blocked(reason) {
     busy = false; releaseMic();
@@ -327,10 +362,10 @@
         if (frame.type === 'provider_event' && frame.metadata.kind === 'asr_final' && !audio?.isPlaying()) renderCallState('thinking');
         return;
       }
-      if (frame.status === 'deciding') show('正在呼叫林小梦', '正在等待回应…', '取消', close, '');
+      if (frame.status === 'deciding') showCalling('正在呼叫林小梦');
       if (frame.status === 'ringing') {
-        if (frame.phase === 'connecting') show('林小梦', '正在接通', '取消', close, '');
-        else show('正在等待她接听', '稍等，她正在准备接听。', '取消', close, '');
+        if (frame.phase === 'connecting') showCalling('正在接通');
+        else showCalling('正在等待她接听');
       }
       if (frame.status === 'reconnecting') { audio?.pause(); renderCallState('reconnecting'); }
       if (frame.status === 'connected') {
@@ -371,19 +406,21 @@
   function renderCallState(state) {
     if (!live() || closed || callFinished || !hasConnected || endingRequest) return;
     if (visibleCallState === state && panel.classList.contains('is-in-call')) return;
-    const moveFocus = state === 'reconnecting' && [muteButton, outputButton].includes(document.activeElement);
+    panel.classList.remove('is-calling');
     visibleCallState = state;
     panel.classList.add('is-in-call'); panel.dataset.callState = state;
     title.textContent = '林小梦';
     description.textContent = {listening:'在听',thinking:'想一下',speaking:'正在说',reconnecting:'正在重新连接…'}[state] || '在听';
-    primary.hidden = true; secondary.hidden = true; controls.hidden = false; clockLabel.hidden = false;
+    primary.hidden = secondary.hidden = homeButton.hidden = true; controls.hidden = false; clockLabel.hidden = false;
     muteButton.hidden = state === 'reconnecting'; outputButton.hidden = state === 'reconnecting';
     muteButton.disabled = !audio || !audio.track || audio.track.readyState !== 'live';
     outputButton.disabled = !audio?.supportsOutputSelection();
     outputButton.title = outputButton.disabled ? '当前浏览器的音频输出由设备控制' : '选择音频输出设备';
     if (outputButton.disabled) outputButton.querySelector('b').textContent = '设备控制';
     hangupButton.disabled = false;
-    if (moveFocus) hangupButton.focus();
+    hangupButton.querySelector('b').textContent = '挂断';
+    hangupButton.onclick = hangup;
+    focusAvailable([muteButton, hangupButton, outputButton]);
   }
   function renderResult(data) {
     if (!live() || closed || cleanupUnconfirmed) return;
@@ -395,8 +432,11 @@
     clearInterval(heartbeat); releaseMic();
     socket?.close(); socket = null; busy = false; attempt = null;
     const head = data.status === 'missed' ? '她这次没有接听' : data.has_connected ? '通话已结束' : '暂时无法接通';
-    show(head, data.end_message || head, '返回聊天', returnToChat,
-      data.status === 'failed' && !data.has_connected ? '重新尝试' : '', begin);
+    if (data.status === 'failed' && !data.has_connected) {
+      show(head, data.end_message || head, '重新尝试', begin, '返回聊天', returnToChat);
+    } else {
+      show(head, data.end_message || head, '返回聊天', returnToChat, '');
+    }
     if (data.has_connected) { clockLabel.hidden = false; clockLabel.textContent = formatDuration(data.duration_seconds); }
   }
   async function loadResult(id, isCurrent) {
@@ -425,6 +465,7 @@
       checking = true;
       show('正在确认通话结果', '正在获取本次通话的结果…', '重新检查', check, '返回聊天', returnToChat);
       primary.disabled = true; primary.setAttribute('aria-busy', 'true');
+      focusAvailable([secondary, homeButton]);
       try {
         if (await loadResult(id, isCurrent)) return;
       } catch (_) { /* Network/data failures stay in this call's result flow. */ }
@@ -441,7 +482,9 @@
     endingRequest = true; cleanupUnconfirmed = true; busy = true;
     recoveryRun = null; reconnecting = false;
     hangupButton.disabled = true; muteButton.disabled = true; outputButton.disabled = true;
+    panel.dataset.callState = 'ending';
     description.textContent = '正在结束通话…';
+    panel.focus();
     const id = callId; send('cancel'); releaseMic();
     try {
       await endKnownCall(id);
@@ -488,11 +531,12 @@
     if (!pageValid() || returningToChat) return;
     if (services) callRequestIdentity = services.auth.requestContext({routeCurrent:()=>true})
     if (busy) return;
-    elements(); closed = false; busy = true; hasConnected = false; callFinished = false; endingRequest = false; cleanupUnconfirmed = false; visibleCallState = ''; reconnectDeadline = null; returnFocus = document.activeElement;
+    elements(); if (closed) returnFocus = document.activeElement;
+    closed = false; busy = true; hasConnected = false; callFinished = false; endingRequest = false; cleanupUnconfirmed = false; visibleCallState = ''; reconnectDeadline = null;
     clockLabel.textContent = '00:00';
     muteButton.setAttribute('aria-pressed', 'false'); muteButton.querySelector('b').textContent = '静音';
     outputButton.setAttribute('aria-pressed', 'false'); outputButton.querySelector('b').textContent = '扬声器';
-    show('准备通话', '正在检查麦克风权限…', '', null); closeButton.focus();
+    show('准备通话', '正在检查麦克风权限…', '', null);
     if (/MicroMessenger/i.test(navigator.userAgent) || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.WebSocket || !window.crypto?.randomUUID || !(window.AudioContext || window.webkitAudioContext) || !window.VoiceAudioTransport || !window.AudioWorkletNode) {
       blocked('browser_unsupported'); return;
     }
@@ -530,7 +574,12 @@
     try {
       if (documentAudio) await documentAudio.stopForCall(owner.ownerId,()=>live()&&!closed&&currentAudioOwner===owner)
       if (!live() || closed || currentAudioOwner!==owner) { cleanAudioOwner(owner); return }
-      audio = owner.transport = new window.VoiceAudioTransport({context:owner.context, send:sendFrame, onState:renderCallState});
+      audio = owner.transport = new window.VoiceAudioTransport({
+        context:owner.context, send:sendFrame, onState:renderCallState,
+        onActivity:playing => {
+          if (currentAudioOwner === owner) panel.classList.toggle('is-playing-audio', playing);
+        }
+      });
       const resumed = owner.context.resume();
       if (owners) trackPending(owner,resumed,()=>closeContext(owner.context))
       await resumed;
@@ -553,7 +602,7 @@
     }
     const pending = attempt; owner.attemptKey = pending.key; owner.remoteClean = false; owner.remoteEvidence=null;
     owner.verification?.start(pending.payload)
-    show('正在呼叫林小梦', '正在连接…', '取消', close, '');
+    showCalling('正在呼叫林小梦');
     try {
       const {response,body} = await http('/api/voice/calls', {method:'POST',headers:{'Idempotency-Key':pending.key},body:JSON.stringify(pending.payload)});
       bindAudioCall(pending, body.data?.call_id);
@@ -577,7 +626,8 @@
     panel.hidden = false;
     primary.textContent = '正在返回聊天…';
     primary.setAttribute('aria-busy', 'true');
-    primary.disabled = secondary.disabled = closeButton.disabled = true;
+    primary.disabled = secondary.disabled = homeButton.disabled = true;
+    panel.focus();
     if (pageContext) void pageContext.router.navigate('/pages/chat.html',{safety:true})
     else location.href = '/pages/chat.html';
   }
@@ -615,7 +665,7 @@
   }
   const controller = Object.freeze({begin, close, leave, needsLeaveConfirmation:()=>!closed&&!callFinished&&(busy||!!permissionRun||hasConnected||!!callId),
     isAudioOccupied:()=>audioOwners.size>0 || !!documentAudio?.callLeases.size,
-    destroy() { if(disposed)return;leave();disposed=true;crisisResize?.disconnect();panel?.remove();
+    destroy() { if(disposed)return;leave();disposed=true;panel?.remove();
       if(!pageContext){window.removeEventListener('pageshow',onPageShow);window.removeEventListener('pagehide',onPageHide)}
     }})
   if (pageContext) { const unregister=owners.registerController(controller,pageContext,services.ui);pageContext.cleanup(()=>{controller.destroy();unregister()},{priority:100}) }

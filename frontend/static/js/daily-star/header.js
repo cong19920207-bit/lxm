@@ -37,7 +37,8 @@ export function mountHeader(root) {
   function update(options) {
     if (options.title != null) title.textContent = options.title;
     subtitle.textContent = options.subtitle || '每日星语';
-    configure(back, options.backLabel || '返回', options.backIcon || 'back', options.back);
+    const backIcon = options.backIcon === 'home' ? 'back' : (options.backIcon || 'back');
+    configure(back, options.backLabel || '返回', backIcon, options.back);
     configure(action, options.actionLabel || '历史', options.actionIcon || 'history', options.action);
   }
   return { title, update };

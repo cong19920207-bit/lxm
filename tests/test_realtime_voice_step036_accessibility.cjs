@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require(process.env.VOICE_PLAYWRIGHT_PATH||'playwright');
-const evidence='docs/design/realtime_voice/P1/execution/evidence/m6-20260913/';
+const evidence=process.env.VOICE_EVIDENCE_DIR || 'docs/design/realtime_voice/P1/execution/evidence/m6-20260913/';
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
  const page=await browser.newPage({viewport:{width:402,height:874},reducedMotion:'reduce'}),errors=[],checks=[];
@@ -41,18 +41,28 @@ try {
  assert.ok(!(await page.locator('[role=dialog]').ariaSnapshot()).includes('PRIVATE-TRANSCRIPT-036'));
  await send({type:'crisis_detected',call_id:'11111111-1111-4111-8111-111111111111',banner});
  await page.locator('.voice-crisis-banner').waitFor();
- await page.waitForFunction(()=>parseFloat(document.querySelector('.voice-entry').style.getPropertyValue('--voice-crisis-height'))>0);
+ assert.ok(await page.locator('.voice-crisis-banner').isVisible());
  for(const [width,height] of [[402,874],[874,402],[320,480]]){
   await page.setViewportSize({width,height});
-  await page.waitForFunction(()=>Math.abs(parseFloat(document.querySelector('.voice-entry').style.getPropertyValue('--voice-crisis-height'))-document.querySelector('.voice-crisis-banner').getBoundingClientRect().height)<.01);
+
   for(const state of ['listening','thinking','speaking','reconnecting']){
-   await page.evaluate(state=>testAudio.options.onState(state),state);
+   await page.evaluate(state=>{
+     testAudio.options.onActivity(state==='speaking');
+     testAudio.options.onState(state);
+   },state);
    assert.equal(await page.locator('.voice-entry').getAttribute('data-call-state'),state);
    assert.equal(await page.locator('.voice-entry-description').innerText(),{listening:'在听',thinking:'想一下',speaking:'正在说',reconnecting:'正在重新连接…'}[state]);
    assert.equal(await page.locator('.voice-call-mute').isVisible(),state!=='reconnecting');
    assert.equal(await page.locator('.voice-call-output').isVisible(),state!=='reconnecting');
+   assert.equal(await page.locator('.voice-avatar-ripples').isVisible(),state==='speaking');
+   if(state==='speaking') {
+     const rings=await page.locator('.voice-avatar-ripples i').evaluateAll(nodes=>
+       nodes.map(n=>({animation:getComputedStyle(n).animationName,opacity:Number(getComputedStyle(n).opacity)})));
+     assert.ok(rings.every(r=>r.animation==='none'));
+     assert.equal(rings.filter(r=>r.opacity>0).length,1);
+   }
    if(state==='reconnecting'){
-    const hangup=await page.locator('.voice-call-hangup').boundingBox();assert.ok(Math.abs(hangup.x+hangup.width/2-width/2)<1);
+    const hangup=await page.locator('.voice-call-hangup').boundingBox(), row=await page.locator('.voice-call-controls').boundingBox();assert.ok(Math.abs(hangup.x+hangup.width/2-row.x-row.width/2)<1);
    }
    const layout=await page.evaluate(()=>{
     const rect=n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom};};
@@ -71,9 +81,9 @@ try {
   await page.screenshot({path:evidence+`step036-${width}x${height}.png`});
  }
  await page.evaluate(()=>testAudio.options.onState('listening'));
- await page.locator('.voice-entry-close').focus();await page.keyboard.press('Shift+Tab');
+ assert.equal(await page.locator('.voice-entry-close').count(),0);
+ await page.locator('.voice-call-mute').focus();await page.keyboard.press('Shift+Tab');
  assert.equal(await page.locator('.voice-call-hangup').evaluate(n=>n===document.activeElement),true);
- await page.keyboard.press('Tab');assert.equal(await page.locator('.voice-entry-close').evaluate(n=>n===document.activeElement),true);
  await page.keyboard.press('Tab');assert.equal(await page.locator('.voice-call-mute').evaluate(n=>n===document.activeElement),true);
  await page.keyboard.press('Space');assert.equal(await page.locator('.voice-call-mute').getAttribute('aria-pressed'),'true');
  await page.evaluate(()=>testAudio.options.onState('reconnecting'));
@@ -83,7 +93,7 @@ try {
  assert.equal(await page.locator('.voice-call-mute').getAttribute('aria-pressed'),'true');
  await page.locator('.voice-call-hangup').focus();await page.keyboard.press('Enter');
  await page.getByRole('heading',{name:'通话已结束'}).waitFor();
- await page.locator('.voice-entry-close').focus();await page.keyboard.press('Enter');
+ await page.getByRole('button',{name:'回到首页'}).focus();await page.keyboard.press('Enter');
  assert.equal(await page.locator('#start').evaluate(n=>n===document.activeElement),true);
  assert.deepEqual(errors,[]);
  fs.writeFileSync(evidence+'step036-accessibility.json',JSON.stringify({passed:true,checks,keyboard:true,reducedMotion:true,scope:'production components; controlled media/API/socket; desktop Chrome'},null,2));

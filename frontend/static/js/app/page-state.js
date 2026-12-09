@@ -1,5 +1,6 @@
 const fields = Object.freeze({
-  index: ['scroll', 'focus', 'loaderDone', 'loaderStartedAt', 'deviceSelection'],
+  xingyu: ['scroll', 'focus', 'starReading'],
+  index: ['starCard', 'scroll', 'focus', 'loaderDone', 'loaderStartedAt', 'deviceSelection'],
   chat: ['scroll', 'focus', 'draft', 'anchor', 'submissionKeys'],
   feed: ['scroll', 'focus', 'items', 'cursor', 'expandedIds', 'mediaVisit'],
   diary: ['scroll', 'focus', 'selectedId', 'selectedDate', 'calendarMonth', 'cursor', 'readIds'],

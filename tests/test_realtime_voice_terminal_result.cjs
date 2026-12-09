@@ -55,7 +55,7 @@ function harness(read, create = () => ok({call_id:'original', call_ticket:'ticke
     begin:()=>context.VoiceEntry.begin(),
     primary:()=>nodes.get('.voice-entry-primary').onclick(),
     secondary:()=>nodes.get('.voice-entry-secondary').onclick(),
-    close:()=>nodes.get('.voice-entry-close').onclick(),
+    close:()=>nodes.get('.voice-entry-home').onclick(),
     async frame(status, index=sockets.length-1){sockets[index].onmessage({data:JSON.stringify({v:1,type:'state',status,reconnect_timeout_ms:5000})});await flush();},
   };
 }
@@ -120,7 +120,7 @@ for(const oldResponse of ['success','unauthorized','invalid_json']) {
       gate.resolve(oldResponse==='success'?ok(result()):oldResponse==='invalid_json'?faults.invalid_json():
         {status:401,ok:false,json:async()=>({detail:'expired'})});
       await flush();
-      assert.equal(h.nodes.get('h1').textContent,'正在等待她接听');
+      assert.equal(h.nodes.get('.voice-entry-description').textContent,'正在等待她接听');
       assert.equal(h.tracks[1].stopped,false);assert.equal(h.sockets[1].readyState,1);
       assert.equal(h.logins(),0);assert.equal(h.requests.filter(r=>r.url.endsWith('/end')).length,0);
     });
@@ -161,8 +161,10 @@ test('R08 preconnection failure can start a new checked attempt with a new key',
   const h=harness(()=>ok(result('original','failed')));
   await h.begin();await h.frame('failed');
   assert.equal(h.nodes.get('.voice-entry-secondary').hidden,false);
-  assert.equal(h.nodes.get('.voice-entry-secondary').textContent,'重新尝试');
-  await h.secondary();
+  assert.equal(h.nodes.get('.voice-entry-primary').textContent,'重新尝试');
+  assert.equal(h.nodes.get('.voice-entry-secondary').textContent,'返回聊天');
+  assert.equal(h.nodes.get('.voice-entry-home').hidden,false);
+  await h.primary();
   const creates=h.requests.filter(r=>r.url==='/api/voice/calls');
   assert.equal(creates.length,2);assert.notEqual(creates[0].headers['Idempotency-Key'],creates[1].headers['Idempotency-Key']);
   assert.equal(h.tracks.length,2);

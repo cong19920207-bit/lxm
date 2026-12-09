@@ -25,7 +25,7 @@ export function panel(title, ...children) {
   return section;
 }
 export function readToken() {
-  try {return window.AppShell?.services.auth?.readToken() || localStorage.getItem('token') || null;}
+  try {return typeof window.readAuthToken === 'function' ? window.readAuthToken() : localStorage.getItem('token');}
   catch {return null;}
 }
 export function session(key, value) {

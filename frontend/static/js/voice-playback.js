@@ -2,11 +2,13 @@
 (() => {
   'use strict';
   class VoicePlaybackOutput {
-    constructor({callId, context, send, onState = () => {}}) {
+    constructor({callId, context, send, onState = () => {}, onActivity = () => {}}) {
       this.callId = callId;
       this.context = context;
       this.send = send;
       this.onState = onState;
+      this.onActivity = onActivity;
+      this.playing = false;
       this.replies = new Map();
       this.sequence = 0;
       this.nextTime = context.currentTime;
@@ -53,11 +55,13 @@
         node.disconnect();
         node.buffer = null;
         this.update(reply);
+        this.syncActivity();
       };
       node.start(start);
       this.nextTime = start + frames / 24000;
       reply.totalFrames += frames;
       reply.chunks.push(chunk);
+      if (!this.playing) this.syncActivity();
     }
     playedFrames(reply) {
       return reply.chunks.reduce((sum, chunk) => sum + (chunk.done ? chunk.frames :
@@ -106,8 +110,16 @@
         !reply.stopped && !reply.completed && reply.chunks.some(chunk => !chunk.done &&
           this.context.currentTime >= chunk.start && this.context.currentTime < chunk.start + chunk.frames / 24000));
     }
+    syncActivity() {
+      const playing = !this.closed && this.isPlaying();
+      if (playing !== this.playing) {
+        this.playing = playing;
+        this.onActivity(playing);
+      }
+      return playing;
+    }
     reportProgress() {
-      if (this.isPlaying()) this.onState('speaking');
+      if (this.syncActivity()) this.onState('speaking');
       for (const reply of this.replies.values()) {
         this.update(reply); // Retry a completed renderer ACK after context/transport recovery.
         if (!this.closed && !reply.stopped && !reply.completed && !reply.audioCompleted && reply.totalFrames > 0) {
@@ -133,7 +145,7 @@
       this.nextTime = Math.max(this.context.currentTime, ...[...this.replies.values()]
         .filter(r => !r.stopped && !r.completed).flatMap(r => r.chunks.filter(c => !c.done).map(c => c.start + c.frames / 24000)));
       if (report && stopped) this.emit(reply, 'client_barge_in', {played_audio_ms: played});
-      if (stopped && !this.isPlaying()) this.onState('listening');
+      if (stopped && !this.syncActivity()) this.onState('listening');
       return stopped;
     }
     async resume() {

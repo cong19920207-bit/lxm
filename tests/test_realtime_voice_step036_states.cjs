@@ -72,7 +72,7 @@ try{
   return {page,requests,errors};
  }
  async function layout(page,primaryLabel,secondaryLabel){
-  assert.equal(await page.getByRole('button',{name:'关闭通话',exact:true}).isVisible(),true);
+  assert.equal(await page.getByRole('button',{name:'关闭通话',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:primaryLabel,exact:true}).isVisible(),true);
   if(secondaryLabel)assert.equal(await page.getByRole('button',{name:secondaryLabel,exact:true}).isVisible(),true);
   for(const [width,height] of [[402,874],[874,402],[320,480]]){
@@ -109,7 +109,7 @@ try{
   const {page,requests,errors}=await setup(null,result);
   await page.waitForFunction(()=>testSockets.length===1);
   const send=status=>page.evaluate(status=>testSockets[0].onmessage({data:JSON.stringify({v:1,type:'state',status})}),status);
-  for(const [state,title] of [['deciding','正在呼叫林小梦'],['ringing','正在等待她接听']]){await send(state);await page.getByRole('heading',{name:title,exact:true}).waitFor();}
+  for(const [state,title] of [['deciding','正在呼叫林小梦'],['ringing','正在等待她接听']]){await send(state);await page.getByText(title,{exact:true}).waitFor();}
   if(result.has_connected){
    await send('connected');
    await page.waitForFunction(()=>document.querySelector('.voice-entry').dataset.callState==='listening');
@@ -128,7 +128,7 @@ try{
    assert.equal(await page.locator('.voice-call-clock').isVisible(),result.has_connected);
    if(result.has_connected)assert.equal(await page.locator('.voice-call-clock').innerText(),'01:13');
    await page.screenshot({path:evidence+'step036-view-'+(result.end_reason||'missed')+'-'+result.has_connected+'.png'});
-   await layout(page,'返回聊天',result.status==='failed'&&!result.has_connected?'重新尝试':null);
+   await layout(page,result.status==='failed'&&!result.has_connected?'重新尝试':'返回聊天','回到首页');
    if(result.status==='missed')assert.equal(await page.locator('.voice-entry-secondary').isVisible(),false);
   }
   assert.equal(requests.filter(r=>r.path==='/api/voice/calls').length,1);
@@ -180,9 +180,9 @@ try{
   const {page,requests,errors}=await setup(null,results[0],true);
   await page.waitForFunction(()=>testSockets.length===1);
   await page.evaluate(()=>testSockets[0].onmessage({data:JSON.stringify({v:1,type:'state',status:'ringing'})}));
-  await page.getByRole('heading',{name:'正在等待她接听',exact:true}).waitFor();
+  await page.getByText('正在等待她接听',{exact:true}).waitFor();
   await page.clock.runFor(60000);
-  assert.equal(await page.getByRole('heading',{name:'正在等待她接听',exact:true}).isVisible(),true);
+  assert.equal(await page.getByText('正在等待她接听',{exact:true}).isVisible(),true);
   assert.equal(requests.length,1); // Demo query and elapsed time cannot manufacture a transition.
   await page.getByRole('button',{name:'取消',exact:true}).click();
   await page.locator('.voice-entry').waitFor({state:'hidden'});
@@ -198,7 +198,7 @@ try{
   await page.getByRole('heading',{name:'林小梦',exact:true}).waitFor();
   assert.equal(await page.locator('.voice-entry-description').innerText(),'正在接通');
   assert.equal(await page.locator('.voice-call-clock').isVisible(),false);
-  assert.equal(await page.locator('.voice-call-controls').isVisible(),false);
+  assert.equal(await page.locator('.voice-call-controls').isVisible(),true);
   await layout(page,'取消',null);
   if(action==='cancel'){
    await page.screenshot({path:evidence+'step036-connecting.png'});

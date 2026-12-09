@@ -6,6 +6,7 @@
   <title>林小梦 - 记忆星云</title>
   <link rel="stylesheet" href="/static/css/common.css">
   <link rel="stylesheet" href="/static/css/h5-theme.css">
+  <link rel="stylesheet" href="/static/css/pages/star-bar.css?v=20261203-cover">
   <style>
     html, body {
       height: 100%;
@@ -36,122 +37,7 @@
       pointer-events: none;
     }
 
-    .nebula-top-bar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
-      pointer-events: none;
-    }
-
-    .nebula-top-bar .back-btn,
-    .nebula-top-bar .nebula-count-chip {
-      pointer-events: auto;
-    }
-
-    .nebula-top-bar .back-btn {
-      width: 44px;
-      height: 44px;
-      padding: 0;
-      border: none;
-      background: transparent;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    .nebula-top-bar .back-btn-inner {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: linear-gradient(145deg, rgba(33, 27, 58, 0.62), rgba(8, 8, 24, 0.42));
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.24);
-      backdrop-filter: blur(18px) saturate(130%);
-      -webkit-backdrop-filter: blur(18px) saturate(130%);
-      color: var(--nebula-text);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
-    }
-
-    .nebula-top-bar .back-btn-inner svg {
-      width: 20px;
-      height: 20px;
-      display: block;
-    }
-
-    .nebula-top-bar .bar-center {
-      position: absolute;
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
-      min-width: 150px;
-      pointer-events: none;
-    }
-
-    .nebula-top-bar .bar-title {
-      font-size: 17px;
-      line-height: 1.2;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      color: rgba(255, 255, 255, 0.96);
-      text-shadow: 0 1px 12px rgba(0, 0, 0, 0.58);
-    }
-
-    .nebula-top-bar .bar-subtitle {
-      font-size: 11px;
-      line-height: 1.2;
-      font-weight: 400;
-      letter-spacing: 0.05em;
-      color: rgba(226, 219, 255, 0.62);
-      font-variant-numeric: tabular-nums;
-      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
-    }
-
-    .nebula-count-chip {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 40px;
-      height: 40px;
-      padding: 0;
-      color: rgba(237, 232, 255, 0.74);
-      background: linear-gradient(145deg, rgba(33, 27, 58, 0.54), rgba(8, 8, 24, 0.36));
-      border: 1px solid rgba(255, 255, 255, 0.13);
-      border-radius: 50%;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.2);
-      backdrop-filter: blur(18px) saturate(130%);
-      -webkit-backdrop-filter: blur(18px) saturate(130%);
-      cursor: pointer;
-      -webkit-tap-highlight-color: transparent;
-      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
-    }
-
-    .nebula-top-bar .back-btn:active .back-btn-inner,
-    .nebula-count-chip:active {
-      transform: scale(0.94);
-      background: rgba(47, 38, 78, 0.68);
-      border-color: rgba(255, 255, 255, 0.24);
-    }
-
-    .nebula-count-chip .chip-info {
-      width: 17px;
-      height: 17px;
-      opacity: 0.82;
-      flex-shrink: 0;
-    }
+    .nebula-top-bar { z-index: 20; }
 
     .nebula-stage {
       position: fixed;
@@ -490,9 +376,7 @@
       .nebula-sheet-mask,
       .nebula-toast,
       .nebula-bottom-bar,
-      .nebula-recenter,
-      .nebula-top-bar .back-btn-inner,
-      .nebula-count-chip {
+      .nebula-recenter {
         transition: none;
       }
     }
@@ -501,27 +385,19 @@
 </head>
 <body class="h5-skin memory-nebula-page">
   <div class="nebula-top-fade" aria-hidden="true"></div>
-  <div class="nebula-top-bar">
-    <button type="button" class="back-btn" id="nebula-back" aria-label="返回">
-      <span class="back-btn-inner" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M15 18l-6-6 6-6"/>
-        </svg>
-      </span>
+  <nav class="star-bar star-bar--cover star-bar--night nebula-top-bar" aria-label="记忆星云导航">
+    <button type="button" class="star-bar-control" id="nebula-back" aria-label="返回">
+      <img src="/static/images/daily-star/icon/back-dark.svg" alt="">
     </button>
-    <div class="bar-center">
-      <div class="bar-title">记忆星云</div>
-      <div class="bar-subtitle" id="nebula-count-subtitle">0 颗记忆星体</div>
+    <div class="star-bar-identity">
+      <img class="star-bar-avatar" src="/static/images/daily-star/public/avatar.webp" alt="">
+      <div class="star-bar-labels"><h1>记忆星云</h1><p id="nebula-count-subtitle">0 颗记忆星体</p></div>
     </div>
-    <button type="button" class="nebula-count-chip" id="nebula-tip" aria-label="记忆说明">
-      <svg class="chip-info" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.2"/>
-        <path d="M8 7.2v4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-        <circle cx="8" cy="5.2" r="0.7" fill="currentColor"/>
-      </svg>
+    <button type="button" class="star-bar-control" id="nebula-tip" aria-label="记忆说明">
+      <img src="/static/images/page-header/memory-info.svg" alt="">
     </button>
     <span class="count-num" id="nebula-count-num" hidden>0</span>
-  </div>
+  </nav>
 
   <div class="nebula-stage" id="nebula-stage">
     <canvas id="nebula-canvas" aria-label="记忆星云画布"></canvas>
