@@ -4,12 +4,12 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey,
-    Integer, String, Text, UniqueConstraint,
+    Index, Integer, String, Text, UniqueConstraint,
 )
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
-
 
 TABLE_OPTIONS = {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_bin"}
 
@@ -100,7 +100,7 @@ class StarWish(Base):
 
 
 class StarWishReceipt(Base):
-    """仅用于当前账号代次的幂等、限频和无正文事件交接。"""
+    """仅用于当前账号代次的幂等和无正文事件交接。"""
     __tablename__ = "star_wish_receipt"
     __table_args__ = (TABLE_OPTIONS,)
 
@@ -154,7 +154,21 @@ class StarActivityCount(Base):
     members: Mapped[int] = mapped_column(BigInteger,server_default="0")
 
 
+class StarWishRateEvent(Base):
+    """跨清理代次的短期限频记录，不关联心愿或请求编号。"""
+    __tablename__ = "star_wish_rate_event"
+    __table_args__ = (
+        Index("ix_star_wish_rate_owner_time", "user_id", "accepted_at"),
+        Index("ix_star_wish_rate_time", "accepted_at"),
+        TABLE_OPTIONS,
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    accepted_at: Mapped[datetime] = mapped_column(DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql"))
+
+
 STAR_PRIVATE_TABLES = frozenset(model.__tablename__ for model in (
     StarAccountFence, StarAccountSign, StarPersonalMessage, StarTarotDraw, StarTarotDayUse,
-    StarWish, StarWishReceipt, StarWishDayActor, StarWishDayCount, StarActivityCount, StarActivityReceipt,
+    StarWish, StarWishReceipt, StarWishRateEvent, StarWishDayActor, StarWishDayCount, StarActivityCount, StarActivityReceipt,
 ))

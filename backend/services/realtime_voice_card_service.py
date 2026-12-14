@@ -2,10 +2,29 @@
 import re
 from datetime import datetime
 from sqlalchemy import select
-from backend.models.realtime_voice import VoiceCallTurn
+from backend.models.realtime_voice import VoiceCall, VoiceCallTurn
+from backend.services.realtime_voice_crisis_presentation_service import crisis_presentations
 from backend.services.timeline_seq_service import allocate_sort_seq
 
 CALL_FIELDS = ('call_id','call_status','duration_seconds','summary_status','call_summary')
+
+
+def call_card_scope(user_id):
+    """One visibility rule for the H5 timeline and the Open API call list."""
+    return (
+        (VoiceCall.user_id == user_id) & VoiceCall.sort_seq.is_not(None)
+        & VoiceCall.status.in_(('ended', 'missed')) & VoiceCall.deletion_fence_at.is_(None)
+        & VoiceCall.cleared_run_id.is_(None) & VoiceCall.deleted_at.is_(None)
+    )
+
+
+async def read_call_cards(db, scope, order, limit):
+    calls = (await db.scalars(select(VoiceCall).where(scope).order_by(order).limit(limit))).all()
+    resources = await crisis_presentations(db, calls)
+    return [
+        {**timeline_call_item(row), 'crisis_resource': resources.get(row.call_id)}
+        for row in calls
+    ]
 
 
 def meaningful_user_text(value):

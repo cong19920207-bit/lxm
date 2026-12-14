@@ -28,7 +28,7 @@ async def test_same_call_device_single_use_ticket_and_no_deadline_extension():
     assert c.deadline==deadline
     with pytest.raises(TicketError):await c.issue(user_id=2,device_id='device')
     with pytest.raises(TicketError):await c.issue(user_id=1,device_id='other')
-    socket=object()
+    socket=Socket()
     await c.attach(socket,ticket=ticket['call_ticket'],device_id='device')
     with pytest.raises(TicketError):await c.attach(object(),ticket=ticket['call_ticket'],device_id='device')
     await c.task

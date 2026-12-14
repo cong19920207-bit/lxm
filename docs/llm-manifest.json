@@ -43,17 +43,21 @@
         "心愿簿",
         "个人寄语",
         "星语清理",
-        "xingyu"
+        "xingyu",
+        "星语 OpenAPI"
       ],
       "code_paths": [
         "backend/routers/daily_star.py",
         "frontend/pages/xingyu.html",
         "frontend/templates/xingyu.html",
         "frontend/static/js/daily-star",
-        "frontend/static/js/pages/xingyu.js"
+        "frontend/static/js/pages/xingyu.js",
+        "backend/routers/open/daily_star.py",
+        "backend/services/daily_star_wishes.py"
       ],
       "route_prefixes": [
-        "/api/daily-star"
+        "/api/daily-star",
+        "/api/open/v1/daily-star"
       ],
       "depends_on": [
         "contract-shared-conventions"
@@ -63,7 +67,8 @@
         "contract-daily-star-admin",
         "contract-h5-app-api",
         "contract-core-user-auth-api",
-        "contract-observability-api"
+        "contract-observability-api",
+        "contract-openapi-api"
       ],
       "related_td": [],
       "max_lines": 150,
@@ -90,7 +95,10 @@
         "backend/models/daily_star_private.py",
         "backend/services/daily_star_runtime.py",
         "backend/services/daily_star_schedule.py",
-        "backend/services/daily_star_eligibility.py"
+        "backend/services/daily_star_eligibility.py",
+        "backend/services/daily_star_wishes.py",
+        "backend/services/daily_star_retention.py",
+        "alembic/versions/v10y_star_wish_rate.py"
       ],
       "route_prefixes": [],
       "depends_on": [
@@ -316,7 +324,12 @@
         "open-login",
         "BGM",
         "背景音乐",
-        "AppShell"
+        "AppShell",
+        "入场动画",
+        "文案组",
+        "entry-copy",
+        "消息页",
+        "敲窗"
       ],
       "code_paths": [
         "backend/routers/app.py",
@@ -345,10 +358,27 @@
         "nginx/nginx.conf",
         "scripts/build_appshell.py",
         "scripts/release_appshell.py",
-        "frontend/static/js/app/content-bubble.js"
+        "frontend/static/js/app/content-bubble.js",
+        "backend/routers/admin/entry_copy.py",
+        "backend/models/entry_copy.py",
+        "backend/schemas/entry_copy.py",
+        "backend/services/entry_copy.py",
+        "admin/pages/entry-copy.html",
+        "admin/static/js/entry-copy.js",
+        "admin/static/css/entry-copy.css",
+        "frontend/static/css/entry-loading.css",
+        "frontend/static/css/entry-performance.css",
+        "frontend/static/css/app-shell.css",
+        "frontend/static/js/app/entry-copy.js",
+        "frontend/static/js/app/entry-performance.js",
+        "frontend/static/css/home-window.css",
+        "alembic/versions/v10z_entry_copy.py",
+        "alembic/versions/v11a_entry_seed.py"
       ],
       "route_prefixes": [
-        "/api/app"
+        "/api/app",
+        "/api/admin/entry-copy",
+        "/api/app/entry-copy"
       ],
       "depends_on": [
         "contract-shared-conventions"
@@ -357,14 +387,15 @@
         "contract-core-user-auth-api",
         "contract-life-feed-api",
         "contract-bgm-api",
-        "contract-pet-system-api"
+        "contract-pet-system-api",
+        "contract-daily-star-api"
       ],
       "related_td": [
         "TD-015",
         "TD-024",
         "TD-025"
       ],
-      "max_lines": 430,
+      "max_lines": 480,
       "legacy_order": 5
     },
     {
@@ -422,14 +453,18 @@
       "keywords": [
         "chat-emotion",
         "chat-emotion-api",
-        "AppShell"
+        "AppShell",
+        "聊天未读"
       ],
       "code_paths": [
         "backend/routers/chat.py",
         "backend/services/chat_service.py",
         "backend/models/emotion_log.py",
         "frontend/static/js/pages/chat.js",
-        "frontend/static/js/chat-submissions.js"
+        "frontend/static/js/chat-submissions.js",
+        "backend/services/chat_unread.py",
+        "frontend/static/js/chat-unread.js",
+        "frontend/static/js/chat-unread-view.js"
       ],
       "route_prefixes": [
         "/api/chat"
@@ -740,7 +775,8 @@
       "related_documents": [
         "contract-realtime-voice-api",
         "contract-realtime-voice-data",
-        "contract-realtime-voice-admin-ui"
+        "contract-realtime-voice-admin-ui",
+        "contract-openapi-api"
       ],
       "related_td": [
         "TD-005"
@@ -1285,7 +1321,11 @@
         "程序互动",
         "朋友圈外部 API",
         "日记外部 API",
-        "已签发 Key"
+        "已签发 Key",
+        "星语外部 API",
+        "语音通话外部 API",
+        "关系成长外部 API",
+        "养宠请求键"
       ],
       "code_paths": [
         "backend/routers/open/chat.py",
@@ -1297,7 +1337,16 @@
         "backend/routers/open/diary.py",
         "backend/services/feed_service.py",
         "backend/services/diary_reader.py",
-        "alembic/versions/v9z_feed_comment_idem.py"
+        "alembic/versions/v9z_feed_comment_idem.py",
+        "alembic/versions/v10x_pet_request_key.py",
+        "alembic/versions/v10y_star_wish_rate.py",
+        "backend/models/daily_star_private.py",
+        "backend/services/daily_star_wishes.py",
+        "backend/models/pet_interaction.py",
+        "backend/routers/open/daily_star.py",
+        "backend/routers/open/relationship.py",
+        "backend/routers/open/voice.py",
+        "backend/services/daily_star_account.py"
       ],
       "route_prefixes": [
         "/api/open/v1",
@@ -1312,7 +1361,10 @@
         "contract-pet-system-api",
         "contract-pet-system-data",
         "contract-diary-data",
-        "contract-life-feed-data"
+        "contract-life-feed-data",
+        "contract-relationship-data",
+        "contract-realtime-voice-data",
+        "contract-daily-star-data"
       ],
       "related_td": [
         "TD-030",
@@ -1339,7 +1391,16 @@
         "已签发 Key",
         "BGM 外部 API",
         "记忆星球",
-        "记忆星云外部 API"
+        "记忆星云外部 API",
+        "每日星语",
+        "塔罗",
+        "心愿簿",
+        "星语外部 API",
+        "语音通话外部 API",
+        "关系成长外部 API",
+        "通话记录",
+        "WebSocket",
+        "OpenAPI JSON"
       ],
       "code_paths": [
         "backend/routers/open/chat.py",
@@ -1352,11 +1413,29 @@
         "backend/services/feed_service.py",
         "backend/services/diary_reader.py",
         "backend/routers/open/bgm.py",
-        "backend/routers/open/memory.py"
+        "backend/routers/open/memory.py",
+        "backend/routers/open/daily_star.py",
+        "backend/routers/open/relationship.py",
+        "backend/routers/open/voice.py",
+        "backend/schemas/open_relationship.py",
+        "backend/schemas/open_voice.py",
+        "backend/services/realtime_voice_card_service.py",
+        "backend/routers/daily_star.py",
+        "backend/routers/chat_unread.py",
+        "backend/schemas/open_response.py",
+        "backend/schemas/open_chat.py",
+        "backend/schemas/open_daily_star.py",
+        "backend/services/daily_star_wishes.py",
+        "backend/schemas/open_feed.py",
+        "backend/schemas/open_pet.py",
+        "scripts/export_openapi_v1.py"
       ],
       "route_prefixes": [
         "/api/open/v1",
-        "/api/admin/users/{user_id}/open-api-key"
+        "/api/admin/users/{user_id}/open-api-key",
+        "/api/open/v1/relationship",
+        "/api/open/v1/voice",
+        "/api/open/v1/daily-star"
       ],
       "depends_on": [
         "contract-shared-conventions",
@@ -1372,7 +1451,10 @@
         "contract-diary-api",
         "contract-life-feed-api",
         "contract-bgm-api",
-        "contract-memory-knowledge-api"
+        "contract-memory-knowledge-api",
+        "contract-relationship-api",
+        "contract-daily-star-api",
+        "contract-daily-star-data"
       ],
       "related_td": [
         "TD-030",
@@ -2553,7 +2635,8 @@
         "frontend/static/js/app/call-owners.js",
         "frontend/static/js/app/call-owner-protocol.js",
         "frontend/static/js/app/call-verification.js",
-        "frontend/static/js/voice-audio-transport.js"
+        "frontend/static/js/voice-audio-transport.js",
+        "backend/routers/open/voice.py"
       ],
       "route_prefixes": [
         "/api/voice",
@@ -3326,7 +3409,8 @@
         "匿名目录",
         "媒体互斥",
         "版本完结",
-        "AppShell"
+        "AppShell",
+        "消息页唱片"
       ],
       "code_paths": [
         "backend/routers/admin/bgm.py",

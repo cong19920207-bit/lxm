@@ -1,5 +1,7 @@
 // One persistent loading composition; only its footer changes after preparation.
-export const loadingMarkup = `  <div id="home-loading-screen" class="home-loading-screen" aria-live="polite" aria-busy="true">
+export const loadingMarkup = `
+  <div class="app-entry-skip-anchor"><button id="app-entry-skip-animation" type="button" hidden>跳过动画</button></div>
+  <div id="home-loading-screen" class="home-loading-screen" aria-live="polite" aria-busy="true">
     <div class="home-loading-bg">
       <img id="home-loading-hero" src="/static/images/home-scene/v4/background.c094490a4d8e.webp" alt="" width="1024" height="1024">
       <div class="home-loading-bg-grad"></div>
@@ -29,6 +31,11 @@ export const loadingMarkup = `  <div id="home-loading-screen" class="home-loadin
         <div id="home-loading-bar-fill"></div>
       </div>
       <span id="home-loading-percent">0%</span>
+      <button id="app-entry-knock" type="button" aria-label="轻触进度条，敲敲窗" hidden></button>
+      </div>
+      <div class="app-entry-status" hidden>
+        <p id="app-entry-status-text" role="status"></p>
+        <button id="app-entry-retry" type="button" hidden>重试</button>
       </div>
       <div class="app-entry-actions" inert aria-hidden="true">
         <p class="app-entry-features">
@@ -45,7 +52,7 @@ export const loadingMarkup = `  <div id="home-loading-screen" class="home-loadin
           <span id="app-entry-primary-label" class="lxm-invitation-button__label">正在准备…</span>
           <svg class="lxm-invitation-button__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><path d="M4 12h15m-5-5 5 5-5 5"/></svg>
         </button>
-        <button id="app-entry-direct" class="app-entry-direct" type="button">直接进入</button>
+        <button id="app-entry-direct" class="app-entry-direct" type="button" disabled>直接进入</button>
         <p class="app-entry-note" id="app-entry-note" role="status">需要时，系统会请求倾斜授权。</p>
       </div>
     </div>

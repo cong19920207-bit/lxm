@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>入场动画文案配置 - 林小梦管理后台</title>
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
+  <link rel="stylesheet" href="/admin/static/css/entry-copy.css">
+  <script defer src="/admin/static/js/admin-api.js?v=d2555f5ae640"></script>
+  <script type="module" src="/admin/static/js/entry-copy.js"></script>
+</head>
+<body class="entry-admin">
+  <div id="sidebar-mount"></div>
+  <div id="header-mount"></div>
+  <main class="admin-content" hidden>
+    <section class="copy-library">
+      <header class="copy-toolbar">
+        <div><h2>开场白 <span id="total"></span></h2>
+          <p>小梦先打出第一句，删空后再打出第二句。只有启用的文案组会出现在开场。</p>
+        </div>
+        <button class="btn btn-primary" id="add" data-write-action type="button">＋ 新增文案组</button>
+      </header>
+      <div class="copy-tools">
+        <div class="copy-views" role="group" aria-label="选择列表">
+          <button class="btn" id="normal" aria-pressed="true">文案列表</button>
+          <button class="btn" id="deleted" aria-pressed="false">已删除</button>
+        </div>
+        <span id="feedback" role="status"></span>
+        <button id="refresh" class="btn btn-default" type="button">刷新</button>
+      </div>
+      <div class="copy-table">
+        <table class="admin-table" aria-label="入场文案组">
+          <thead><tr><th>文案组 ID</th><th>第一次打出</th><th>删空后改成</th><th>状态</th><th id="actions">操作</th></tr></thead>
+          <tbody id="groups"></tbody>
+        </table>
+      </div>
+      <p id="empty" hidden>暂无文案组</p>
+      <footer class="copy-tools">
+        <button class="btn btn-default" id="back" disabled>上一页</button>
+        <span id="page-number"></span>
+        <button class="btn btn-default" id="forward" disabled>下一页</button>
+      </footer>
+    </section>
+    <dialog id="removal" aria-labelledby="remove-title" data-write-action>
+      <h2 id="remove-title">删除这组开场白？</h2>
+      <p id="remove-id"></p>
+      <div class="copy-review"><p id="remove-first"></p><p id="remove-second"></p></div>
+      <p>删除后不再下发。可在「已删除」中恢复，恢复后为停用状态。</p>
+      <p id="remove-error" role="alert"></p>
+      <footer class="copy-tools">
+        <button id="keep" class="btn btn-default">取消</button>
+        <button id="remove" class="btn btn-danger">确认删除</button>
+      </footer>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editor-title" data-write-action>
+      <form id="pair" novalidate>
+        <h2 id="editor-title"></h2>
+        <p id="editor-hint"></p>
+        <label for="first_text">第一次打出 <output id="first_text-count" for="first_text"></output></label>
+        <input id="first_text" autocomplete="off" aria-describedby="first_text-error" required>
+        <p role="alert" id="first_text-error"></p>
+        <label for="second_text">删空后改成 <output id="second_text-count" for="second_text"></output></label>
+        <input id="second_text" autocomplete="off" aria-describedby="second_text-error" required>
+        <p role="alert" id="second_text-error"></p>
+        <p role="alert" id="save-error"></p>
+        <footer class="copy-tools">
+          <button type="button" id="preview" class="btn btn-default">效果预览</button>
+          <button type="button" id="cancel" class="btn btn-default">取消</button>
+          <button type="submit" id="save" class="btn btn-primary">保存</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="preview-dialog" aria-label="入场动画预览" data-write-action>
+      <div id="preview-stage"></div>
+      <p id="preview-status" role="status"></p>
+      <button id="close-preview" type="button" class="btn">关闭预览</button>
+    </dialog>
+  </main>
+</body>
+</html>

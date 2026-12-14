@@ -26,7 +26,7 @@ SUMMARY_REASONS = frozenset({
     'summary_configuration_invalid', 'invalid_or_rejected_output', 'model_unavailable',
     'result_commit_failed',
 })
-PREFLIGHT_REASONS=frozenset({'invalid_idempotency_key','invalid_request','invalid_device','user_missing','user_banned','IDEMPOTENCY_KEY_REUSED','idempotency_record_incomplete','browser_unsupported','microphone_denied','dial_cooldown','maintenance','soft_stop','disabled','not_allowlisted','quota_empty','provider_unavailable','crisis_config_unavailable','user_busy','capacity_full','internal_unavailable'})
+PREFLIGHT_REASONS=frozenset({'invalid_idempotency_key','idempotency_window_expired','invalid_request','invalid_device','user_missing','user_banned','IDEMPOTENCY_KEY_REUSED','idempotency_record_incomplete','browser_unsupported','microphone_denied','dial_cooldown','maintenance','soft_stop','disabled','not_allowlisted','quota_empty','provider_unavailable','crisis_config_unavailable','user_busy','capacity_full','internal_unavailable'})
 _CALL_STATUSES=frozenset({'deciding','ringing','connected','reconnecting','ending','ended','missed','failed','cancelled'})
 _CALL_REASONS=frozenset({'user_hangup','user_cancel','exit_intent','silence_timeout','quota_exhausted','hard_limit','reconnect_timeout','provider_error','system_error','character_missed','none','other'})
 MEMORY_JOB_REASONS = frozenset({'deletion_fence','source_expired','retention_expired',

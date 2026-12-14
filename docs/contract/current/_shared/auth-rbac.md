@@ -104,6 +104,8 @@
 
 #### 已批准读取与敏感数据
 
+- [入场文案组](../h5-app/api.md#entry-copy) 的正常及已删除列表可供观察者读取。管理写入及未保存预览只面向超级管理员和运营管理员。
+
 - observer 可读取用户列表/详情/对话/情绪轮次/日记、统计、脱敏操作与系统日志、AI 人格/Prompt/测试配置、记忆/向量/知识/Agent/关系/日记/情绪/世界状态、系统/第三方状态及生活流现有业务读取。
 - 第三方凭据仅附加布尔 `credential_configured`，用户 Open API Key 仅返回布尔 `enabled`，DashVector 仅返回配置状态；不得返回原文、首尾/prefix/suffix、掩码片段、哈希或可推断凭据的时间元数据。
 - 操作日志 `target_description` / `before_value` / `after_value` 写入前脱敏，列表/详情/导出读取时再脱敏；系统日志列表/导出使用同一共享、递归、幂等、失败关闭工具。

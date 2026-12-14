@@ -75,6 +75,7 @@ async def create_all_tables() -> None:
     from backend.models.daily_star import STAR_PUBLIC_TABLES
     managed_tables = VISITOR_TABLE_NAMES | FEED_VIDEO_TABLE_NAMES | UPLOAD_TABLE_NAMES | VOICE_TABLE_NAMES | memory_tables | CHAT_LIFECYCLE_TABLE_NAMES | BGM_TABLE_NAMES | PET_TABLE_NAMES
     managed_tables |= STAR_PRIVATE_TABLES | STAR_PUBLIC_TABLES | TRACE_TABLES
+    managed_tables.add(backend.models.EntryCopyGroup.__tablename__)
 
     runtime_tables = [
         table

@@ -43,6 +43,8 @@ def test_frame_sequence_size_and_rate():
 
 class Socket:
     def __init__(self):self.closed=asyncio.Event();self.frames=[]
+    async def accept(self, *, subprotocol):
+        assert subprotocol == 'voice.v1'
     async def receive_text(self):await self.closed.wait();raise RuntimeError('closed')
     async def send_json(self,value):self.frames.append(value)
     async def close(self,**kw):self.closed.set()

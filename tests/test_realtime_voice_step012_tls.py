@@ -42,8 +42,12 @@ async def state(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv('VOICE_LOOPBACK_TLS_TEST')!='1',reason='Explicit local socket test only')
-async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(state,tmp_path,monkeypatch):
+@pytest.mark.parametrize("prefix", ["/api/voice", "/api/open/v1/voice"])
+@pytest.mark.parametrize("resume", [False, True], ids=["initial", "reconnect"])
+async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(state,tmp_path,monkeypatch,prefix,resume):
     from backend.routers import realtime_voice as route
+    from backend.routers.open import voice as open_voice
+    from backend.services.realtime_voice_ticket_service import VoiceTicketCodec
     from sqlalchemy.ext.asyncio import async_sessionmaker
     s=state
     async with s.db.bind.begin() as conn:
@@ -55,28 +59,40 @@ async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(stat
     factory=async_sessionmaker(s.db.bind,expire_on_commit=False)
     async def owner(**kw):return s.leases.owners.get(kw['user_id'])==kw['call_id']
     s.leases.owner_matches=owner
-    async def cache():return s.cache
     # Only external Provider/context/model and Redis transport are controlled.
     # Ticket SQL consumption, WSS Origin/TLS, gateway states/frame parser are real.
     class Cache:
-        async def get(self,key):return None
-        async def eval(self,*args):return 1
+        async def get(self,key):return cid if key == 'voice:lease:user:1' else None
+        async def eval(self,*args):
+            if len(args) > 4 and args[2].startswith('voice:session_context:') and args[4] == 'delete':
+                return ['ok']
+            return 1
         async def publish(self,*args):pass
     runtime_cache=Cache()
     async def cache():return runtime_cache
     class Adapter:
+        dialog_id='fixture-dialog'
         def __init__(self,**kw):self.session_id=str(uuid4());self.call_id=kw['call_id'];self.audio=asyncio.Queue()
+        def capability_enabled(self,key):return key=='supports_session_reconnect'
+        async def reconnect_session(self):return SimpleNamespace(mode='same_dialog')
         async def create_connection(self):pass
         async def inject_context(self,*args):pass
         async def start_session(self):return self.session_id
         async def say_hello(self,content):pass
-        async def send_audio(self,pcm):await self.audio.put(pcm)
-        async def receive_event(self):return ProviderEvent('audio',self.call_id,self.session_id,1,'q','r',await self.audio.get())
+        async def send_audio(self,pcm):
+            # The provider establishes the reply before delivering its PCM.
+            await self.audio.put(ProviderEvent('sentence_started',self.call_id,self.session_id,1,'q','r',{}))
+            await self.audio.put(ProviderEvent('tts_audio',self.call_id,self.session_id,2,'q','r',pcm))
+        async def receive_event(self):return await self.audio.get()
         async def finish_session(self):pass
-    async def context(**kw):kw['barrier'].set();return SimpleNamespace(persona='受控人格',dynamic='受控上下文')
+    async def context(**kw):
+        kw['barrier'].set()
+        return SimpleNamespace(persona='受控人格', dynamic='受控上下文', degraded=False, metadata={})
     async def model(prompt):return '{"answer":true,"delay_seconds":4,"opening_text":"喂"}'
     class Gateway(VoiceGatewaySession):
-        def __init__(self,**kw):super().__init__(**kw,adapter_factory=Adapter,context_builder=context,decision_model=model)
+        def __init__(self,**kw):
+            super().__init__(**kw,adapter_factory=Adapter,context_builder=context,decision_model=model,
+                             reconnect_codec=VoiceTicketCodec(b'r'*32, purpose='voice_reconnect_v1'))
     monkeypatch.setattr(route,'async_session_maker',factory)
     monkeypatch.setattr(route,'get_redis',cache)
     monkeypatch.setattr(route,'VoiceLeaseService',lambda *args,**kw:s.leases)
@@ -92,6 +108,7 @@ async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(stat
     from backend.services.realtime_voice_metric_service import VoiceMetrics
     metric_cache=CounterCache()
     app=FastAPI();app.state.voice_metrics=VoiceMetrics(metric_cache);app.include_router(route.router)
+    app.include_router(open_voice.router)
     listener=socket.socket();listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
     server=uvicorn.Server(uvicorn.Config(app,ssl_certfile=str(cert),ssl_keyfile=str(key),lifespan='off',access_log=False,log_level='critical'))
     task=asyncio.create_task(server.serve(sockets=[listener]))
@@ -100,7 +117,7 @@ async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(stat
             while not server.started:await asyncio.sleep(.02)
         tls=ssl.create_default_context(cafile=str(cert))
         protocols=['voice.v1','ticket.'+result['call_ticket'],'device.'+s.payload['device_id']]
-        url=f'wss://127.0.0.1:{port}/api/voice/calls/{cid}/stream'
+        url=f'wss://127.0.0.1:{port}{prefix}/calls/{cid}/stream'
         with pytest.raises(websockets.exceptions.InvalidStatus):
             async with websockets.connect(url,ssl=tls,origin='https://evil.invalid',subprotocols=protocols):pass
         statuses=[]
@@ -114,9 +131,39 @@ async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(stat
                     frame=json.loads(await ws.recv())
                     if frame['type']=='audio':break
                 assert frame['pcm_base64']=='AAA=' and frame['metadata']['call_id']==cid
-                await ws.send(json.dumps({'v':1,'seq':2,'type':'cancel'}))
-                await ws.wait_closed()
+                if not resume:
+                    await ws.send(json.dumps({'v':1,'seq':2,'type':'cancel'}))
+                    await ws.wait_closed()
         assert statuses==['deciding','ringing','connected']
+        if resume:
+            # The first connection closed without hanging up. Exercise the real
+            # reconnect handler and its ASGI denial before the HTTP upgrade.
+            async with asyncio.timeout(6):
+                while True:
+                    async with factory() as db:
+                        recovering=await db.scalar(select(VoiceCall).where(VoiceCall.call_id==cid))
+                    if recovering.status=='reconnecting':break
+                    await asyncio.sleep(.01)
+                stale=await route.issue_reconnect(recovering,s.payload['device_id'])
+                fresh=await route.issue_reconnect(recovering,s.payload['device_id'])
+                reconnect_url=url.removesuffix('/stream')+'/reconnect-stream'
+                def restore(ticket):
+                    return websockets.connect(reconnect_url,ssl=tls,origin='https://localhost',
+                        subprotocols=['voice.v1','ticket.'+ticket['call_ticket'],protocols[2]])
+                with pytest.raises(websockets.exceptions.InvalidStatus) as rejection:
+                    async with restore(stale):pass
+                assert rejection.value.response.status_code==403
+                async with restore(fresh) as resumed:
+                    assert resumed.subprotocol=='voice.v1'
+                    while True:
+                        frame=json.loads(await resumed.recv())
+                        if frame['type']=='state':break
+                    assert frame['status']=='connected' and frame['reconnected']
+                    async with factory() as db:
+                        restored=(await db.scalars(select(VoiceCall))).one()
+                        assert restored.call_id==cid and restored.status=='connected'
+                    await resumed.send(json.dumps({'v':1,'seq':1,'type':'cancel'}))
+                    await resumed.wait_closed()
         with pytest.raises(websockets.exceptions.InvalidStatus):
             async with websockets.connect(url,ssl=tls,origin='https://localhost',subprotocols=protocols):pass
         async with asyncio.timeout(5):
@@ -134,6 +181,9 @@ async def test_verified_tls_single_ticket_actual_gateway_and_audio_envelope(stat
         assert events.count(('voice.ws.connection',{'channel':'initial','result':'disconnected'},1))==1
         assert ('voice.ws.rejection',{'channel':'initial','reason':'origin'},1) in events
         assert ('voice.ws.rejection',{'channel':'initial','reason':'ticket'},1) in events
+        if resume:
+            assert ('voice.ws.rejection',{'channel':'reconnect','reason':'ticket'},1) in events
+            assert events.count(('voice.ws.connection',{'channel':'reconnect','result':'accepted'},1))==1
 
     finally:
         server.should_exit=True

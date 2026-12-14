@@ -91,20 +91,13 @@ async def get_timeline(
 
     if include_calls:
         from backend.models.realtime_voice import VoiceCall
-        from backend.services.realtime_voice_card_service import CALL_FIELDS, timeline_call_item
+        from backend.services.realtime_voice_card_service import CALL_FIELDS, call_card_scope, read_call_cards
         for item in merged:
             item.update({field: None for field in CALL_FIELDS})
-        call_filter = (VoiceCall.user_id == user_id) & VoiceCall.sort_seq.is_not(None) & (
-            VoiceCall.status.in_(['ended','missed'])) & VoiceCall.deletion_fence_at.is_(None) & VoiceCall.cleared_run_id.is_(None) & VoiceCall.deleted_at.is_(None)
-        call_scope = call_filter
-        calls = (await db.scalars(select(VoiceCall).where(window(call_filter, VoiceCall.sort_seq))
-            .order_by(order(VoiceCall.sort_seq)).limit(fetch_limit))).all()
-        from backend.services.realtime_voice_crisis_presentation_service import crisis_presentations
-        resources = await crisis_presentations(db, calls)
-        for row in calls:
-            item = timeline_call_item(row)
-            item['crisis_resource'] = resources.get(row.call_id)
-            merged.append(item)
+        call_scope = call_card_scope(user_id)
+        merged.extend(await read_call_cards(
+            db, window(call_scope, VoiceCall.sort_seq), order(VoiceCall.sort_seq), fetch_limit
+        ))
 
     if include_calls and metrics is not None:
         events=[]

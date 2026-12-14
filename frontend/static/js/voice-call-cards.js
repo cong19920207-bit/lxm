@@ -5,6 +5,7 @@
   const listen=(target,type,handler)=>context ? context.scope.listen(target,type,handler) : target.addEventListener(type,handler);
   var resourceFetcher = null, resourceGeneration = 0;
   function appendResource(row, crisis) {
+    if (context && (!context.valid() || !navigator.onLine || document.hidden)) return;
     if (!crisis || typeof crisis.resource !== 'string' || !(Date.parse(crisis.expires_at) > Date.now())) return;
     var resource = document.createElement('aside');
     resource.className = 'voice-crisis-resource'; resource.textContent = crisis.resource;
@@ -15,6 +16,11 @@
     row.className = 'msg-row voice-call-row';
     row.dataset.callId = item.call_id;
     row.setAttribute('data-created-at', String(timestamp));
+    row.appendChild(buildCard(item, createdTimestamp));
+    appendResource(row, item.crisis_resource);
+    return row;
+  }
+  function buildCard(item, createdTimestamp) {
     var ready = item.call_status !== 'missed' && item.summary_status === 'ready' && typeof item.call_summary === 'string' && item.call_summary.trim();
     var card = document.createElement(ready ? 'button' : 'article');
     if (ready) card.type = 'button';
@@ -50,21 +56,35 @@
         toggle.textContent = '展开摘要';
         toggle.setAttribute('aria-hidden', 'true');
         card.setAttribute('aria-expanded', 'false');
-        listen(card,'click', function () {
-          var expanded = card.getAttribute('aria-expanded') !== 'true';
-          card.setAttribute('aria-expanded', String(expanded));
-          toggle.textContent = expanded ? '收起摘要' : '展开摘要';
-          summary.classList.toggle('is-expanded', expanded);
-        });
+        if (!context) listen(card,'click', () => toggleSummary(card));
         card.appendChild(summary);
         card.appendChild(toggle);
       } else {
         card.appendChild(summary);
       }
     }
-    row.appendChild(card);
-    appendResource(row, item.crisis_resource);
-    return row;
+    return card;
+  }
+  function toggleSummary(card) {
+    const expanded = card.getAttribute('aria-expanded') !== 'true';
+    card.setAttribute('aria-expanded',String(expanded));
+    card.querySelector('.voice-call-expand').textContent = expanded ? '收起摘要' : '展开摘要';
+    card.querySelector('.voice-call-summary').classList.toggle('is-expanded',expanded);
+  }
+  if (context) listen(cardRoot,'click',event => {
+    const card = event.target.closest('button.voice-call-card');
+    if (card) toggleSummary(card);
+  });
+  function update(row,item,createdTimestamp) {
+    const card = row.querySelector('.voice-call-card');
+    const next = buildCard(item,createdTimestamp);
+    // Retain the same row, focus, expanded state and independently verified help.
+    if (card.getAttribute('aria-expanded') === 'true' && next.matches('button')) toggleSummary(next);
+    if (card.isEqualNode(next)) return;
+    if (card.tagName === next.tagName) {
+      card.className = next.className;
+      card.replaceChildren(...next.childNodes);
+    } else card.replaceWith(next);
   }
   function pendingRefresh(options) {
     var timer = null, used = false, generation = 0;
@@ -93,7 +113,7 @@
       }
     };
   }
-  const api = { render: render, pendingRefresh: pendingRefresh,
+  const api = { render, update, pendingRefresh,
     configureResourceRefresh: function (fetcher) { resourceFetcher = fetcher; } };
   function clearResources() {
     resourceGeneration++;

@@ -20,7 +20,7 @@
   let current
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
   const controlSize = 44
-  function mount(page = window.BgmPage && window.BgmPage.getCurrent()) {
+  function mount(page = window.BgmPage && window.BgmPage.getCurrent(), { slot, scroller } = {}) {
     if (current || !page || page.state().mode !== 'content') return current
     const name = location.pathname.split('/').pop().replace(/\.html$/, ''), config = pages[name]
     if (!config || !window.BgmRecord) return null
@@ -37,7 +37,13 @@
     const next = document.createElement('button'); next.type = 'button'; next.className = 'bgm-bubble-next'; next.innerHTML = icon('next'); next.setAttribute('aria-label', '下一首'); next.title = '下一首'
     const close = document.createElement('button'); close.type = 'button'; close.className = 'bgm-bubble-close'; close.innerHTML = icon('power'); close.setAttribute('aria-label', '关闭本次音乐'); close.title = '关闭本次音乐'
     const collapse = document.createElement('button'); collapse.type = 'button'; collapse.className = 'bgm-bubble-collapse'; collapse.innerHTML = icon('close'); collapse.setAttribute('aria-label', '收起音乐控制'); collapse.title = '收起，不关闭音乐'
-    controls.append(play, next, close, collapse); actions.append(info, controls)
+    controls.append(play, next, close); actions.append(info, controls)
+    if (slot) {
+      info.append(collapse)
+      next.dataset.caption = '下一首'
+      close.dataset.caption = '关闭音乐'
+      close.setAttribute('aria-label', '关闭音乐')
+    } else controls.append(collapse)
     // Each input type has one primary pointer. Keep its gesture until the resulting click
     // or the next primary press of the same type, including releases that produce no click.
     const gestures = new Map()
@@ -88,7 +94,7 @@
       expanded = value && root.isConnected && !root.hidden
       root.classList.toggle('is-expanded', expanded)
       actions.hidden = !expanded; record.element.setAttribute('aria-expanded', String(expanded))
-      record.setLabel('背景音乐，' + (expanded ? '收起控制' : '展开控制'))
+      record.setLabel('背景音乐，' + statusText.textContent + '，' + (expanded ? '收起控制' : '展开控制'))
       if (!expanded) stopTitle()
       layout()
       if (focus && root.isConnected && !root.hidden) record.element.focus({ preventScroll: true })
@@ -99,6 +105,17 @@
       const width = viewport ? viewport.width : innerWidth, height = viewport ? viewport.height : innerHeight
       const css = getComputedStyle(safe), safeTop = parseFloat(css.paddingTop) || 0, safeBottom = parseFloat(css.paddingBottom) || 0, safeRight = parseFloat(css.paddingRight) || 0, safeLeft = parseFloat(css.paddingLeft) || 0
       const size = root.getBoundingClientRect(), recordWidth = size.width, recordHeight = size.height
+      if (slot) {
+        // Keep the target in normal header flow. Only the popover follows the visible keyboard area.
+        const right = Math.min(size.right, offsetLeft + width - safeRight - 6)
+        const footer = document.querySelector(config.bottom)
+        const bottom = Math.min(offsetTop + height - safeBottom, footer?.getBoundingClientRect().top ?? Infinity)
+        actions.style.right = (size.right - right) + 'px'
+        actions.style.maxWidth = Math.max(0, right - offsetLeft - safeLeft - 8) + 'px'
+        actions.style.maxHeight = Math.max(0, bottom - size.bottom - 12) + 'px'
+        syncTitle()
+        return
+      }
       let top = offsetTop + safeTop + 16, bottom = offsetTop + height - safeBottom - 16
       const header = config.top && document.querySelector(config.top)
       if (visible(header)) { const r = header.getBoundingClientRect(); if (r.bottom > offsetTop && r.top < offsetTop + 80) top = Math.max(top, r.bottom + 12) }
@@ -167,7 +184,7 @@
     const pausable = s => s.intent === 'play' && !s.recoveryRequired && ['playing', 'loading', 'pausing'].includes(s.actual)
     function render(s) {
       if (destroyed) return
-      if (!drag) {
+      if (!slot && !drag) {
         ratio = s.bubble.y
         root.dataset.side = s.bubble.x < 0.5 ? 'left' : 'right'
       }
@@ -179,7 +196,7 @@
         setExpanded(false)
       }
       if (removed) root.remove()
-      else if (!root.isConnected) document.body.append(root)
+      else if (!root.isConnected) (slot || document.body).append(root)
       root.hidden = hidden
       const status = s.actual === 'playing' ? s.capabilities && s.capabilities.muted ? '静音播放中' : '正在播放' : s.recoveryRequired ? '等待手动恢复' : s.actual === 'loading' || s.catalogStatus === 'loading' ? '正在加载' : '已暂停'
       record.setLabel('背景音乐，' + status + (expanded ? '，收起控制' : '，展开控制')); root.title = s.track ? s.track.name : '背景音乐'
@@ -188,6 +205,7 @@
       if (titleText.textContent !== name) { titleText.textContent = name; title.title = name }
       const label = pausable(s) ? '暂停音乐' : s.recoveryRequired ? '重试播放音乐' : '播放音乐'
       if (play.getAttribute('aria-label') !== label) { play.innerHTML = icon(pausable(s) ? 'pause' : 'play'); play.setAttribute('aria-label', label); play.title = label }
+      if (slot) play.dataset.caption = pausable(s) ? '暂停' : s.recoveryRequired ? '重试播放' : '播放'
       play.disabled = s.blockers.length > 0
       next.disabled = !s.nextEnabled || s.blockers.length > 0 || s.recoveryRequired
       layout()
@@ -199,7 +217,8 @@
     collapse.onclick = () => setExpanded(false, true)
     bind(document, 'pointerdown', event => { if (expanded && !root.contains(event.target)) setExpanded(false) }, true)
     bind(document, 'keydown', event => { if (expanded && event.key === 'Escape') { event.preventDefault(); setExpanded(false, true) } })
-    bind(record.element, 'pointerdown', event => {
+    if (slot && scroller) bind(scroller, 'scroll', () => { if (expanded) setExpanded(false) }, { passive: true })
+    if (!slot) bind(record.element, 'pointerdown', event => {
       if (event.button !== 0 || !event.isPrimary || !bounds) return
       const gesture = { type: event.pointerType, id: event.pointerId, suppressClick: false }
       gestures.set(gesture.type, gesture)
@@ -266,11 +285,11 @@
       if (event.type === 'pointercancel') gesture.suppressClick = true
       if (drag?.gesture === gesture) { discardDrag(); render(page.state()) }
     }
-    bind(document, 'pointermove', handleDragPointer, true)
-    bind(document, 'pointerup', handleDragPointer, true)
-    bind(document, 'pointercancel', cancelDrag, true)
-    bind(record.element, 'lostpointercapture', cancelDrag)
-    bind(record.element, 'keydown', event => {
+    if (!slot) bind(document, 'pointermove', handleDragPointer, true)
+    if (!slot) bind(document, 'pointerup', handleDragPointer, true)
+    if (!slot) bind(document, 'pointercancel', cancelDrag, true)
+    if (!slot) bind(record.element, 'lostpointercapture', cancelDrag)
+    if (!slot) bind(record.element, 'keydown', event => {
       if (drag || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) || !bounds) return
       event.preventDefault()
       let x = root.dataset.side === 'left' ? 0 : 1

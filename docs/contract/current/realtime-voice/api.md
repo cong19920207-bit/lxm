@@ -12,11 +12,13 @@
 <a id="user-http"></a>
 ## 用户 HTTP 接口
 
+外部客户端使用 [OpenAPI 语音接口](../openapi/api.md#voice-openapi)，前缀 `/api/open/v1/voice`。五项通话控制与 H5 共用预检、额度、状态、结束和重连逻辑，并提供 `GET /calls` 读取本人可见通话卡片。外部 HTTP 通过账号 API Key 鉴权，H5 的凭证和响应格式保持原样。
+
 前缀 `/api/voice`；全部需要用户 Bearer JWT，按用户隔离；不可读取他人通话。成功为 `{code:0,data:...}`。状态、正文相关响应 `Cache-Control: no-store`。调用方不能提交用户 ID、有效助手正文或计费事实。
 
 | 方法 / 完整路径 | 输入 | 成功语义 |
 |---|---|---|
-| POST `/api/voice/calls` | 严格 Body：`source="home"`、UUID `device_id`、严格布尔 `browser_supported`/`microphone_granted`；Header `Idempotency-Key` 为 UUID | `call_id,status,call_ticket`；24小时内同用户同键同请求重放同一通话；票据过期或已消费时返回 null，不重新建通 |
+| POST `/api/voice/calls` | `source="home"`、UUID `device_id`、严格布尔 `browser_supported` 和 `microphone_granted`，可选正整数 `dial_started_at_ms`。请求头 `Idempotency-Key` 为 UUID | `call_id,status,call_ticket`。同用户、同键、同参数在有效期内只定位原通话，已消费或过期的票据为 null。详见[拨号时间](#dial-window)。 |
 | GET `/api/voice/quota` | 无 | `remaining_seconds`；按当前已发布额度计算，只读，不靠 GET 修改旧账户 |
 | GET `/api/voice/calls/{call_id}` | UUID 路径参数 | `call_id,status,end_reason,has_connected,duration_seconds,end_message,show_end_page,crisis`；无转写正文 |
 | POST `/api/voice/calls/{call_id}/end` | 可选 Query `only_if_unconnected=false` | 请求结束；true 时只允许 deciding/ringing 原子取消；状态已变化返回409；清理不完整可返回 `cleanup_pending`，不得伪报结算完成 |
@@ -29,13 +31,23 @@
 <a id="websocket"></a>
 ## WebSocket、来源和帧
 
+OpenAPI 在 `/api/open/v1/voice/calls/{call_id}/stream` 与 `/api/open/v1/voice/calls/{call_id}/reconnect-stream` 复用同一首连和重连处理程序。以下来源校验、单次票据、音频和播放回执规则对两个入口均生效。[外部客户端接入流程](../openapi/api.md#voice-openapi-wss)
+
 - WEBSOCKET `/api/voice/calls/{call_id}/stream` 与 `/api/voice/calls/{call_id}/reconnect-stream`。握手子协议为 `voice.v1`、`ticket.<票据>`、`device.<设备UUID>`；不把凭据放入 URL。单次短效票据原子消费，绑定用户/call/device/用途。默认票据30秒，心跳5秒、租约15秒。
 - 必须有唯一合法 Host 与 Origin；显式 Origin 白名单优先，否则校验同源的协议/Host/端口。默认 WSS。开发 ws 仅在显式本地开关开启且浏览器来源、目标均 loopback、转发源为受信本地/私网代理时允许；不能把私网 Origin 泛化为允许。
-- 拒绝握手关闭4403；接受后的服务异常1011。并发连接和首连清理均核对 owner/generation。旧首连失败清理不能结束已经接通或已被新 owner 接管的通话。
+- 首连和重连均在握手前校验并核销票据。拒绝时应用发送 ASGI 关闭码 4403，当前 Uvicorn 在升级前返回 HTTP 403。接受后的服务异常关闭码为 1011。并发连接和首连清理均核对 owner/generation。旧首连失败清理不能结束已经接通或已被新 owner 接管的通话。
+- 同一恢复窗口内只允许一条重连握手进行。握手成功且窗口仍有效时才交给原通话恢复。失败后已核销的票据不可复用，原设备可在剩余时间内申请新票据，截止时间保持不变。拒绝其他连接不影响原通话。
 - 上行16kHz PCM、下行24kHz PCM；上行目标40ms。帧上限12000字节、每秒60帧，PCM偶数字节且上限6400；非法/过量帧按网关策略拒绝。持久化不保存 PCM。
 - 客户端控制帧包含心跳、播放 `progress`、`sentence`、`reply_complete`、`audio_complete`、`barge_in`。call/session/reply/播放进度须匹配服务端当前状态；客户端不决定 effective_text。字幕/生成正文不等于用户实际听到的正文。
-- Nginx 专门代理 `/api/voice/`，WebSocket Upgrade、原始 Origin 和实际转发链正确传递；不能套用对话 SSE 的缓冲/超时假设。服务侧票据校验仍是鉴权边界。
+- Nginx 专门代理 `/api/voice/` 和 `/api/open/v1/voice/`，传递 WebSocket Upgrade、原始 Origin 和实际转发链。服务侧校验单次票据。
 - Docker 启动使用 `--no-proxy-headers`，由应用的统一代理中间件解析固定服务名 `nginx` 并校验原始连接源，再处理转发头。每5秒更新，新连接源触发最多每秒一次的提前解析；DNS失败清空信任地址，不回退到通配符或旧IP。手动诊断强制刷新，运行状态直接读取此中间件的同一快照；不再需要 `FORWARDED_ALLOW_IPS`。Nginx 经 Docker DNS 动态解析 `backend`，避免后端重建后仍转发旧IP。此机制不会迁移或恢复已经中断的通话。
+
+<a id="dial-window"></a>
+### 拨号时间和丢响应核实
+
+新版 H5 和支持拨号时间的客户端在首次提交时冻结 `dial_started_at_ms`（Unix 毫秒）。它和设备、能力、许可一起参与原请求校验。省略时沿用旧行为，显式 null、非正整数或比服务端时间快超过 30 秒返回 422。首次请求和所有核实均须用相同账号、请求头编号和请求体，不能因拒绝或超时去掉时间重发。旧后端会拒绝额外字段。
+
+无编号时，客户端从首次提交起满 24 小时即停发。服务端在取得账号和请求记录锁后判断。请求在途中跨过截止点时，仍可核实的记录只返回原编号、状态和空票据。记录已失效或被清理时，带原时间的过期请求返回 409 和 `idempotency_window_expired`，不新建。该拒绝不能证明原通话未创建或已结清。已有编号时始终按原编号核实。仅由用户重新发起时换用新编号和提交时间。
 
 <a id="runtime"></a>
 ## 接通、播放、结束与恢复
@@ -61,13 +73,15 @@
 <a id="h5-ui"></a>
 ## H5 展示
 
-首页电话入口先展示用途/麦克风说明再请求权限，按钮依据实际阻断原因展示重试、返回或取消。连接进度与失败路径区分首次连接和通话中断线；旧请求不得覆盖当前 call 的状态。终态查询尚未成功时保留 call 标识并允许重试查询，不创建新通话掩盖未知状态。
+<a id="chat-voice-entry"></a>首页电话仍直接进入原用途说明与权限流程。AppShell 消息页昵称旁的电话先走[登录及拨打确认](../h5-app/api.md#chat-phone)。取消确认不采麦、不创建。两端都按原能力、音频占用和权限检查拨打。发起页取自本次页面实例的 `context.route.name`，授权、核实和重连均不改变它。创建参数仍为 `source="home"`，核实未知创建时沿用原身份、设备、幂等键和冻结参数。
 
-通话页显示头像、状态、接通后时长、额度与控件，不显示转写。额度不足提供查看额度/返回动作，不提供立即重拨；技术失败重拨使用新的幂等键；取消不展示结束页。未接固定显示“她现在可能不方便”，不套用通后主动消息模板且不显示重试。重连保持原通话语义，支持退出；横竖布局、安全区、reduced-motion/焦点可访问性按现有页面实现。
+通话页显示头像、状态、接通后的时长与控件，不显示转写。首次连接和断线重连分别展示，重连沿用原通话并支持退出。保留横竖布局、安全区、reduced-motion 与键盘焦点处理。旧请求不得覆盖当前通话。帮助信息按本通及有效期展示。
 
-呼叫状态区分呼叫中、正在接通和等待接听，均可取消。接通后显示时长和可用控件。仅当前通话的实际回复音频正在播放时显示头像波纹。结束提示按结果提供返回聊天，接通前技术失败支持重试。
+<a id="chat-voice-result"></a>所有「返回聊天」「回聊天找她」按[发起页](../h5-app/api.md#chat-voice-return)处理。消息页关层并保留草稿和位置，首页点击后进入聊天一次。取消或 `show_end_page=false` 不展示结束页。未接听显示「她这次没有接听」和服务端未接提示，不套用通后主动消息模板，不立即重拨。接通前明确失败可重新尝试，使用新幂等键。今日可用时长用完（K02）只提供「回聊天找她」「稍后再说」。
 
-结束卡片和危机资源卡在[H5 timeline](../chat-emotion/api.md#voice-timeline)定义。Open API v1沿用[原协议](../openapi/api.md#voice-compatibility)。相邻 `refreshCrisis()` 旧GET401竞态仍为已记录风险，本契约不将其记成已修复。
+收到终态后详情未取到（J05），重新检查只读本通详情。主动挂断失败时可手动重试原通话的结束和核实。重连超时仍无法取得结果（O04）不新增重试按钮。保留原通话标识，返回或关闭不额外创建或结束。交互结束请求在途时，本地清理与文档恢复不重复提交。文档恢复仅按原身份核实，仍须满足[本地关闭和远端清理条件](#bgm-audio-ownership)。
+
+结束卡片和危机资源卡在[H5 timeline](../chat-emotion/api.md#voice-timeline)定义。Open API v1沿用[原协议](../openapi/api.md#voice-compatibility)。本机受控测试已核对前一通的 `refreshCrisis()` 在下一通开始后返回 401 时不会中断新通话。实体手机和真实通话仍待验。
 
 <a id="bgm-audio-ownership"></a>
 ### BGM 准备与清理占用（STEP-016）

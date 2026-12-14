@@ -22,6 +22,7 @@
 - **凭据脱敏**：`target_description`、`before_value`、`after_value` 写入前统一脱敏；列表、详情和 Excel 导出返回前再次脱敏，以遮蔽历史遗留明文。单字段异常失败关闭为 `[REDACTED]`，不批量改写历史数据库行。
 - **状态**：已实现
 - **管理端页面**：`admin/pages/operation-logs.html`
+  - 入场动画文案模块 `entry_copy` 的动作及快照范围见[文案组契约](../h5-app/api.md#entry-copy)。沿用列表、详情、脱敏及导出权限。
   - 首屏：`DOMContentLoaded`（若文档已就绪则立即执行）触发 `loadLogs(1)`。
   - 筛选：`admin_username` 输入框；`module` / `action` 下拉的选项与当前仓库内所有 `log_operation(..., module=, action=)` 写入值一致（模块：`ai_config`、`memory`、`third_party`、`用户管理`、`账号管理`、`系统`；类型：`batch_delete`、`create`、`delete`、`edit`、`login`、`logout`、`publish`、`unlock`、`update_config`）；日期 `start_date` / `end_date`；搜索/重置调用 `loadLogs(1)`；**导出 Excel** 为 `POST /api/admin/operation-logs/export` + 当前筛选的 Query 串。
   - BGM增量（2026-10-19）：模块增加`bgm`；动作增加`upload_audio/retry_audio/add_cover/replace_cover/remove_cover/rename/enable/hide/set_default/reorder/delete_track/cleanup_retry/denied/failed`，旧封面`upload_cover`保留筛选。既有列表/详情/导出接口和角色不变，审计载荷及事务边界见[BGM接口](../bgm/api.md)。

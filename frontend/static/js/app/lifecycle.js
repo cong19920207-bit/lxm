@@ -20,9 +20,11 @@ export class DocumentLifecycle {
           await router.navigate(router.current ? win.location.href : shell.initialURL, { force: true,
             reason: router.current ? 'pop' : 'initial', replace: !router.current, safety: true, recovery: true,
             historyTarget: shell.services.history.current });
-          if (current() && router.current && (router.current.route.name !== 'index' || router.current.phase === 'error')) shell.services.entry?.prepared();
         }
-        if (current() && !doc.hidden) this.unmask();
+        if (current() && !doc.hidden) {
+          this.unmask();
+          shell.services.entry?.prepared();
+        }
       }),
       sound: stage('sound', async ({ current }) => {
         if (!current() || doc.hidden) return;

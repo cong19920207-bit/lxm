@@ -1,4 +1,5 @@
 @import url('./entry-loading.css');
+@import url('./entry-performance.css');
 @import url('./invitation-button.css');
 @import url('./logout-confirm.css');
 @import url('./page-back.css');
@@ -15,11 +16,26 @@
   background:#0a0a1a; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
   opacity:1; transition:opacity 800ms cubic-bezier(.22,.68,0,1),backdrop-filter 800ms cubic-bezier(.22,.68,0,1),-webkit-backdrop-filter 800ms cubic-bezier(.22,.68,0,1); }
 .app-entry .home-loading-screen { position:relative; height:100svh; min-height:640px; }
+.app-entry-skip-anchor { position:sticky; top:0; height:0; z-index:10000; max-width:480px; margin:auto; }
+#app-entry-skip-animation {
+  position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); right:calc(16px + env(safe-area-inset-right,0px));
+  min-height:44px; padding:0 16px; color:#f6efff; background:#0c0a238c; border:1px solid #ede1ff47;
+  border-radius:24px; font-size:13px; letter-spacing:.04em;
+}
+#app-entry-skip-animation[hidden] { display:none; }
+.app-entry.has-outcome .home-loading-brand { animation:none; }
+.app-entry.has-outcome .app-entry-actions { transition:none; }
 .app-entry .home-loading-footer { display:grid; grid-template-columns:minmax(0,1fr); }
 .app-entry-progress-stage, .app-entry-actions { grid-area:1 / 1; align-self:end; width:100%; text-align:center; transition:opacity 550ms ease; }
-.app-entry-progress-stage { display:flex; flex-direction:column; align-items:center; opacity:1; }
+.app-entry-progress-stage { display:flex; position:relative; flex-direction:column; align-items:center; opacity:1; }
+#app-entry-knock { position:absolute; inset:-8px 0; width:100%; background:transparent; border:0; border-radius:12px; }
+#app-entry-knock[hidden] { display:none; }
+.app-entry-progress-stage:has(#app-entry-knock:not([hidden])) #home-loading-message { color:#f4eaff; letter-spacing:.06em; }
 .app-entry-progress-stage.is-fading { opacity:0; pointer-events:none; }
 .app-entry-progress-stage[hidden] { display:none; }
+.app-entry-status { grid-area:1 / 1; align-self:end; text-align:center; font-size:14px; line-height:1.6; }
+.app-entry-status[hidden], #app-entry-retry[hidden] { display:none; }
+#app-entry-retry { margin-top:16px; padding:11px 36px; border:1px solid #cfbdff7a; border-radius:24px; color:white; background:#c999ff30; }
 .app-entry-actions { opacity:0; visibility:hidden; }
 .app-entry-actions.is-visible { opacity:1; visibility:visible; }
 .app-entry-features { display:flex; justify-content:center; align-items:center; gap:17px; color:#cbb8e0; font-size:11px; line-height:20px; margin:0 0 13px; }

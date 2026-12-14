@@ -1,0 +1,482 @@
+/* Shared by the AppShell route and the standalone homepage. */
+/* Original Good night typeface, official Latin subset, bundled under fonts/ma-shan-zheng/OFL.txt. */
+@font-face {
+  font-family: 'Ma Shan Zheng'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('/static/fonts/ma-shan-zheng/latin-v18.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Home WenKai";
+  font-display: swap;
+  src: url("/static/fonts/daily-star/wenkai-tc-400-common.woff2") format("woff2");
+}
+
+.page.h5-home-page {
+  --home-top: var(--home-safe-top, env(safe-area-inset-top, 0px));
+  --home-bottom: var(--home-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --w: min(1vw, 5.6px);
+  --h: max(1vh, 5.68px);
+  --home-side: clamp(15px, var(--w) * 5.2, 24px);
+  --home-dock: clamp(15px, var(--w) * 4.65, 21px);
+  --home-stack-gap: clamp(11px, var(--h) * 1.75, 17px);
+  --home-card-gap: clamp(9px, var(--h) * 1.15, 12px);
+  --home-inset: clamp(14px, var(--h) * 2.8, 28px);
+  --home-portrait-width: min(var(--w) * 70.5, var(--h) * 35.5);
+  --home-portrait-top: calc(var(--h) * 25.8 + var(--home-top) * .45);
+  --home-keys: clamp(60px, var(--h) * 8.75, 80px);
+  --home-go: clamp(51px, var(--h) * 6.65, 61px);
+  --home-shot: clamp(68px, min(var(--w) * 21.8, var(--h) * 10.25), 95px);
+  --home-rim: 10px;
+  --home-seam: 7px;
+  --home-star: clamp(68px, var(--h) * 10.25, 97px);
+  --home-title: clamp(15px, var(--w) * 4.15, 18px);
+  --home-moon: #f8f5ff;
+  --home-dusk: #0d0a1c;
+  --home-rose: #ffc8da;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  min-height: calc(100 * var(--h));
+  /* Only the surrounding route scrolls, including swipes that start on a shortcut. */
+  overflow: clip;
+  color: var(--home-moon);
+  background: var(--home-dusk);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+@supports (height: 100dvh) {
+  .page.h5-home-page { --h: max(1dvh, 5.68px); }
+}
+@supports (width: 1cqw) {
+  .page.h5-home-page { container-type: inline-size; --w: 1cqw; }
+}
+
+.h5-home-page :is(button, [role="button"]):focus-visible {
+  outline: 2px solid #fff0be;
+  outline-offset: 2px;
+}
+.h5-home-page :is(.home-quick-btn, .home-intimacy-pill, .home-feed-card, .home-star-card):active {
+  opacity: .83;
+}
+.h5-home-page :is(.home-intimacy-heart, .home-level-chevron, .home-clock-moon,
+                 .home-signature, .home-reply-icon, .home-cta-icon, .home-trace) {
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+/* Leave the photo rig and its hit target together, behind both text layers. */
+.h5-home-page .home-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, #0605113d, transparent 17% 42%, #0a081821 46%, #100b2482 53%, #100c23e3 61%, #0d0a1dfc 77%, var(--home-dusk)),
+    radial-gradient(ellipse 49% 22% at 10% 25%, #0d09248f 6%, #0d09244f 56%, transparent);
+}
+.home-hero {
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  min-height: calc(276px + var(--home-top));
+}
+.home-top-bar {
+  padding: calc(var(--home-top) + clamp(18px, var(--h) * 3, 32px)) var(--home-side) 0;
+  gap: 8px;
+}
+.home-top-left { gap: 10px; }
+.home-top-bar #linxiaomeng-avatar {
+  width: clamp(39px, var(--w) * 10.7, 46px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  object-position: 50% 26%;
+  border-radius: 50%;
+  border: 1.5px solid #e4d1ff;
+  padding: 1.5px;
+  background: #211935;
+  box-shadow: 0 0 15px #b292ff25;
+  cursor: pointer;
+}
+.home-top-meta { display: flex; flex-direction: column; gap: 3px; }
+.home-top-name {
+  font-size: clamp(16px, var(--w) * 4.42, 19px);
+  letter-spacing: .04em;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.home-known-days {
+  color: #d4cee7;
+  font-size: clamp(11px, var(--w) * 3, 12.5px);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.home-known-days.is-hidden { display: none; }
+.home-top-bar .bar-right { position: relative; flex-direction: column; align-items: flex-end; max-width: 47%; }
+.home-intimacy-pill {
+  min-height: 46px;
+  min-width: 106px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  color: #ffe5ef;
+}
+.home-intimacy-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 18px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.home-intimacy-heart { width: 16px; height: 16px; }
+.home-intimacy-value {
+  margin-left: auto;
+  padding-left: 5px;
+  color: #e2d9f6;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.home-level-chevron { width: 12px; height: 12px; color: #cabed9; margin-left: -4px; }
+.home-intimacy-bar { height: 4px; background: #f6e9ff29; }
+.home-intimacy-bar .progress-fill {
+  display: block;
+  background: linear-gradient(95deg, #edafc8, #d6baff);
+  box-shadow: 0 0 6px #ffe3fb3d;
+}
+
+/* Keep a free strip between the handwritten status and the face. */
+.home-hero-float {
+  position: absolute;
+  left: calc(var(--home-side) + 2px);
+  top: calc(var(--h) * 14.4 + var(--home-top) * .73);
+  width: 42%;
+  text-shadow: 0 2px 10px #0c0825aa, 0 0 22px #0c082581;
+}
+.home-hero-clock, .home-clock-period-wrap { display: flex; align-items: center; white-space: nowrap; }
+.home-clock-time {
+  font: 250 clamp(35px, var(--w) * 10.8, 50px)/1.12 "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -.042em;
+  font-variant-numeric: lining-nums;
+}
+.home-clock-period-wrap { gap: 4px; margin: 5px 0 0 10px; color: #eedff9; font-size: 12px; }
+.home-clock-moon { width: 19px; height: 19px; color: #ffe6b7; }
+.home-hero-info {
+  width: calc(38 * var(--w));
+  margin-top: clamp(10px, var(--h) * 1.95, 21px);
+  transform: rotate(-2.3deg);
+  transform-origin: 40% 40%;
+}
+.home-status-bubble .status-text {
+  font: 400 clamp(16px, var(--w) * 5, 21px)/1.55 "Home WenKai", "Kaiti SC", KaiTi, STKaiti, serif;
+  color: #fffbff;
+  letter-spacing: .035em;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.home-signature {
+  display: block;
+  width: clamp(88px, var(--w) * 28.5, 126px);
+  aspect-ratio: 139/23;
+  height: auto;
+  margin: 1px 0 0 2px;
+  color: #ffd4d7;
+}
+.home-good-night {
+  display: none;
+  color: #ead9fcab;
+  margin: 2px 0 0 7px;
+  font: 400 clamp(14px, var(--w) * 4.2, 19px)/1.12 "Ma Shan Zheng", cursive;
+}
+.home-good-night.is-visible { display: block; }
+
+/* The lower stack uses its natural height, including errors and retries. */
+.h5-home-main {
+  flex: none;
+  padding: 0 var(--home-dock) calc(var(--home-bottom) + var(--home-inset));
+}
+.h5-home-main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -50% 0 0;
+  background:
+    linear-gradient(0deg, #0b0918, #0f0d23e6 32%, #140f2b9c 53%, #1d133338 67%, transparent 79%),
+    radial-gradient(ellipse 70% 32% at 18% 73%, #51499022, transparent);
+}
+.h5-home-main .skeleton-wrap, .h5-home-main .skeleton-card-stack,
+.home-real-content, .home-cards-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--home-stack-gap);
+}
+.h5-home-main .skeleton-quick-bar { height: var(--home-keys); border-radius: 20px; }
+.h5-home-main .skeleton-preview-card { height: var(--home-star); border-radius: 20px; }
+.h5-home-main.content-loaded .skeleton-wrap, .h5-home-main:not(.content-loaded) .home-real-content { display: none; }
+.home-cards-scroll { gap: var(--home-card-gap); }
+.home-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-height: var(--home-keys);
+  margin: 0 -5px;
+}
+.home-quick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 7px;
+  font-size: clamp(11px, var(--w) * 3.18, 13.75px);
+  font-weight: 450;
+  letter-spacing: .012em;
+  line-height: 18px;
+  color: #f9f6ff;
+  text-shadow: 0 1px 6px #040214;
+  white-space: nowrap;
+}
+.home-quick-icon { display: grid; place-items: center; width: 35px; height: 35px; }
+.home-quick-icon img {
+  width: clamp(29px, var(--w) * 7.85, 35px);
+  height: auto;
+  filter: drop-shadow(0 1px 5px #100932) drop-shadow(0 0 8px #c6a6ff38);
+}
+.home-quick-btn .bgm-home-slot { width: 34px; height: 34px; margin: 0 auto; }
+.home-quick-btn .bgm-home-caption { font: inherit; }
+.home-quick-btn .bgm-home-caption-text { padding: 0 1px; }
+
+/* Only HomeData inserts tiles. One image keeps its proportions, none frees the column. */
+.home-feed-card {
+  display: flex;
+  align-items: center;
+  gap: clamp(9px, var(--w) * 2.9, 14px);
+  min-height: calc(var(--home-shot) * 4 / 3 + 2 * var(--home-rim));
+  padding: var(--home-rim) var(--home-rim) var(--home-rim) clamp(13px, var(--w) * 4.15, 19px);
+  border-radius: 20px;
+  background: linear-gradient(110deg, #2b2544f7, #211d35f7 54%, #262138f5);
+  box-shadow: inset 0 0 0 1px #e5e2ff26;
+  cursor: pointer;
+}
+.home-feed-left {
+  min-width: 0;
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-block: 4px 5px;
+  gap: 2px;
+}
+.home-feed-card:not(:has(.home-feed-thumbs > :not([hidden]))) {
+  min-height: calc(var(--home-shot) + 2 * var(--home-rim));
+}
+.home-feed-card:has(.home-feed-body:empty) .home-feed-left {
+  justify-content: center;
+  gap: 7px;
+}
+.home-feed-body:empty { display: none; }
+.home-feed-head-text, .home-feed-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.home-card-title { font-weight: 600; font-size: var(--home-title); line-height: 1.3; letter-spacing: .035em; }
+.home-feed-updated {
+  font-size: clamp(11px, var(--w) * 2.96, 12.5px);
+  color: #c8bfdc;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+.home-feed-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  text-wrap: balance;
+  color: #f4efff;
+  letter-spacing: .01em;
+  font-size: clamp(12.2px, var(--w) * 3.55, 15px);
+  line-height: 1.54;
+}
+.home-feed-footer {
+  column-gap: clamp(6px, var(--w) * 1.95, 9px);
+  font-size: clamp(10.5px, var(--w) * 3.03, 13px);
+  line-height: 1.4;
+  color: #c8bfdc;
+}
+.home-feed-footer-text.has-new, .home-feed-reply-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: #e0cfff;
+}
+.home-feed-footer-text.has-new::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d1afff;
+  box-shadow: 0 0 7px #d7b1ff47;
+}
+.home-feed-footer:has(.home-feed-reply-pill[aria-label]) .home-feed-footer-text:not(.has-new),
+.home-feed-footer:has(.home-module-note:not([hidden])) .home-feed-footer-text:not(.has-new) { display: none; }
+.home-feed-reply-pill { color: var(--home-rose); }
+.home-feed-footer-text.has-new + .home-feed-reply-pill {
+  padding-left: clamp(6px, var(--w) * 1.95, 9px);
+  border-left: 1px solid #ffffff32;
+}
+.home-reply-icon { width: 14px; height: 14px; }
+.home-feed-footer:has(.wide-count) { font-size: clamp(10.5px, var(--w) * 2.8, 12px); gap: 4px; }
+.home-feed-footer:has(.wide-count) .home-feed-footer-text.has-new + .home-feed-reply-pill { padding-left: 4px; }
+.home-feed-footer:has(.wide-count) .home-feed-footer-text.has-new + .home-feed-reply-pill .home-reply-icon,
+.home-feed-footer:has(.wide-count) .home-feed-footer-text.has-new::before { display: none; }
+.home-feed-thumbs { display: flex; gap: var(--home-seam); flex: none; }
+.home-feed-thumbs img {
+  width: var(--home-shot);
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 11px;
+  outline: 1px solid #ffffff20;
+  outline-offset: -1px;
+}
+.home-feed-thumbs [hidden], .home-feed-thumbs:empty,
+.home-feed-thumbs:not(:has(> :not([hidden]))) { display: none; }
+
+/* The existing unread badge still owns the count and the chat destination. */
+.home-chat-btn-wrap { display: flex; flex-direction: column; gap: 3px; }
+body.h5-skin .h5-home-page .home-cta-btn {
+  isolation: isolate;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--home-go);
+  padding: 6px 12px;
+  border-radius: 32px;
+  border: none;
+  overflow: hidden;
+  background: linear-gradient(104deg, #c1b3fa, #e0d6ff 36%, #e5d6ff 63%, #e6c9ed);
+  box-shadow: inset 0 1px 1px #fff9, 0 4px 26px #8c6de420;
+  color: #281e48;
+  font-weight: 600;
+  font-size: clamp(15px, var(--w) * 4.25, 18px);
+  line-height: 1.3;
+  letter-spacing: .036em;
+}
+.home-cta-icon { width: 24px; height: 24px; }
+.home-cta-text { display: inline-flex; align-items: baseline; gap: .3em; }
+.home-cta-text .unread-badge {
+  position: static;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: none;
+  padding: 0;
+  height: auto;
+  min-width: 0;
+}
+.home-cta-before, .home-cta-after, .home-cta-text .unread-badge--active ~ .home-cta-default { display: none; }
+.home-cta-text:has(.unread-badge--active) :is(.home-cta-before, .home-cta-after) { display: block; }
+.home-trace { position: absolute; inset-block: 0; height: 100%; width: min(26%, 106px); color: white; opacity: .8; z-index: -1; }
+.home-trace-left { left: 0; }
+.home-trace-right { right: 0; }
+
+@media (max-height: 765px) {
+  .page.h5-home-page {
+    --home-portrait-width: min(var(--w) * 72.5, var(--h) * 36.8);
+    --home-portrait-top: calc(var(--h) * 25.1 + var(--home-top) * .93);
+    --home-stack-gap: 10px;
+    --home-card-gap: 8px;
+    --home-inset: 15px;
+    --home-shot: min(var(--w) * 20.2, var(--h) * 10.9);
+    --home-rim: 9px;
+    --home-seam: 6px;
+  }
+  .home-top-bar { padding-top: calc(17px + var(--home-top)); }
+  .home-hero-float { top: calc(var(--h) * 13.2 + var(--home-top) * .86); }
+  .home-clock-time { font-size: min(var(--w) * 10.1, 43px); }
+  .home-hero-info { margin-top: 12px; }
+  .home-quick-btn { gap: 4px; }
+  .home-quick-icon img { width: 28px; }
+  .home-feed-card { padding-left: 15px; }
+  .home-feed-left { padding-block: 1px; }
+  .home-feed-body { line-height: 1.44; }
+  .h5-home-main::before { background: linear-gradient(0deg, #0b0918, #110e24f5 49%, #120f2bab 61%, transparent 83%); }
+}
+@media (max-height: 679px) {
+  .page.h5-home-page {
+    --home-keys: 58px;
+    --home-star: 63px;
+    --home-go: 50px;
+    --home-inset: 13px;
+    --home-stack-gap: 9px;
+    --home-card-gap: 7px;
+    --home-rim: 8px;
+  }
+  .home-top-bar { padding-top: calc(12px + var(--home-top)); }
+  .home-hero-float { top: calc(var(--h) * 12.8 + var(--home-top) * .87); }
+  .home-status-bubble .status-text { font-size: clamp(15px, var(--w) * 4.86, 19.5px); }
+  .home-signature { width: calc(25 * var(--w)); }
+  .home-quick-btn { gap: 1px; }
+  .home-quick-btn .bgm-home-slot { width: 30px; height: 30px; }
+  .home-feed-card { border-radius: 17px; }
+  .home-feed-thumbs img { border-radius: 10px; }
+}
+@media (max-height: 609px) {
+  .page.h5-home-page {
+    --home-portrait-top: calc(var(--h) * 24.5 + var(--home-top));
+    --home-keys: 54px;
+    --home-star: 57px;
+    --home-go: 47px;
+    --home-inset: 9px;
+    --home-stack-gap: 8px;
+  }
+  .home-hero-float { top: calc(var(--h) * 12.4 + var(--home-top)); }
+  .home-clock-time { font-size: 31px; }
+  .home-hero-info { margin-top: 8px; }
+  .home-status-bubble .status-text { line-height: 1.48; }
+}
+@media (max-width: 359px) {
+  .page.h5-home-page { --home-rim: 7px; --home-seam: 5px; --home-shot: min(var(--w) * 19.6, var(--h) * 11.1); }
+  .home-top-left { gap: 7px; }
+  .home-top-bar #linxiaomeng-avatar { width: 36px; }
+  .home-intimacy-pill { min-width: 88px; }
+  .home-intimacy-value { font-size: 10px; padding-left: 0; }
+  .home-intimacy-label { gap: 4px; }
+  .home-clock-period-wrap { margin-left: 6px; }
+  .home-quick-icon img { width: 26px; }
+  .home-quick-btn { font-size: 10.8px; }
+  .home-feed-card { padding-left: 12px; gap: 8px; }
+  .home-feed-head-text { gap: 6px; }
+  .home-feed-updated { font-size: 10px; }
+  .home-feed-left { padding: 0; }
+  .home-feed-footer { font-size: 10.5px; column-gap: 5px; }
+  .home-feed-footer-text.has-new, .home-feed-reply-pill { gap: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-intimacy-bar .progress-fill { transition: none; }
+}

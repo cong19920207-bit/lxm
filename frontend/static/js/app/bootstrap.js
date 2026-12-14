@@ -54,14 +54,10 @@ export async function start({ resources, root, overlayRoot, initialPage }) {
   root.dataset.build = resources.buildId;
   root.textContent = '页面准备中…';
   shell.initialURL = forcedInitial ? '/pages/login.html' : location.pathname === '/' ? '/pages/index.html' : location.href;
-  // Entry may become interactive before a slow route import settles. The whole
-  // document (including audio after entry) needs lifecycle ownership now.
+  // The opening, pending route and audio share one lifecycle from the start.
   shell.lifecycle = new DocumentLifecycle({ shell });
   // During the staged, isolated migration a route is activated only when its real
   // module exists. Production entry activation remains a separate release operation.
-  if (hasPage) {
-    await shell.router.start({ initialPage: forcedInitial });
-    if (shell.router.current && (shell.router.current.route.name !== 'index' || shell.router.current.phase === 'error')) shell.services.entry.prepared();
-  }
+  if (hasPage) await shell.router.start({ initialPage: forcedInitial });
   return shell;
 }

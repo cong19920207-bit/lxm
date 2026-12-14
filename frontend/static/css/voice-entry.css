@@ -29,7 +29,7 @@
 }
 .voice-entry::after {
   z-index: -1;
-  background: linear-gradient(180deg, #25213235, #a49bb01a 36%, #201c2d42 62%, #100e1bba);
+  background: linear-gradient(180deg, #211937b5, #39284d99 36%, #100b21ef);
 }
 .voice-entry *, .voice-entry *::before, .voice-entry *::after { box-sizing: border-box; }
 .voice-entry[hidden], .voice-entry [hidden] { display: none !important; }
@@ -93,13 +93,14 @@
 .voice-entry:is(.is-calling, .is-in-call) .voice-call-avatar {
   position: relative;
   display: block;
-  width: clamp(84px, 25vw, 104px);
+  width: clamp(90px, 17dvh, 146px);
   aspect-ratio: 1;
-  margin: 0 auto 18px;
+  margin: 0 auto clamp(50px, 7dvh, 70px);
   border: 2px solid #fff6;
   border-radius: 50%;
   background: #474051 url('/static/images/avatar/default.png') center / cover no-repeat;
-  box-shadow: 0 6px 24px #08071048;
+  box-shadow: 0 0 0 15px #e8daff15, 0 0 0 16px #e8daff44,
+    0 0 0 32px #e8daff12, 0 0 0 33px #e8daff3d, 0 0 0 48px #e8daff10, 0 0 0 49px #e8daff22;
 }
 .voice-avatar-ripples {
   position: absolute;
@@ -121,7 +122,7 @@
 .voice-avatar-ripples i:nth-child(3) { animation-delay: -1.2s; }
 .voice-entry:is(.is-calling, .is-in-call) :is(.voice-entry-label, .voice-entry-actions) { display: none; }
 .voice-entry:is(.is-calling, .is-in-call) h1 {
-  font-size: clamp(28px, 8vw, 34px);
+  font-size: 27px;
   line-height: 1.35;
   color: #fff;
 }
@@ -131,7 +132,7 @@
   gap: 8px;
   min-height: 28px;
   margin: 4px 0 0;
-  color: #f3eefb;
+  color: #b4f6d5;
 }
 .voice-entry.is-in-call .voice-entry-description::before {
   content: '';
@@ -208,6 +209,14 @@
   }
   .voice-call-clock { left: calc(74% - 8px); }
 }
+@media (max-height: 600px) {
+  .voice-entry:is(.is-calling, .is-in-call) .voice-call-avatar {
+    width: 70px;
+    margin-bottom: 26px;
+    box-shadow: 0 0 0 10px #e2d2ff20, 0 0 0 20px #e2d2ff1a;
+  }
+  .voice-entry:is(.is-calling, .is-in-call) h1 { font-size: 21px; }
+}
 @media (max-height: 510px) {
   .voice-entry { padding-top: max(48px, env(safe-area-inset-top)); padding-bottom: max(8px, var(--safe-bottom)); }
   .voice-entry:is(.is-calling, .is-in-call) { padding-bottom: max(12px, var(--safe-bottom)); }
@@ -216,4 +225,41 @@
   .voice-entry:is(.is-calling, .is-in-call) .voice-call-avatar { width: 60px; margin-bottom: 8px; }
   .voice-entry-description, .voice-entry-guide { margin-bottom: 8px; }
   .voice-entry.has-crisis .voice-call-controls { margin-top: 8px; }
+}
+
+/* 共用权限、限制和结果对话框，保留通话中的独立控制区。 */
+html[data-app-route] .voice-entry:not(.is-in-call, .is-calling) .voice-entry-card {
+  margin: auto;
+  width: min(100%, 352px);
+  padding: 26px 20px 16px;
+  color: #282037;
+  background: #faf8ff;
+  box-shadow: 0 18px 54px #10081f52;
+}
+html[data-app-route] .voice-entry:not(.is-in-call, .is-calling) .voice-entry-label {
+  display: block;
+  margin-bottom: 9px;
+  color: #6b617e;
+}
+html[data-app-route] .voice-entry-label::before {
+  display: block;
+  content: "";
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: url('/static/images/avatar/default.png') center / cover;
+}
+html[data-app-route] .voice-entry:not(.is-in-call, .is-calling) h1 { font-size: 20px; }
+html[data-app-route] .voice-entry:not(.is-in-call, .is-calling) :is(.voice-entry-description, .voice-entry-guide) {
+  font-size: 14px;
+  color: #605671;
+  overflow-wrap: anywhere;
+}
+html[data-app-route] .voice-entry-actions button { min-height: 44px; border-radius: 24px; color: #564278; }
+html[data-app-route] .voice-entry-actions .voice-entry-primary { background: #6146b3; color: white; }
+html[data-app-route] .voice-entry-actions button:focus-visible { outline-color: #9271e2; }
+@media (max-height: 510px) {
+  html[data-app-route] .voice-entry-label::before { display: none; }
+  html[data-app-route] .voice-entry:not(.is-in-call, .is-calling) .voice-entry-card { padding: 14px 15px 8px; }
 }

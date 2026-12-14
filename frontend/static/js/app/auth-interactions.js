@@ -149,6 +149,7 @@ export class AuthInteractions {
     const owner = this.owner(), scope = new PageScope({ current: owner.current });
     return new Promise(resolve => {
       const element = this.win.document.createElement('div'); element.className = presentation === 'logout' ? 'modal-overlay logout-confirm-overlay' : 'modal-overlay';
+      if (presentation === 'voice') element.classList.add('voice-confirm-overlay');
       element.innerHTML = presentation === 'logout' ? logoutConfirmationMarkup : '<div class="modal-box"><div class="modal-title"></div><div class="modal-content"></div><div class="modal-actions"><button type="button" class="modal-cancel">取消</button><button type="button" class="modal-confirm">确认</button></div></div>';
       element.querySelector('.modal-title').textContent = title; element.querySelector('.modal-content').textContent = content;
       const yes = element.querySelector('.modal-confirm'); yes.textContent = confirmText; yes.classList.toggle('danger', isDanger);

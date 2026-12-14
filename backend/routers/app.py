@@ -3,8 +3,14 @@
 
 import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.constants import ERR_ENTRY_COPY_UNAVAILABLE
+from backend.database import get_db
+from backend.models.entry_copy import EntryCopyGroup
 from backend.schemas.common import ApiResponse
 from backend.services.admin_config_service import admin_config_service
 from backend.services.prompt_builder import DEFAULT_PERSONA
@@ -34,3 +40,20 @@ async def get_persona_background(user_id: int | None = Depends(get_current_user_
     if not background:
         background = _extract_default_background()
     return ApiResponse.ok(data={"background": background})
+
+
+@router.get("/entry-copy", response_model=ApiResponse)
+async def entry_copy(response: Response, db: AsyncSession = Depends(get_db)):
+    """匿名、单次快照。读取失败不能被客户端记成全停。"""
+    response.headers["Cache-Control"] = "no-store"
+    group = EntryCopyGroup
+    try:
+        rows = await db.execute(
+            select(group.id, group.first_text, group.second_text)
+            .where(group.enabled.is_(True), group.deleted.is_(False)).order_by(group.id)
+        )
+    except SQLAlchemyError:
+        await db.rollback()
+        response.status_code = 503
+        return ApiResponse.fail(ERR_ENTRY_COPY_UNAVAILABLE)
+    return ApiResponse.ok({"groups": [dict(row) for row in rows.mappings()]})

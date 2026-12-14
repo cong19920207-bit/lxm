@@ -31,12 +31,23 @@ async def response(db,attempt,pet,state,*,now=None):
         result['retry_after_ms']=max(0,ceil((ready_at-_utc(now)).total_seconds()*1000)) if attempt.state=='pending' else 0
     return result
 
+async def _request_attempt(db, pet_id, request_key):
+    # Authentication may have opened a repeatable-read snapshot before the
+    # owner lock. Use a current read for both recovery and idempotent writes.
+    return await db.scalar(
+        select(PetInteraction)
+        .where(PetInteraction.pet_id == pet_id, PetInteraction.request_key == request_key)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 async def start(db,user_id,*,kind,request_key,completion_mode='gesture',now=None):
     now=now or now_utc();stable_key(request_key)
     if kind not in KINDS:raise PetInputError('unsupported_interaction')
     if completion_mode not in {'gesture','programmatic'}:raise PetInputError('unsupported_completion_mode')
     pet,state=await context(db,user_id)
-    old=await db.scalar(select(PetInteraction).where(PetInteraction.pet_id==pet.id,PetInteraction.request_key==request_key).with_for_update())
+    old = await _request_attempt(db, pet.id, request_key)
     if old:
         if old.kind!=kind or old.payload.get('completion_mode','gesture')!=completion_mode:raise PetConflict('request_content_changed')
         return await response(db,old,pet,state,now=now)
@@ -74,8 +85,9 @@ async def query(db,user_id,attempt_id):
     return await response(db,attempt,pet,state)
 
 async def query_request(db,user_id,request_key):
+    stable_key(request_key)
     pet,state=await context(db,user_id)
-    attempt=await db.scalar(select(PetInteraction).where(PetInteraction.pet_id==pet.id,PetInteraction.request_key==request_key))
+    attempt = await _request_attempt(db, pet.id, request_key)
     return await response(db,attempt,pet,state) if attempt else None
 
 async def finish(db,user_id,attempt_id,*,evidence=None,cancel=False,completion_mode='gesture',now=None):
@@ -126,7 +138,7 @@ async def feed(db,user_id,*,request_key,actor='player',now=None,target=None):
     now=now or now_utc();stable_key(request_key)
     if actor not in {'player','xiaomeng'}:raise PetInputError('invalid_actor')
     pet,state=await context(db,user_id)
-    old=await db.scalar(select(PetInteraction).where(PetInteraction.pet_id==pet.id,PetInteraction.request_key==request_key).with_for_update())
+    old = await _request_attempt(db, pet.id, request_key)
     if old:
         if old.kind!='feed' or old.payload.get('actor')!=actor:raise PetConflict('request_content_changed')
         return await response(db,old,pet,state)

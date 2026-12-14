@@ -2,6 +2,7 @@
 
 - 文档 ID 为 `contract-daily-star-api`，权威状态为 `canonical`，功能范围为 `daily-star`。
 - H5 使用 `/pages/xingyu.html`。以下 HTTP 路径共用前缀 `/api/daily-star`，JSON 接口沿用项目 `ApiResponse`。
+- [桌宠 OpenAPI](../openapi/api.md#daily-star-openapi) 使用 `/api/open/v1/daily-star` 和本人 API Key，开放星语、星座、寄语、塔罗及心愿簿。整批清理及查询清理状态仅保留在 H5，Open 的 `/scope` 另返回设置页路径。
 
 星语在主站排行统一归 `main/xingyu`。摘要与今日详情分别观察实际到达，一行有效正文在前台屏内可见才算展示。公共寄语与个人寄语单独判定。公共和塔罗各自区分历史列表到达和具体正文入屏。选座、主动跳过、再开当日结果、心愿列表与详情按实际动作或视图记。登录保存、首次抽牌及心愿操作依服务端成功回执。[专项使用数据](data.md#star-activity)
 
@@ -47,9 +48,9 @@ AppShell 和独立 H5 共用星语视图及查询参数。星语首页、选座�
 | 方法 | 相对路径 | 行为 |
 |---|---|---|
 | GET、POST | `/me/wishes` | GET 以 `scope=all/pending/realized/archived` 分页，返回本人记录和汇总。POST 以账号、代次、请求 UUID、正文及可选分类／期望日投递。投递成功后展示已审核的固定祝福。 |
-| GET、POST | `/me/wishes/{wish_id}` | GET 只读本人详情。POST 携带绑定字段、操作 UUID、版本及 `action`，支持 `edit/realize/reflect/undo/archive/restore/delete`，需确认的操作校验 `confirmed`。 |
+| GET、POST | `/me/wishes/{wish_id}` | GET 只读本人详情。POST 携带绑定字段、操作 UUID、版本及 `action`，支持 `edit/realize/reflect/undo/archive/restore/delete`，`undo/delete` 在读取幂等回执前校验 `confirmed`，仅接受 JSON 布尔值 true。缺省或 false 返回 10903，类型不符返回不带原文的 HTTP 422。 |
 
-心愿正文和实现感想各至多 200 字。归档和恢复保留原实现日期及感想。版本冲突仅回最新条目标识、状态、归档位和版本。每账号 60 秒最多受理 10 次新建，先核对同代次已受理的请求。子项暂停时仍可查看本人记录及按条删除。正文、感想仅供本人读写，模型、记忆、聊天、审计、日志和访客统计均不接收原文。[事件与保留](data.md#star-activity)
+心愿正文和实现感想各至多 200 字。归档和恢复保留原实现日期及感想。版本冲突仅回最新条目标识、状态、归档位和版本。H5 与 Open 共用每账号滚动 60 秒最多 10 次新建的限制。先核对同代次已受理的请求，重试不重复计数，超限返回 10904。单条删除、专项清理和跨日均不重置限额。子项暂停时仍可查看本人记录及按条删除。正文、感想仅供本人读写，模型、记忆、聊天、审计、日志和访客统计均不接收原文。[事件与保留](data.md#star-activity)
 
 <a id="star-greeting"></a>
 ## 小梦给本人的当日寄语
@@ -63,6 +64,6 @@ AppShell 和独立 H5 共用星语视图及查询参数。星语首页、选座�
 <a id="star-cleanup"></a>
 ## 设置中的专项清理
 
-`GET /me/cleanup` 读取本人当前清理代次。`POST /me/cleanup` 传 `account_id/generation/operation_id/confirmed`，总关仍可执行。`GET /me/cleanup/{operation_id}` 查询本人原操作，状态为 `accepted/processing/success/failed`。相同操作重放复用回执，旧代次写入拒绝。一次成功事务清理本人星座、塔罗解读、心愿和个人寄语，并推进代次。当天已用抽牌次数继续有效。[设置入口](../core-user-auth/api.md#star-settings-clear) · [数据库保留范围](data.md#star-private)
+`GET /me/cleanup` 读取本人当前清理代次。`POST /me/cleanup` 传 `account_id/generation/operation_id/confirmed`，总关仍可执行。`GET /me/cleanup/{operation_id}` 查询本人原操作，状态为 `accepted/processing/success/failed`。相同操作重放复用回执，旧代次写入拒绝。一次成功事务清理本人星座、塔罗解读、心愿和个人寄语，并推进代次。当天已用抽牌次数和 60 秒内的心愿新建计数继续有效。[设置入口](../core-user-auth/api.md#star-settings-clear) · [数据库保留范围](data.md#star-private)
 
 业务码 `10900` 表示关闭，`10901` 表示状态已更新，`10902` 表示结果暂不可用，`10903` 表示输入或操作无效，`10904` 表示投递过频。心愿字段校验失败的 HTTP 422 响应省略用户输入。

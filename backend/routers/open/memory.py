@@ -8,11 +8,13 @@ from backend.constants import ADMIN_ERR_MEMORY_UNAVAILABLE, MEMORY_TYPE_USER
 from backend.database import get_db
 from backend.routers.pet import private_response
 from backend.schemas.common import ApiResponse
+from backend.schemas.open_response import OPEN_ERRORS, OpenResult
 from backend.services.memory_effective_config import EffectiveConfigError
 from backend.services.user_vector_memory_service import user_vector_memory_service
 from backend.utils.open_api_auth import get_current_user_by_api_key
 
 router = APIRouter(
+    responses=OPEN_ERRORS,
     prefix="/api/open/v1/memory",
     tags=["open-memory"],
     dependencies=[Depends(private_response)],
@@ -37,7 +39,9 @@ class MemoryListResponse(ApiResponse):
     data: MemoryPage | None = None
 
 
-@router.get("/list", response_model=MemoryListResponse, responses={503: {"model": ApiResponse}})
+@router.get("/list", response_model=MemoryListResponse, response_description="本人记忆星云分页，最多浏览 500 条", responses={
+    503: {"model": OpenResult[None], "description": "记忆源不可读（20129）或维护中（20126）"},
+})
 async def list_memories(
     response: Response,
     page: int = Query(1, ge=1),

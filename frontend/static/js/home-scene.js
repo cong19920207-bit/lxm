@@ -46,9 +46,10 @@
       const paddingHeight=['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth']
         .reduce((height,key)=>height+(parseFloat(barStyle[key])||0),0)
       const barBottom=h.top+bar.offsetTop+paddingHeight+contentHeight
-      const available=Math.max(90,h.bottom-barBottom-24),width=Math.min(p.width*.64,available/.4)
-      rig.style.width=width+'px';rig.style.left=p.width*.64+'px'
-      rig.style.top=(barBottom-p.top+(h.bottom-barBottom)*.52)+'px'
+      // Size the rig in CSS. Reserve space for the actual bar, excluding temporary notices.
+      const available=Math.max(90,h.bottom-barBottom-24)
+      rig.style.setProperty('--home-fit-width', available/.4+'px')
+      rig.style.setProperty('--home-bar-bottom', barBottom-p.top+'px')
       for(const effect of effects) invoke(effect,'resize',p)
     }
     function invoke(effect,method,...args) {

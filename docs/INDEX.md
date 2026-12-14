@@ -21,7 +21,7 @@
 | BGM 背景音乐、管理库与处理操作 | [接口与播放器](contract/current/bgm/api.md) · [数据](contract/current/bgm/data.md) · [后台](contract/current/bgm/admin-ui.md)；[V1.3 版本完结与保留项](design/bgm_music/steps-verified.md#bgm-v13-closure) | — |
 | 每日星语、星座、塔罗、心愿簿、个人寄语 | [客户端与接口](contract/current/daily-star/api.md) · [数据与运行](contract/current/daily-star/data.md) · [管理后台](contract/current/daily-star/admin-ui.md) | — |
 | 聊天未读与单条回执 | [接口](contract/current/chat-emotion/api.md#chat-unread) · [阅读判定](contract/current/h5-app/api.md#chat-unread) | — |
-| H5 应用入口 | [接口](contract/current/h5-app/api.md) | [总索引](tech-debt.md) |
+| H5 应用入口 | [接口](contract/current/h5-app/api.md) · [敲窗动画](contract/current/h5-app/api.md#appshell-entry-experience) · [文案管理](contract/current/h5-app/api.md#entry-copy) · [消息页通话](contract/current/h5-app/api.md#chat-phone) | [总索引](tech-debt.md) |
 | 实时语音、结束、占用残留、异常结算恢复 | [接口](contract/current/realtime-voice/api.md) · [数据](contract/current/realtime-voice/data.md) · [后台](contract/current/realtime-voice/admin-ui.md) | [实时语音 TD-038](tech-debt/active/realtime-voice.md#td-038) |
 | 实时语音配置发布、测试能力与后台音色筛选的 P1 延期问题 | [后台契约](contract/current/realtime-voice/admin-ui.md)；原 P1 延期目标保留 | [TD-041](tech-debt/active/realtime-voice.md#td-041) · [TD-042](tech-debt/active/realtime-voice.md#td-042) · [TD-043](tech-debt/active/realtime-voice.md#td-043) |
 | 实时语音收尾体验候选需求 | [需求池索引](requirement-pool/README.md) · [RP-001](requirement-pool/active/realtime-voice-ending-grace/RP-001.md#rp-001)（待评估，非 PRD/契约） | — |
@@ -42,7 +42,7 @@
 | 朋友圈、生活流、置顶与视频 | [接口](contract/current/life-feed/api.md) · [数据](contract/current/life-feed/data.md) · [后台](contract/current/life-feed/admin-ui.md) | [生活流](tech-debt/active/life-feed.md) |
 | 管理账号、用户、操作日志 | [接口](contract/current/admin-security-accounts/api.md) · [数据](contract/current/admin-security-accounts/data.md) | [账号与认证](tech-debt/active/core-user-auth.md) |
 | 统计、系统监控、第三方 | [接口](contract/current/observability-third-party/api.md) · [后台](contract/current/observability-third-party/admin-ui.md) | [可观测性](tech-debt/active/observability-third-party.md) |
-| OpenAPI、API Key、resend、养宠外部互动、日记、朋友圈、BGM 曲库、记忆星云 | [第三方接入指南](partner/林小梦-OpenAPI-宠物端接入指南.md) · [接口](contract/current/openapi/api.md) · [日记与朋友圈契约](contract/current/openapi/api.md#feed-diary-openapi) · [BGM 接入](contract/current/openapi/api.md#bgm-openapi) · [记忆星云接入](contract/current/openapi/api.md#memory-nebula-openapi) · [数据](contract/current/openapi/data.md) | [OpenAPI](tech-debt/active/openapi.md) · [跨功能](tech-debt/active/cross-cutting.md) |
+| OpenAPI、API Key、resend、养宠外部互动、日记、朋友圈、BGM 曲库、记忆星云、每日星语、关系、语音通话 | [第三方接入指南](partner/林小梦-OpenAPI-宠物端接入指南.md) · [接口与 JSON 导出](contract/current/openapi/api.md#open-v1) · [关系查询](contract/current/openapi/api.md#relationship-openapi) · [语音通话与记录](contract/current/openapi/api.md#voice-openapi) · [音频连接](contract/current/openapi/api.md#voice-openapi-wss) · [星语、塔罗与心愿簿](contract/current/openapi/api.md#daily-star-openapi) · [日记与朋友圈契约](contract/current/openapi/api.md#feed-diary-openapi) · [BGM 接入](contract/current/openapi/api.md#bgm-openapi) · [记忆星云接入](contract/current/openapi/api.md#memory-nebula-openapi) · [数据](contract/current/openapi/data.md) | [OpenAPI](tech-debt/active/openapi.md) · [跨功能](tech-debt/active/cross-cutting.md) |
 
 ## 路由 / 表名 / 代码路径 → 文档
 
@@ -59,7 +59,7 @@
 | `/api/agent`、`agent_message`、`future_handler.py` | [Agent 接口](contract/current/agent-future/api.md) · [Agent 数据](contract/current/agent-future/data.md) |
 | `/api/feed`、`feed_*`、`life_feed_task.py` | [生活流接口](contract/current/life-feed/api.md) · [生活流数据](contract/current/life-feed/data.md) |
 | `get_current_user_optional`、`lxm_open_login_once`、`/api/app/persona-background`、登录弹窗、未登录 | [H5 页面策略](contract/current/h5-app/api.md) · [生活流接口](contract/current/life-feed/api.md) |
-| `/api/open/v1`、`user_api_keys`、`backend/routers/open/` | [OpenAPI 接口](contract/current/openapi/api.md) · [OpenAPI 数据](contract/current/openapi/data.md) |
+| `/api/open/v1`、`user_api_keys`、`backend/routers/open/`、`scripts/export_openapi_v1.py` | [OpenAPI 接口](contract/current/openapi/api.md) · [关系](contract/current/openapi/api.md#relationship-openapi) · [语音](contract/current/openapi/api.md#voice-openapi) · [星语](contract/current/openapi/api.md#daily-star-openapi) · [OpenAPI 数据](contract/current/openapi/data.md) |
 | `admin/pages/`、`frontend/pages/`、全部路由/模型/任务归属 | [代码面覆盖表](contract/code-surface-coverage.md) |
 
 ## 产品需求与设计

@@ -79,6 +79,10 @@ export class Router {
       if (waitingBack) await bounded(waitingBack.promise, this.waitMs, intent.signal);
       if (!valid()) return { status: 'superseded' };
       if (!options.force && this.current?.route.semantic === route.semantic && this.current.phase !== 'error') return { status: 'unchanged' };
+      if (options.reason === 'retry' && this.services.entry?.pending) {
+        const { module, template, style } = this.definitions[route.name];
+        this.services.resources.retryPending([module, template, style]);
+      }
       prepared = await bounded(this.prepare(route, intent.signal), this.waitMs, intent.signal, late => late?.dispose());
       if (!valid()) return { status: 'superseded' };
       const guard = await this.services.auth?.guardRoute?.(route, this.definitions[route.name]);
@@ -114,6 +118,7 @@ export class Router {
           late => late?.unmount('late-mount'));
         if (this.current !== slot || !slot.context.valid()) return { status: 'superseded' };
         slot.instance = instance; slot.phase = 'mounted';
+        this.services.entry?.prepared?.();
         await this.services.history?.restore?.(slot, options);
         if (!slot.context.valid()) return { status: 'superseded' };
         await this.services.audio?.reconcile?.({ reason: 'route', current: slot.context.valid });
@@ -175,6 +180,7 @@ export class Router {
     const retry = this.root.ownerDocument.createElement('button'); retry.textContent = '重试';
     retry.addEventListener('click', () => { if (this.current === slot) this.navigate(slot.route.url, { replace: true, force: true, reason: 'retry' }); });
     slot.root.append(text, retry); this.onError(error, { phase: 'committed', route: slot.route });
+    this.services.entry?.prepared?.();
   }
   async start({ initialPage } = {}) {
     this.click = event => {

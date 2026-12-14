@@ -28,7 +28,7 @@ async function scenario(browser, mode, origin, uid) {
     await open(page,origin,'index.html',mode);
     const actions = page.locator('.home-quick-btn');
     assert.deepEqual((await actions.allTextContents()).map(t=>t.trim().replace(/\s+/g,'')),
-        ['语音通话','每日星语','记忆星云','一起养宠','BGM']);
+        ['语音通话','她的日记','记忆星云','一起养宠','背景音乐']);
     await page.getByRole('button',{name:'打开背景音乐面板'}).click();
     await page.getByRole('dialog',{name:'背景音乐'}).waitFor();
     await page.getByRole('button',{name:'收起音乐面板'}).click();
@@ -40,7 +40,7 @@ async function scenario(browser, mode, origin, uid) {
       }
     }
     await page.locator('[data-star-entry]').click();
-    await page.waitForURL('**/pages/xingyu.html');
+    await page.waitForURL(/\/pages\/xingyu\.html(?:\?|$)/);
     await page.locator('[data-star-root][data-view="home"]').waitFor();
     assert.equal(await page.locator('#auth-login-modal.is-open').count(),0);
     await open(page,origin,'xingyu.html?view=history',mode);
@@ -50,7 +50,8 @@ async function scenario(browser, mode, origin, uid) {
     await page.getByText('每日星语暂未开放',{exact:true}).waitFor();
     if (!uid) assert(!calls.some(p=>p.includes('/daily-star/me/')));
     await open(page,origin,'index.html',mode);
-    await page.waitForSelector('[data-star-entry]:disabled');
+    await page.locator('[data-star-entry][data-state=closed]').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.querySelector('[data-star-entry]')?.hidden);
     await page.getByRole('button',{name:'一起养宠'}).click();
     await page.waitForURL('**/pages/pet.html');
     console.log(mode,uid?'account':'guest','home, modal, deep link, refresh and closure passed');

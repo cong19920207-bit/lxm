@@ -554,17 +554,19 @@ class RelationshipService:
         count_result = await self.db.execute(count_stmt)
         total = count_result.scalar() or 0
 
-        # 分页查询
+        # 越界页直接保留空列表，避免将超大 OFFSET 传给数据库。
         offset = (page - 1) * page_size
-        list_stmt = (
-            select(RelationshipGrowthLog)
-            .where(*filters)
-            .order_by(RelationshipGrowthLog.created_at.desc(), RelationshipGrowthLog.id.desc())
-            .offset(offset)
-            .limit(page_size)
-        )
-        list_result = await self.db.execute(list_stmt)
-        records = list_result.scalars().all()
+        records = []
+        if offset < total:
+            list_stmt = (
+                select(RelationshipGrowthLog)
+                .where(*filters)
+                .order_by(RelationshipGrowthLog.created_at.desc(), RelationshipGrowthLog.id.desc())
+                .offset(offset)
+                .limit(page_size)
+            )
+            list_result = await self.db.execute(list_stmt)
+            records = list_result.scalars().all()
 
         items = [
             {

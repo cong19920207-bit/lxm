@@ -24,9 +24,10 @@ function cardContent(card, model) {
     card.append(illustration);
   }
   const copy = element('span', null, 'home-star-copy');
-  const title = isSign(sign) ? (recommended ? '今日推荐' : '每日星语') + ' · ' + signs[sign] : '每日星语';
+  const title = element('strong', isSign(sign) && recommended ? '今日推荐' : '每日星语');
+  if (isSign(sign)) title.append(element('span', ' · ' + signs[sign], 'home-star-sign'));
   const text = element('span');
-  copy.append(element('strong', title), text);
+  copy.append(title, text);
   card.append(copy, element('span', '›', 'home-card-chevron'));
   card.lastChild.setAttribute('aria-hidden', 'true');
   const messages = {loading:'正在读取今日星语…', scopeError:'暂时无法读取，点击重试', generic:'进入每日星语',

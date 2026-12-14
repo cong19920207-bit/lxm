@@ -17,22 +17,26 @@
           <img id="chat-header-avatar"
                src="/static/images/avatar/default.png"
                alt="林小梦">
-          <span class="online-dot" aria-hidden="true"></span>
         </div>
         <div class="bar-titles">
           <span class="name">林小梦</span>
           <span class="online-text">在线</span>
         </div>
       </div>
+      <div class="chat-dial-slot">
+        <button type="button" class="bar-action chat-dial" data-chat-action="call" aria-label="语音通话" aria-haspopup="dialog">
+          <img src="/static/images/Index/home-window-voice.svg" alt="" width="25" height="25">
+        </button>
+      </div>
       <div class="bar-actions">
         <button type="button" class="bar-action" id="btn-feed" data-chat-action="feed" aria-label="朋友圈">
-          <img src="/static/images/chat/icon-feed.png" alt="">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3.2" y="3.6" width="17.6" height="16.8" rx="5"/><path d="M3.6 15.5 8 11.6a1.5 1.5 0 0 1 2 .1l4 4.2m-1.2-1.2 2.8-2.6a1.5 1.5 0 0 1 2 .1l3.2 3"/><circle cx="14.8" cy="8.3" r="1.4" fill="currentColor" stroke="none"/></svg>
           <span class="feed-badge" id="feed-badge" aria-hidden="true">0</span>
         </button>
-        <span class="bar-divider" aria-hidden="true"></span>
         <button type="button" class="bar-action" data-chat-action="memory" aria-label="记忆星云">
-          <img src="/static/images/chat/icon-memory-nebula.png" alt="">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M18.6 10a7.1 7.1 0 1 1-9.5-4.5 7.1 7.1 0 0 1 5.1-.3"/><path d="M5 12.4C2.4 14.6 1.1 16.5 2 17.6c1.3 1.7 6.5.8 12-2.1 5.6-3 9.2-6.7 8-8.3-.7-.9-2.3-.9-4.2-.5"/><path d="M17.6 1.7 18.4 4l2.2.7-2.2.7-.8 2.2-.8-2.2-2.3-.7 2.3-.7z" fill="currentColor" stroke-width=".9"/></svg>
         </button>
+        <div class="chat-disc-slot"></div>
       </div>
     </div>
 
@@ -49,10 +53,10 @@
 
     <div class="input-area">
       <div class="input-area-inner">
-        <textarea id="msg-input" placeholder="想和我吐槽什么…" rows="1" enterkeyhint="send"></textarea>
+        <textarea id="msg-input" aria-label="消息" placeholder="和小梦说点什么…" rows="1" enterkeyhint="send"></textarea>
         <button type="button" class="send-btn disabled" id="send-btn" disabled data-chat-action="send" aria-label="发送">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M3.4 20.6L21 12 3.4 3.4 3.4 10.2 14 12 3.4 13.8z" fill="currentColor"/>
+            <path d="M12 20V4m-7 7 7-7 7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
       </div>

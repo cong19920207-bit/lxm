@@ -14,6 +14,7 @@ export class ResourceLoader {
     }
     this.buildId = config.buildId; this.baseURL = config.baseURL; this.origin = origin;
     this.fetcher = fetcher; this.pending = new Map(); this.resources = new Map();
+    this.readers = new Map();
     for (const [key, item] of Object.entries(manifest.resources)) {
       if (key.startsWith('/') || key.split('/').some(p => !p || p === '.' || p === '..') ||
           item.url !== this.baseURL + key || !/^[a-f0-9]{64}$/.test(item.sha256) ||
@@ -34,14 +35,33 @@ export class ResourceLoader {
   url(key) { return new URL(this.descriptor(key).url, this.origin).href; }
   verify(key) {
     if (!this.pending.has(key)) {
-      const task = this.read(key).catch(error => { this.pending.delete(key); throw error; });
+      const controller = new AbortController();
+      this.readers.set(key, controller);
+      const task = this.read(key, controller.signal).catch(error => {
+        if (this.pending.get(key) === task) this.pending.delete(key);
+        throw error;
+      }).finally(() => {
+        if (this.readers.get(key) === controller) this.readers.delete(key);
+      });
       this.pending.set(key, task);
     }
     return this.pending.get(key);
   }
-  async read(key) {
+  // A manual retry must not subscribe again to the same stalled transfer.
+  // Keep completed, verified bytes and unrelated resources.
+  retryPending(keys) {
+    const reachable = new Set(keys);
+    for (const key of reachable) {
+      for (const dep of this.descriptor(key).dependencies) reachable.add(dep);
+      const reader = this.readers.get(key);
+      if (!reader) continue;
+      this.pending.delete(key);
+      reader.abort();
+    }
+  }
+  async read(key, signal) {
     const item = this.descriptor(key), url = this.url(key);
-    const response = await this.fetcher(url, { credentials: 'same-origin', redirect: 'error' });
+    const response = await this.fetcher(url, { credentials: 'same-origin', redirect: 'error', signal });
     if (!response.ok) throw new Error(`资源不可用 (${response.status})：${key}`);
     if (!compatible(mimeType(response.headers.get('content-type')), item.mime)) throw new Error('资源类型错误：' + key);
     const bytes = await response.arrayBuffer();

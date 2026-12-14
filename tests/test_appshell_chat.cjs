@@ -37,7 +37,9 @@ const timing={text_business_deadline_ms:180000,text_status_poll_interval_ms:2000
   await s.page.goto(s.origin+'/pages/chat.html');await s.page.waitForFunction(()=>window.AppShell?.router.current?.phase==='mounted');
   await s.page.locator('#app-entry-direct').click();await s.page.locator('#app-entry').waitFor({state:'detached'});
   const visitorEndpoints = ['/api/h5/visitors/open-context','/api/h5/visitors/events'];
-  const privateCandidates = requests.filter(r=>!(r.user===null && r.method==='POST' && visitorEndpoints.includes(r.path)));
+  const publicCopy = requests.filter(r=>r.path==='/api/app/entry-copy');
+  assert.deepEqual(publicCopy,[{path:'/api/app/entry-copy',method:'GET',user:null}],'entry copy is public and credential-free');
+  const privateCandidates = requests.filter(r=>!publicCopy.includes(r) && !(r.user===null && r.method==='POST' && visitorEndpoints.includes(r.path)));
   assert.deepEqual([...new Set(privateCandidates.map(r=>r.path))],['/api/bgm/catalog'],'visitor must not read private APIs');
   const visitorHeartbeat = await s.page.evaluate(()=>[...pageIntervals].filter(([,delay])=>delay===15000));
   assert.equal(visitorHeartbeat.length,1);

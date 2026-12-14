@@ -4,7 +4,7 @@ from datetime import date, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, StrictBool
 from sqlalchemy import func, select
 
 from backend.constants.daily_star import (
@@ -13,7 +13,7 @@ from backend.constants.daily_star import (
     ERR_STAR_STALE,
     ERR_STAR_UNAVAILABLE,
 )
-from backend.models.daily_star_private import StarWish, StarWishReceipt
+from backend.models.daily_star_private import StarWish, StarWishRateEvent, StarWishReceipt
 from backend.services import daily_star_account as account
 from backend.services import daily_star_runtime as rt
 from backend.services.daily_star_wish_counts import count_receipt
@@ -22,6 +22,7 @@ Category = Literal["事业", "财富", "感情", "旅行", "成长", "生活", "
 Action = Literal["edit", "realize", "reflect", "undo", "archive", "restore", "delete"]
 Filter = Literal["all", "pending", "realized", "archived"]
 CREATE_PER_MINUTE = 10
+CREATE_WINDOW = timedelta(seconds=60)
 
 
 class Create(account.BoundRequest):
@@ -39,7 +40,7 @@ class Change(account.BoundRequest):
     category: Category | None = None
     expected_date: date | None = None
     reflection: str | None = Field(default=None, max_length=220)
-    confirmed: bool = False
+    confirmed: StrictBool = Field(default=False, description="删除或撤销实现须明确传 JSON 布尔值 true。")
 
 
 class WishConflict(rt.StarGateError):
@@ -147,16 +148,14 @@ async def create(db, uid, body, clock):
     if body.expected_date and body.expected_date < day:
         raise rt.StarGateError(ERR_STAR_INVALID)
     text = clean(body.body)
-    recent = await db.scalar(
-        select(func.count())
-        .select_from(StarWishReceipt)
-        .where(
-            StarWishReceipt.user_id == uid,
-            StarWishReceipt.action == "create",
-            StarWishReceipt.occurred_at > now - timedelta(minutes=1),
-        )
+    # 鉴权可能已建立旧快照。持有账号锁后做当前读，清空代次不影响滚动窗口。
+    recent = await db.scalars(
+        select(StarWishRateEvent.id)
+        .where(StarWishRateEvent.user_id == uid, StarWishRateEvent.accepted_at > now - CREATE_WINDOW)
+        .limit(CREATE_PER_MINUTE)
+        .with_for_update()
     )
-    if recent >= CREATE_PER_MINUTE:
+    if len(recent.all()) >= CREATE_PER_MINUTE:
         raise rt.StarGateError(ERR_STAR_RATE)
     row = StarWish(
         user_id=uid,
@@ -170,7 +169,7 @@ async def create(db, uid, body, clock):
         created_at=now,
         updated_at=now,
     )
-    db.add(row)
+    db.add_all([row, StarWishRateEvent(user_id=uid, accepted_at=now)])
     await db.flush()
     await record(db, uid, body, row, "create", now, day)
     template = await rt.reviewed_template("blessing", db)
@@ -186,6 +185,8 @@ async def change(db, uid, wish_id, body, clock):
     await account.owner_state(
         db, uid, "wish.delete" if action == "delete" else "wish.write", request=body, lock=True
     )
+    if action in ("delete", "undo") and not body.confirmed:
+        raise rt.StarGateError(ERR_STAR_INVALID)
     if await receipt(db, uid, body, action, wish_id):
         return {"deleted": True} if action == "delete" else {"wish": view(await owned(db, uid, wish_id))}
     row = await owned(db, uid, wish_id, lock=True)
@@ -207,8 +208,7 @@ async def change(db, uid, wish_id, body, clock):
     day = rt.business_day(lambda: instant)
     now = instant.astimezone(timezone.utc).replace(tzinfo=None)
     if action == "delete":
-        if not body.confirmed:
-            raise rt.StarGateError(ERR_STAR_INVALID)
+        await db.delete(row)
     elif action == "restore" and row.archived:
         row.archived = False
     elif row.archived:
@@ -230,14 +230,13 @@ async def change(db, uid, wish_id, body, clock):
         row.status, row.realized_at = "realized", now
     elif action == "reflect" and row.status == "realized":
         row.reflection = clean(body.reflection, optional=True)
-    elif action == "undo" and row.status == "realized" and body.confirmed:
+    elif action == "undo" and row.status == "realized":
         row.status, row.realized_at, row.reflection = "pending", None, None
     else:
         raise rt.StarGateError(ERR_STAR_INVALID)
-    row.version += 1
-    row.updated_at = now
+    if action != "delete":
+        row.version += 1
+        row.updated_at = now
     await record(db, uid, body, row, action, now, day)
-    if action == "delete":
-        await db.delete(row)
     await db.commit()
     return {"deleted": True} if action == "delete" else {"wish": view(row)}

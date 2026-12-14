@@ -362,6 +362,7 @@ var MENU_CONFIG = {
     { key: 'visitor-devices', label: '📱 设备信息',    href: 'visitor-devices.html' },
     { key: 'diary-history',   label: '📜 AI 日记历史', href: 'diary-history.html' },
     { key: 'bgm',             label: '🎵 BGM 管理', href: 'bgm.html' },
+    { key: 'entry-copy',      label: '💬 入场动画文案配置', href: 'entry-copy.html' },
     { key: 'persona',         label: '🎭 人格管理',   href: 'persona.html' },
     { key: 'voice-call-group', group: 'voice_call' },
     { key: 'chat-prompt-group', group: 'chat_prompt' },
@@ -388,6 +389,7 @@ var MENU_CONFIG = {
     { key: 'visitor-devices', label: '📱 设备信息',    href: 'visitor-devices.html' },
     { key: 'diary-history',   label: '📜 AI 日记历史', href: 'diary-history.html' },
     { key: 'bgm',             label: '🎵 BGM 管理', href: 'bgm.html' },
+    { key: 'entry-copy',      label: '💬 入场动画文案配置', href: 'entry-copy.html' },
     { key: 'voice-call-group', group: 'voice_call' },
     { key: 'life-feed-group', group: 'life_feed' },
     { key: 'operation-logs',  label: '🗒️ 操作日志',  href: 'operation-logs.html' }

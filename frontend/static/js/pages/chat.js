@@ -6,8 +6,8 @@ export async function mount(pageContext) {
     const result=callback(...args);if(result?.then)run(result);
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
-  await Promise.all(['css/voice-call-cards.css','css/bgm.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-unread','chat-unread-view','bgm-page','bgm-record','bgm-bubble']){
+  await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -142,7 +142,8 @@ export async function mount(pageContext) {
       const btn = byId('send-btn')
       if (!btn) return
       listen(btn,'mousedown', function (e) { e.preventDefault() })
-      listen(btn,'touchstart', function (e) { e.preventDefault() }, { passive: false })
+      // Cancelling touchstart suppresses the native click on touch devices.
+      listen(btn,'pointerdown', function (e) { e.preventDefault() })
     }
 
     /* ====== 草稿保存 ====== */
@@ -169,7 +170,12 @@ export async function mount(pageContext) {
 
     /* ====== 居中时间戳 DOM 辅助 ====== */
     function insertTimelineBatch(container, items, options) {
-      ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, options)
+      ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, {
+        ...options,
+        updateExisting(row, item) {
+          if (item.source === 'call') VoiceCallCards.update(row, item, parseMessageTimestamp(item.created_at, null))
+        }
+      })
     }
 
     /* ====== 消息渲染 ====== */
@@ -695,11 +701,11 @@ export async function mount(pageContext) {
         return response.code === 0 && response.data ? response.data.items || [] : []
       },
       update: items => {
-        const rows = Array.from(root.querySelectorAll('#chat-messages .voice-call-row'))
-        items.filter(item => item.source === 'call').forEach(item => {
-          const old = rows.find(row => row.dataset.callId === item.call_id)
-          if (old) old.replaceWith(renderTimelineItem(item))
-        })
+        const list = byId('chat-messages')
+        const updates = items.filter(item => item.source === 'call' && findChatMessageRow('call', item.call_id))
+        const follow = ChatUnreadView.atBottom(list)
+        insertTimelineBatch(list, updates, {preservePosition: !follow})
+        if (follow && updates.length) scrollToBottom()
       }
     })
     function loadTimeline(isFirstPage) {
@@ -864,21 +870,15 @@ export async function mount(pageContext) {
       const existing = root.querySelector('.levelup-tip')
       if (existing) existing.remove()
 
-      const tip = document.createElement('div')
+      const tip = document.createElement('button')
+      tip.type = 'button'
       tip.className = 'levelup-tip'
-      tip.innerHTML =
-        '<div class="lt-text">🎉 恭喜！我们升级为「' + levelName + '」了</div>' +
-        '<div class="lt-btn">查看 →</div>'
+      tip.innerHTML = '<img src="/static/images/avatar/default.png" alt="">' +
+        '<span class="lt-text"></span><span class="lt-btn">查看</span>'
+      tip.querySelector('.lt-text').textContent = '我们升级为「' + levelName + '」了'
       listen(tip,'click',()=>pageContext.router.navigate('/pages/relationship.html?just_leveled_up=true'))
-      root.appendChild(tip)
-      pageContext.cleanup(()=>tip.remove())
-
-      setTimeout(function() {
-        if (tip.parentNode) {
-          tip.style.animation = 'toast-out 0.3s forwards'
-          listen(tip,'animationend', function() { tip.remove() })
-        }
-      }, 6000)
+      root.querySelector('.chat-page').insertBefore(tip, byId('chat-messages'))
+      setTimeout(() => tip.remove(), 6000)
     }
 
     /* ====== 页面初始化 ====== */
@@ -1091,6 +1091,24 @@ export async function mount(pageContext) {
     listen(window,'offline',stopChatObservation)
     listen(window,'online',()=>run(recoverChatObservation()))
 
+  const voice=VoiceEntry.mount(pageContext,{
+    onTimelineResult:()=>unreadView?.refresh('call-terminal')
+  });
+  let confirmingCall=false;
+  async function confirmCall() {
+    if(!isChatAuthenticated()) { openChatLoginModal();return }
+    if(confirmingCall)return;
+    confirmingCall=true;
+    const epoch=services.auth.authEpoch;
+    try {
+      const music=services.audio.state();
+      const notice=!music.closed && music.track && music.catalogStatus!=='empty'
+        ? '\n拨打前会关闭背景音乐，挂断后不会自动播放。' : '';
+      const yes=await services.ui.confirm('和小梦语音通话？','通话时会使用麦克风，生成文字记录和摘要。'+notice,'拨打',false,'取消','voice');
+      if(yes && isChatAuthenticated() && services.auth.authEpoch===epoch && routeCurrent())run(voice.begin());
+    } finally { confirmingCall=false }
+  }
+
   const input=byId('msg-input');if(typeof pageContext.state?.draft==='string')input.value=pageContext.state.draft;
   const inputChanged=()=>{autoResize(input);updateSendBtn();saveDraft()};
   listen(input,'input',inputChanged);
@@ -1100,14 +1118,17 @@ export async function mount(pageContext) {
   listen(root,'click',event=>{const button=event.target.closest('[data-chat-action]');if(!button)return;
     const action=button.dataset.chatAction;
     if(action==='back')pageContext.router.back();
+    else if(action==='call')run(confirmCall());
     else if(action==='feed')goChatFeed();else if(action==='memory')goChatProtected('/pages/memory.html');else if(action==='send')run(handleSend());
   });
-  listen(root,'error',event=>{const image=event.target;if(image.tagName!=='IMG'||image.dataset.fallbackDone)return;
+  listen(root,'error',event=>{const image=event.target;if(!image.matches?.('.msg-avatar,#chat-header-avatar,.levelup-tip img')||image.dataset.fallbackDone)return;
     image.dataset.fallbackDone='1';const fallback=image.closest('.user')?USER_AVATAR_FALLBACK:'/static/images/avatar/default.png';
     if(new URL(image.src,location.href).pathname!==fallback)image.src=fallback;
   },true);
   pageContext.cleanup(()=>{unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach();callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()},{priority:100});
-  const audioPage=services.audio.attachPage(pageContext,'content');const bubble=BgmBubble.mount(audioPage);if(bubble)pageContext.cleanup(()=>bubble.destroy());
+  const audioPage=services.audio.attachPage(pageContext,'content');
+  const bubble=BgmBubble.mount(audioPage,{slot:root.querySelector('.chat-disc-slot'),scroller:byId('chat-messages')});
+  if(bubble)pageContext.cleanup(()=>bubble.destroy());
   run(initChat());autoResize(input);updateSendBtn();
   return{unmount(){},captureState:()=>({draft:input.value,anchor:{pages:timelinePages,cursor:ChatUnreadView.historyCursor(byId('chat-messages'))},submissionKeys:[...chatSubmissions.records.keys()]})};
 }

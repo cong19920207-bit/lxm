@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const {setup, ready, root} = require('./home_browser_helpers.cjs');
 const output = process.env.HOME_REGRESSION_EVIDENCE_DIR || path.join(root, 'docs/design/home-redesign/execution/evidence/home-m4');
 const results = [];
-const diaryEntry = '.home-diary-slot button';
+const more = "button[onclick=\"handleHomeQuickAction('more')\"]";
 const quick = action => `button[onclick="handleHomeQuickAction('${action}')"]`;
 async function start(token) {
   const s = await setup({token});
@@ -59,9 +59,9 @@ async function activate(page, selector, method) {
     }
     assert.equal(await s.page.locator('#known-days').textContent(), '陪伴你的第 42 天');
     assert.equal(await s.page.locator('#feed-preview-text').textContent(), '窗边的日常');
-    assert.equal(await s.page.locator('#feed-updated').textContent(), '更新 · 今天 11:30');
-    assert.equal(await s.page.locator('#feed-reply-pill').textContent(), 'NEW · 3条新回复');
-    assert.equal(await s.page.locator('#feed-footer-text').textContent(), '2 条新动态 · 快来看看她分享了什么吧');
+    assert.equal(await s.page.locator('#feed-updated').textContent(), '今天 11:30');
+    assert.equal(await s.page.locator('#feed-reply-pill').innerText(), '新回复 3');
+    assert.equal(await s.page.locator('#feed-footer-text').textContent(), '新动态 2');
     results.push({case:'four relationship levels, growth fallback/precedence, maximum level, known days and Feed',pass:true});
     for (const [fields, expected] of [
       [{status_text:'今天在窗边等你',ai_current_emotion:'想念'},'今天在窗边等你'],
@@ -92,7 +92,7 @@ async function activate(page, selector, method) {
       assert.equal(await s.page.locator('#beijing-period').textContent(), period);
       assert.equal(await s.page.locator('#good-night').evaluate(el => el.classList.contains('is-visible')), night);
     }
-    assert.match(await s.page.locator('.home-cta-btn').textContent(), /和她说说话吧\s*她在等你哦/);
+    assert.equal((await s.page.locator('.home-cta-btn').innerText()).trim(), '和小梦聊聊');
     assert.deepEqual(s.errors, []);
     results.push({case:'Beijing 24h clock, fourteen seven-period boundaries and Good night',pass:true});
   } finally { await s.close(); }
@@ -101,7 +101,7 @@ async function activate(page, selector, method) {
     ['#linxiaomeng-avatar','/pages/settings.html',false],
     ['.home-intimacy-pill','/pages/relationship.html',true],
     [quick('memory'),'/pages/memory.html',true],
-    [diaryEntry,'/pages/diary.html',true],
+    ['.home-diary-slot button','/pages/diary.html',true],
     ['#feed-entry-card','/pages/feed.html',false],
     ['.home-cta-btn','/pages/chat.html',false],
   ];
@@ -126,18 +126,32 @@ async function activate(page, selector, method) {
           }
           results.push({identity:token?'authenticated':'visitor',method,target,gated:!token&&gated,pass:true});
         }
+        await home(s);
+        await activate(s.page,more,method);
+        await s.page.waitForSelector(token?'.toast-item':'#auth-login-modal.is-open');
+        if (token) assert.equal(await s.page.locator('.toast-item').last().textContent(), '敬请期待');
+        assert.equal(await s.page.locator('#home-motion-panel').count(), 0);
+        assert.equal(await s.page.evaluate(() => HomeScene.tilt.inspect().intent), false);
+        await s.page.keyboard.press('Escape');
+        results.push({identity:token?'authenticated':'visitor',method,target:'more placeholder',pass:true});
       }
-      await home(s);
-      await s.page.locator(quick('voice')).click();
-      if (!token) await s.page.waitForSelector('#auth-login-modal.is-open');
-      else {
-        await s.page.waitForSelector('.voice-entry:not([hidden])');
-        assert.equal(await s.page.locator('#voice-entry-title').textContent(), '换个浏览器，再和她说话');
-        assert.equal(await s.page.evaluate(() => HomeScene.current.running), false);
-        await s.page.getByRole('button',{name:'暂时不用',exact:true}).click();
+      for (const action of ['video','sleep','voice']) {
+        await home(s);
+        await s.page.locator(quick(action)).click();
+        if (!token) await s.page.waitForSelector('#auth-login-modal.is-open');
+        else if (action !== 'voice') {
+          await s.page.waitForSelector('.toast-item');
+          assert.equal(await s.page.locator('.toast-item').last().textContent(), '敬请期待');
+        }
+        else {
+          await s.page.waitForSelector('.voice-entry:not([hidden])');
+          assert.equal(await s.page.locator('#voice-entry-title').textContent(), '换个浏览器，再和她说话');
+          assert.equal(await s.page.evaluate(() => HomeScene.current.running), false);
+          await s.page.getByRole('button',{name:'暂时不用',exact:true}).click();
+        }
+        assert.equal(new URL(s.page.url()).pathname, '/pages/index.html');
+        results.push({identity:token?'authenticated':'visitor',target:action,pass:true});
       }
-      assert.equal(new URL(s.page.url()).pathname, '/pages/index.html');
-      results.push({identity:token?'authenticated':'visitor',target:'voice',pass:true});
       assert.deepEqual(s.errors, []);
     } finally { await s.close(); }
   }
@@ -154,7 +168,7 @@ async function activate(page, selector, method) {
     });
     await s.page.route('**/api/auth/login', route => route.fulfill({json:{code:0,data:{token:'controlled-login-token'}}}));
     await home(s);
-    await s.page.locator(diaryEntry).click();
+    await s.page.locator(more).click();
     await s.page.locator('#auth-modal-login-username').fill('fixtureuser');
     await s.page.locator('#auth-modal-login-password').fill('Fixture123');
     privateRequests.length = 0;

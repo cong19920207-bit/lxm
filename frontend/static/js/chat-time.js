@@ -268,6 +268,7 @@ var ChatTimeRows = (function () {
         saved.set(key, renderItem(item))
         continue
       }
+      options?.updateExisting?.(row, item)
       const time = parseMessageTimestamp(item.created_at, null)
       if (time !== null && String(time) !== row.dataset.createdAt) {
         row.dataset.createdAt = String(time)

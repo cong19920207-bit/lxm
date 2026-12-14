@@ -7,17 +7,20 @@ from backend.constants import ERR_DIARY_NOT_FOUND
 from backend.database import get_db
 from backend.routers.pet import private_response
 from backend.schemas.common import ApiResponse
+from backend.schemas import open_feed as wire
+from backend.schemas.open_response import OPEN_ERRORS, result
 from backend.services import diary_reader
 from backend.utils.open_api_auth import get_current_user_by_api_key
 
 router = APIRouter(
+    responses=OPEN_ERRORS,
     prefix="/api/open/v1/diary",
     tags=["open-diary"],
     dependencies=[Depends(private_response)],
 )
 
 
-@router.get("/list", response_model=ApiResponse)
+@router.get("/list", response_model=ApiResponse, responses=result(wire.DiaryPage, "本人日记分页，仅总数为零时附 empty_state"))
 async def get_diary_list(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=50),
@@ -32,7 +35,7 @@ async def get_diary_list(
     return ApiResponse.ok(data=data)
 
 
-@router.post("/{diary_id}/read", response_model=ApiResponse)
+@router.post("/{diary_id}/read", response_model=ApiResponse, responses=result(None, "标记本人日记已读，成功时 data 为 null"))
 async def mark_diary_read(
     diary_id: int,
     user_id: int = Depends(get_current_user_by_api_key),

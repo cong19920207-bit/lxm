@@ -3,7 +3,7 @@ const fs = require('node:fs'), path = require('node:path'), http = require('node
 const { execFileSync } = require('node:child_process');
 const { chromium } = require(process.env.HOME_PLAYWRIGHT_PATH || 'playwright');
 
-async function setup({ sourceRoot = 'frontend', api, fault, nativeBfcache = false, minimalRoutes = true } = {}) {
+async function setup({ sourceRoot = 'frontend', api, fault, nativeBfcache = false, minimalRoutes = true, hasTouch = false } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lxm-appshell-browser-'));
   // Mechanism tests install their own route fixtures. Real-page tests explicitly
   // use minimalRoutes:false; do not let newly migrated pages auto-start underneath a fixture.
@@ -40,7 +40,7 @@ async function setup({ sourceRoot = 'frontend', api, fault, nativeBfcache = fals
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     browser = await chromium.launch({ headless: true, executablePath: process.env.HOME_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       ...(nativeBfcache ? { ignoreDefaultArgs: ['--disable-back-forward-cache'] } : {}) });
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const context = await browser.newContext({ hasTouch, viewport: { width: 390, height: 844 } });
     const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
     return { origin: `http://127.0.0.1:${server.address().port}`, config, manifest, directory, page, context, browser, requests, errors, close };
   } catch (error) { await close(); throw error; }

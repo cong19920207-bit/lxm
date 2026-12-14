@@ -1,11 +1,20 @@
-/* Home call entry with M3 PCM transport and renderer acknowledgements. */
+/* Shared home and chat call entry with M3 PCM transport and renderer acknowledgements. */
 (() => {
   'use strict';
-  function create(pageContext = null) {
+  function create(pageContext = null, { onTimelineResult } = {}) {
+  const fromChat = pageContext?.route?.name === 'chat';
   const services = pageContext?.services, documentAudio = services?.audio, owners = services?.voice
   let disposed = false, callRequestIdentity = null, delayTimers = new Map()
   const pageValid = () => !disposed && (!pageContext || pageContext.valid())
   const live = () => pageValid() && (!callRequestIdentity || callRequestIdentity.current())
+  const syncedCalls = new Set();
+  function noteTerminal(id, status) {
+    if (!fromChat || !onTimelineResult || !live() || closed || !id || callId !== id ||
+        !['ended','missed'].includes(status) || syncedCalls.has(id)) return;
+    syncedCalls.add(id);
+    // The timeline is authoritative. A failed read must not block the call outcome.
+    Promise.resolve().then(() => { if (live()) return onTimelineResult(); }).catch(() => {});
+  }
   const rejectStale = () => Object.assign(new Error('通话归属已失效'), {name:'StaleRequestError'})
   const messages = {
     microphone_denied: ['还听不见你的声音', '允许麦克风后，才能继续和她通话。'],
@@ -22,6 +31,7 @@
     provider_unavailable: ['暂时无法接通', '通话服务暂时不可用，请稍后再试。'],
     crisis_config_unavailable: ['暂时无法接通', '通话服务正在准备中，请稍后再试，或先回聊天找她。'],
     network: ['暂时没有收到结果', '可以重新检查，本次请求会沿用原来的编号。'],
+    idempotency_window_expired: ['上次通话结果未核实', '已停止重试。需要通话时，请重新发起。'],
     default: ['暂时无法接通', '请稍后再试，或先回聊天找她。'],
   };
   let panel, title, description, primary, secondary, homeButton, guide, clockLabel, controls, muteButton, outputButton, hangupButton;
@@ -29,26 +39,41 @@
   let busy = false, closed = true, callId = null, seq = 0, returnFocus = null;
   let hasConnected = false, reconnecting = false, reconnectWindowMs = 0, reconnectDeadline = null, recoveryRun = null;
   let callFinished = false, endingRequest = false, cleanupUnconfirmed = false, visibleCallState = '';
-  let crisisBanner, crisisRequest = 0;
+  let crisisBanner, crisisRequest = 0, crisisExpiry = null, watchedTrack = null;
   let permissionRun = null, returningToChat = false;
-  let terminalResultRun = null;
+  let terminalResultRun = null, checkingOnly = false;
   function clearCrisis() {
     crisisRequest++;
+    clearTimeout(crisisExpiry); crisisExpiry = null;
     if (crisisBanner) { crisisBanner.textContent = ''; crisisBanner.hidden = true; }
     panel?.classList.remove('has-crisis');
   }
-  function showCrisis(text) {
+  function showCrisis(text, expiresAt) {
+    clearTimeout(crisisExpiry);
+    if (expiresAt != null) {
+      const expiry = Date.parse(expiresAt);
+      if (!(expiry > Date.now())) { clearCrisis(); return; }
+      const expire = () => {
+        const remaining = expiry - Date.now();
+        if (remaining > 0) crisisExpiry = setTimeout(expire, Math.min(remaining, 2147483647));
+        else clearCrisis();
+      };
+      expire();
+    }
     crisisBanner.textContent = text; crisisBanner.hidden = !text;
     panel.classList.toggle('has-crisis', !!text);
   }
   async function refreshCrisis() {
     const id = callId, request = ++crisisRequest;
+    const current = () => live() && !closed && !callFinished && !endingRequest && callId === id && request === crisisRequest;
     try {
-      const result = await http('/api/voice/calls/' + id, {cache:'no-store'});
-      if (closed || callFinished || callId !== id || request !== crisisRequest) return;
-      const crisis = result.body.data?.crisis;
-      const visible = result.response.ok && crisis && Date.parse(crisis.expires_at) > Date.now() && typeof crisis.banner === 'string';
-      showCrisis(visible ? crisis.banner : '');
+      const result = await http('/api/voice/calls/' + id, {cache:'no-store'}, current);
+      if (!current() || !result.response.ok || result.body.code !== 0) return;
+      const data = result.body.data, crisis = data?.crisis;
+      if (data?.call_id && data.call_id !== id) return;
+      if (data?.call_id === id) noteTerminal(id, data.status);
+      if (typeof crisis?.banner === 'string' && crisis.banner.trim() && crisis.expires_at) showCrisis(crisis.banner, crisis.expires_at);
+      else clearCrisis();
     } catch (_) { /* Keep an already verified banner during a transient reconnect. */ }
   }
   const api = () => {
@@ -67,7 +92,7 @@
   function acquireAudioOwner(context) {
     const owner = {ownerId:crypto.randomUUID(), requestIdentity:callRequestIdentity, resources:new Set(), handoff:null, context, transport:null, stream:null, pending:0, localClean:false,
       closing:null, remoteClean:true, remoteEvidence:{kind:'not-created'}, attemptKey:attempt?.key || crypto.randomUUID(), callId:null, released:false};
-    if (owners) owner.verification = owners.createVerification({identity:owner.requestIdentity,attemptKey:owner.attemptKey,apiBase:api()})
+    if (owners) owner.verification = owners.createVerification({identity:owner.requestIdentity,attemptKey:owner.attemptKey,apiBase:api(),interactive:true})
     if (documentAudio) documentAudio.acquireCall(owner.ownerId)
     audioOwners.add(owner); currentAudioOwner = owner; notifyAudioOccupancy(); return owner;
   }
@@ -124,7 +149,17 @@
     if (!id) return;
     for (const owner of [...audioOwners]) if (owner.callId === id) { if (owners && !evidence) continue; owner.verification?.ended(id); owner.remoteClean = true; owner.remoteEvidence=evidence; releaseAudioOwner(owner); }
   }
+  function syncMute() {
+    muteButton.disabled = endingRequest || !audio?.track || audio.track.readyState !== 'live';
+  }
+  function watchTrack(track) {
+    if (watchedTrack === track) return;
+    watchedTrack?.removeEventListener?.('ended', syncMute);
+    watchedTrack = track;
+    watchedTrack?.addEventListener?.('ended', syncMute);
+  }
   const releaseMic = () => {
+    watchTrack(null);
     if (currentAudioOwner) cleanAudioOwner(currentAudioOwner);
     else { stream?.getTracks().forEach(track => track.stop()); stream = null; const previous = audio; audio = null; previous?.close().catch(() => {}); }
   };
@@ -175,19 +210,21 @@
     };
     outputButton.onclick = async () => {
       if (endingRequest || !audio) return;
+      const selected = audio;
+      const active = () => live() && !closed && !callFinished && !endingRequest && audio === selected;
       outputButton.disabled = true;
       try {
-        const label = await audio.selectOutput();
-        if (closed || callFinished) return;
+        const label = await selected.selectOutput();
+        if (!active()) return;
         outputButton.setAttribute('aria-pressed', 'true');
         outputButton.querySelector('b').textContent = label;
-      } catch (_) { if (!closed) description.textContent = '音频输出未改变，可通过设备切换。'; }
-      finally { if (!closed) outputButton.disabled = !audio?.supportsOutputSelection(); }
+      } catch (_) { if (active()) description.textContent = '音频输出未改变，可通过设备切换。'; }
+      finally { if (active()) outputButton.disabled = !audio?.supportsOutputSelection(); }
     };
     panel.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (hasConnected && !callFinished && !closed) hangup();
+        if (hasConnected && !callFinished && !closed && !checkingOnly) hangup();
         else close();
       }
       if (event.key === 'Tab') {
@@ -212,7 +249,7 @@
     primary.hidden = !label; primary.disabled = !action; primary.removeAttribute('aria-busy');
     secondary.disabled = false; homeButton.disabled = false;
     secondary.textContent = secondLabel; secondary.onclick = secondAction; secondary.hidden = !secondLabel;
-    homeButton.hidden = action === close || (!!secondLabel && secondAction === close);
+    homeButton.hidden = fromChat || action === close || (!!secondLabel && secondAction === close);
     focusAvailable([primary, secondary, homeButton], newSheet);
   }
   function focusAvailable(buttons, reset = false) {
@@ -239,7 +276,9 @@
   function blocked(reason) {
     busy = false; releaseMic();
     const copy = messages[reason] || messages.default;
-    if (reason === 'microphone_denied') {
+    if (reason === 'idempotency_window_expired') {
+      show(...copy, '返回', close, '回聊天找她', returnToChat);
+    } else if (reason === 'microphone_denied') {
       show(...copy, '查看开启方法', () => { guide.hidden = false; primary.textContent = '重新检测'; primary.onclick = begin; });
     } else if (reason === 'browser_unsupported') {
       show(...copy, '回聊天找她', returnToChat);
@@ -268,26 +307,43 @@
     }
     return {response, body};
   }
+  const endingCalls = new Map();
   async function endKnownCall(id, original = callRequestIdentity) {
     if (!id) return;
-    const result = await http('/api/voice/calls/' + id + '/end', {method:'POST'}, null, original, true);
-    if (!result.response.ok || result.body.code !== 0 || result.body.data?.cleanup_pending !== false) throw new Error('结束待确认');
-    finishAudioCall(id, {kind:'end',callId:id,cleanup_pending:false});
+    if (endingCalls.has(id)) return endingCalls.get(id);
+    const request = postEnd(id, original).finally(() => endingCalls.delete(id));
+    endingCalls.set(id, request);
+    return request;
+  }
+  async function postEnd(id, original) {
+    const affected = [...audioOwners].filter(owner => owner.callId === id);
+    for (const owner of affected) owner.verification?.beginEnd();
+    try {
+      const result = await http('/api/voice/calls/' + id + '/end', {method:'POST'}, null, original, true);
+      if (!result.response.ok || result.body.code !== 0 || result.body.data?.cleanup_pending !== false) throw new Error('结束待确认');
+      finishAudioCall(id, {kind:'end',callId:id,cleanup_pending:false});
+    } finally {
+      for (const owner of affected) owner.verification?.settle();
+    }
   }
   function resolveKnownCall(canReconnect = false) {
-    const id = callId, current = socket;
-    const isCurrent = () => !closed && socket === current && callId === id;
+    const id = callId, current = socket, pending = attempt;
+    checkingOnly = true;
+    const isCurrent = () => live() && !closed && socket === current && callId === id && attempt === pending;
     const finalStates = ['ended', 'failed', 'missed', 'cancelled'];
     let checking = false, cleanupRequested = false;
     busy = true;
     const readStatus = async () => {
-      const result = await http('/api/voice/calls/' + id, {cache: 'no-store'});
-      if (!result.response.ok || result.body.code !== 0 || !result.body.data) throw new Error('结果待确认');
+      const result = await http('/api/voice/calls/' + id, {cache: 'no-store'}, isCurrent);
+      if (!result.response.ok || result.body.code !== 0 || !result.body.data || (result.body.data.call_id != null && result.body.data.call_id !== id)) throw new Error('结果待确认');
       return result.body.data;
     };
     const check = async () => {
       if (checking || !isCurrent()) return;
       checking = true;
+      show('正在确认原来的通话', '正在获取本次通话的结果…', '重新检查', check, '返回聊天', returnToChat);
+      primary.disabled = true; primary.setAttribute('aria-busy', 'true');
+      focusAvailable([secondary, homeButton]);
       try {
         let data = await readStatus();
         if (!isCurrent()) return;
@@ -296,7 +352,7 @@
         if (['deciding', 'ringing'].includes(data.status) ||
             (cleanupRequested && !data.has_connected && finalStates.includes(data.status))) {
           cleanupRequested = true;
-          const ended = await http('/api/voice/calls/' + id + '/end?only_if_unconnected=true', {method: 'POST'});
+          const ended = await http('/api/voice/calls/' + id + '/end?only_if_unconnected=true', {method: 'POST'}, isCurrent);
           if (ended.response.ok && ended.body.code === 0 && ended.body.data?.cleanup_pending === false) finishAudioCall(id, {kind:'end',callId:id,cleanup_pending:false});
           if (!isCurrent()) return;
           if (!ended.response.ok || ended.body.code !== 0 || ended.body.data?.cleanup_pending !== false) throw new Error('结束待确认');
@@ -314,9 +370,9 @@
         // endpoint. Connected/ending calls are checked, never silently ended.
         if (canReconnect && data.status === 'reconnecting' && audio && stream) {
           const restored = await http('/api/voice/calls/' + id + '/reconnect', {
-            method: 'POST', body: JSON.stringify({device_id: attempt.payload.device_id})});
+            method: 'POST', body: JSON.stringify({device_id: attempt.payload.device_id})}, isCurrent);
           if (!isCurrent()) return;
-          if (restored.response.ok && restored.body.code === 0 && restored.body.data?.call_ticket) {
+          if (restored.response.ok && restored.body.code === 0 && restored.body.data?.call_id === id && restored.body.data.call_ticket) {
             connect(restored.body.data, true); return;
           }
         }
@@ -332,13 +388,14 @@
     return check();
   }
   function connect(call, restoring = false) {
+    checkingOnly = false;
     callId = call.call_id;
     if (!call.call_ticket) return resolveKnownCall(true);
     const url = new URL(api() || location.origin);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.pathname = '/api/voice/calls/' + callId + (restoring ? '/reconnect-stream' : '/stream'); url.search = ''; url.hash = '';
     const current = new WebSocket(url, ['voice.v1', 'ticket.' + call.call_ticket, 'device.' + attempt.payload.device_id]);
-    let terminal = false;
+    let terminal = false, connectedHere = false;
     socket = current; seq = 0;
     current.onopen = () => {
       if (closed || !live() || socket !== current) { current.close(); return; }
@@ -348,27 +405,29 @@
     current.onmessage = event => { incoming = incoming.then(async () => {
       if (closed || !live() || socket !== current) return;
       let frame; try { frame = JSON.parse(event.data); } catch (_) { return; }
-      if (frame.v !== 1) return;
+      if (frame.v !== 1 || (frame.call_id && frame.call_id !== callId)) return;
       if (cleanupUnconfirmed) return;
       if (frame.type !== 'state') {
         if (frame.type === 'crisis_detected' && frame.call_id === callId) {
-          if (typeof frame.banner === 'string' && frame.banner.trim()) { crisisRequest++; showCrisis(frame.banner); }
+          if (typeof frame.banner === 'string' && frame.banner.trim()) { crisisRequest++; showCrisis(frame.banner, frame.expires_at); }
           else refreshCrisis();
           return;
         }
         audio?.frame(frame);
-        if (frame.type === 'clock' && Number.isInteger(frame.duration_seconds) && frame.duration_seconds >= 0) clockLabel.textContent = formatDuration(frame.duration_seconds);
+        if (hasConnected && frame.type === 'clock' && Number.isInteger(frame.duration_seconds) && frame.duration_seconds >= 0) clockLabel.textContent = formatDuration(frame.duration_seconds);
         if (frame.type === 'stop_playback') renderCallState('listening');
         if (frame.type === 'provider_event' && frame.metadata.kind === 'asr_final' && !audio?.isPlaying()) renderCallState('thinking');
         return;
       }
+      if (connectedHere && ['deciding','ringing','connected'].includes(frame.status)) return;
       if (frame.status === 'deciding') showCalling('正在呼叫林小梦');
       if (frame.status === 'ringing') {
         if (frame.phase === 'connecting') showCalling('正在接通');
         else showCalling('正在等待她接听');
       }
-      if (frame.status === 'reconnecting') { audio?.pause(); renderCallState('reconnecting'); }
+      if (frame.status === 'reconnecting') { connectedHere = false; audio?.pause(); renderCallState('reconnecting'); }
       if (frame.status === 'connected') {
+        connectedHere = true;
         hasConnected = true;
         reconnectWindowMs = frame.reconnect_timeout_ms;
         reconnectDeadline = null;
@@ -377,6 +436,7 @@
         if (owners && owner) trackPending(owner,start,async()=>{await transport.close();return transport.context.state==='closed'})
         await start;
         if (closed || !live() || socket !== current || audio !== transport) return;
+        watchTrack(transport.track);
         transport.resumeTransport();
         renderCallState('listening');
         refreshCrisis();
@@ -384,7 +444,8 @@
       }
       if (['failed','missed','cancelled','ended'].includes(frame.status)) {
         terminal = true;
-        if (frame.status === 'cancelled') close();
+        noteTerminal(callId, frame.status);
+        if (frame.status === 'cancelled') { callFinished = true; close(); }
         else await resolveTerminalResult(callId, attempt);
       }
     }).catch(() => { if (!closed && socket === current) { close(); blocked('browser_unsupported'); } }); };
@@ -413,7 +474,7 @@
     description.textContent = {listening:'在听',thinking:'想一下',speaking:'正在说',reconnecting:'正在重新连接…'}[state] || '在听';
     primary.hidden = secondary.hidden = homeButton.hidden = true; controls.hidden = false; clockLabel.hidden = false;
     muteButton.hidden = state === 'reconnecting'; outputButton.hidden = state === 'reconnecting';
-    muteButton.disabled = !audio || !audio.track || audio.track.readyState !== 'live';
+    syncMute();
     outputButton.disabled = !audio?.supportsOutputSelection();
     outputButton.title = outputButton.disabled ? '当前浏览器的音频输出由设备控制' : '选择音频输出设备';
     if (outputButton.disabled) outputButton.querySelector('b').textContent = '设备控制';
@@ -424,6 +485,7 @@
   }
   function renderResult(data) {
     if (!live() || closed || cleanupUnconfirmed) return;
+    noteTerminal(data.call_id, data.status);
     finishAudioCall(callId);
     terminalResultRun = null;
     clearCrisis();
@@ -444,7 +506,7 @@
     isCurrent = isCurrent || (() => !closed && callId === id && attempt === pending);
     if (!isCurrent()) return false;
     const result = await http('/api/voice/calls/' + id, {cache:'no-store'}, isCurrent);
-    if (isCurrent() && result.response.ok && result.body?.code === 0 && result.body.data && ['ended','failed','missed','cancelled'].includes(result.body.data.status)) {
+    if (isCurrent() && result.response.ok && result.body?.code === 0 && result.body.data && (result.body.data.call_id == null || result.body.data.call_id === id) && ['ended','failed','missed','cancelled'].includes(result.body.data.status)) {
       renderResult(result.body.data); return true;
     }
     return false;
@@ -480,6 +542,10 @@
   async function hangup() {
     if (closed || endingRequest || callFinished) return;
     endingRequest = true; cleanupUnconfirmed = true; busy = true;
+    if (checkingOnly) {
+      primary.disabled = true; primary.setAttribute('aria-busy', 'true');
+      primary.textContent = '正在检查…';
+    }
     recoveryRun = null; reconnecting = false;
     hangupButton.disabled = true; muteButton.disabled = true; outputButton.disabled = true;
     panel.dataset.callState = 'ending';
@@ -492,7 +558,7 @@
       if (!closed && callId === id && !await loadResult(id)) throw new Error('结果待确认');
     } catch (_) {
       if (!closed && callId === id) {
-        endingRequest = false;
+        endingRequest = false; checkingOnly = true;
         show('正在确认通话结果', '暂时无法获取结果，请恢复网络后再查看。', '重新检查', () => hangup(), '返回聊天', returnToChat);
       }
     }
@@ -501,7 +567,7 @@
     if (closed || reconnecting) return;
     const run = {}; recoveryRun = run;
     const recoveringId = callId, recoveringAttempt = attempt;
-    const isCurrent = () => !closed && recoveryRun === run && callId === recoveringId && attempt === recoveringAttempt;
+    const isCurrent = () => live() && !closed && recoveryRun === run && callId === recoveringId && attempt === recoveringAttempt;
     reconnecting = true; audio?.pause();
     renderCallState('reconnecting');
     if (reconnectDeadline === null) reconnectDeadline = performance.now() + reconnectWindowMs;
@@ -509,12 +575,15 @@
       while (isCurrent() && performance.now() < reconnectDeadline) {
         try {
           const result = await http('/api/voice/calls/' + callId + '/reconnect', {
-            method:'POST', body:JSON.stringify({device_id:attempt.payload.device_id})});
+            method:'POST', body:JSON.stringify({device_id:attempt.payload.device_id})}, isCurrent);
           if (!isCurrent()) return;
-          if (result.response.ok && result.body.code === 0) { connect(result.body.data, true); return; }
-          const status = await http('/api/voice/calls/' + callId);
+          if (result.response.ok && result.body.code === 0 && result.body.data?.call_id === recoveringId && result.body.data.call_ticket) {
+            connect(result.body.data, true); return;
+          }
+          const status = await http('/api/voice/calls/' + callId, {cache:'no-store'}, isCurrent);
           if (!isCurrent()) return;
-          if (status.body.data && ['ended','failed','cancelled','missed'].includes(status.body.data.status)) {
+          if (status.response.ok && status.body.code === 0 && status.body.data && (status.body.data.call_id == null || status.body.data.call_id === recoveringId) &&
+              ['ended','failed','cancelled','missed'].includes(status.body.data.status)) {
             renderResult(status.body.data);
             return;
           }
@@ -522,16 +591,40 @@
         await new Promise(resolve => { const timer=setTimeout(()=>{delayTimers.delete(timer);resolve()},500);delayTimers.set(timer,resolve) });
       }
       if (isCurrent()) {
-        releaseMic(); busy = false;
+        checkingOnly = true; releaseMic(); busy = false;
         show('连接已中断', '暂时无法获取通话结果，请恢复网络后查看。', '回聊天找她', returnToChat);
       }
     } finally { if (recoveryRun === run) reconnecting = false; }
   }
+  function expiredAttempt() {
+    if (!attempt || callId) return false;
+    const elapsed = Date.now() - attempt.payload.dial_started_at_ms;
+    return attempt.replay.stopped || !Number.isSafeInteger(elapsed) || elapsed < 0 || elapsed >= 24 * 60 * 60 * 1000;
+  }
+  function stopExpiredAttempt() {
+    if (attempt) attempt.replay.stopped = true;
+    attempt = null;
+    blocked('idempotency_window_expired');
+  }
+  function resumeVerifiedCall() {
+    // An AppShell cleanup may have resolved the lost POST while the panel
+    // was awaiting another click or the browser's microphone prompt.
+    if (callId || !attempt?.replay.callId || !attempt.current()) return false;
+    callId = attempt.replay.callId;
+    closed = false;
+    releaseMic();
+    void resolveKnownCall();
+    return true;
+  }
   async function begin() {
-    if (!pageValid() || returningToChat) return;
+    if (!pageValid() || returningToChat || busy) return;
+    const stale = attempt && !callId && !attempt.current();
     if (services) callRequestIdentity = services.auth.requestContext({routeCurrent:()=>true})
-    if (busy) return;
-    elements(); if (closed) returnFocus = document.activeElement;
+    elements(); if (closed) returnFocus = fromChat ? pageContext.root.querySelector('[data-chat-action="call"]') : document.activeElement;
+    if (callFinished && !attempt) callId = null;
+    if (resumeVerifiedCall()) return;
+    if (stale || expiredAttempt()) { stopExpiredAttempt(); return; }
+    checkingOnly = false;
     closed = false; busy = true; hasConnected = false; callFinished = false; endingRequest = false; cleanupUnconfirmed = false; visibleCallState = ''; reconnectDeadline = null;
     clockLabel.textContent = '00:00';
     muteButton.setAttribute('aria-pressed', 'false'); muteButton.querySelector('b').textContent = '静音';
@@ -595,32 +688,49 @@
       else { cleanAudioOwner(owner); if (currentAudioOwner === owner) busy = false; }
       return;
     } finally { owner.pending--; releaseAudioOwner(owner); }
+    // The microphone prompt may have outlived the original retry window.
+    if (resumeVerifiedCall()) return;
+    if (expiredAttempt() || (attempt && !attempt.current())) { stopExpiredAttempt(); return; }
     if (!attempt) {
       let device = localStorage.getItem('voice_device_id');
       if (!device || !/^[0-9a-f-]{36}$/.test(device)) { device = crypto.randomUUID(); localStorage.setItem('voice_device_id', device); }
-      attempt = {key:owner.attemptKey, payload:{source:'home',device_id:device,browser_supported:true,microphone_granted:true}};
+      const identity = owner.requestIdentity;
+      const token = identity ? null : localStorage.getItem('token');
+      attempt = {key:owner.attemptKey, replay:{}, current:identity ? () => identity.current() : () => localStorage.getItem('token') === token,
+        payload:Object.freeze({source:'home',device_id:device,browser_supported:true,microphone_granted:true,dial_started_at_ms:Date.now()})};
     }
     const pending = attempt; owner.attemptKey = pending.key; owner.remoteClean = false; owner.remoteEvidence=null;
-    owner.verification?.start(pending.payload)
+    owner.verification?.start(pending.payload, pending.replay)
     showCalling('正在呼叫林小梦');
     try {
       const {response,body} = await http('/api/voice/calls', {method:'POST',headers:{'Idempotency-Key':pending.key},body:JSON.stringify(pending.payload)});
+      if (!pending.current()) { if (!closed) stopExpiredAttempt(); return; }
       bindAudioCall(pending, body.data?.call_id);
       if (owner.verification?.rejected(response,body)) { owner.remoteClean = true; releaseAudioOwner(owner); }
-      if (!owners && !body.data?.call_id && (!response.ok || body.code !== 0) && (response.status < 500 || body.data?.block_reason)) { owner.remoteClean = true; releaseAudioOwner(owner); }
+      const reason = body.data?.block_reason;
+      const stopReplay = ['idempotency_window_expired','IDEMPOTENCY_KEY_REUSED','idempotency_record_incomplete'].includes(reason);
+      const unknown = response.status >= 500 && (!reason || reason === 'internal_unavailable');
+      if (!owners && !body.data?.call_id && !stopReplay && !unknown &&
+          (!response.ok || body.code !== 0) && (response.status < 500 || body.data?.block_reason)) { owner.remoteClean = true; releaseAudioOwner(owner); }
       if (closed) {
         if (body.data?.call_id) await endKnownCall(body.data.call_id,owner.requestIdentity).catch(() => {});
         if (attempt === pending) attempt = null;
         return;
       }
-      if (!response.ok || body.code !== 0) { attempt = null; blocked(body.data?.block_reason || 'default'); return; }
+      if (!response.ok || body.code !== 0) {
+        if (stopReplay) { stopExpiredAttempt(); return; }
+        if (unknown) { blocked('network'); return; }
+        attempt = null; blocked(reason || 'default'); return;
+      }
+      if (!body.data?.call_id) { blocked('network'); return; }
       await connect(body.data);
     } catch (error) { if (!closed && !error.unauthorized) blocked('network'); }
     finally { owner.verification?.settle(); if(owner.handoff)void owners.verify(owner.ownerId); if (closed) busy = false; }
   }
   function returnToChat() {
-    if (returningToChat) return;
+    if (returningToChat || closed || !live()) return;
     close();
+    if (fromChat) return;
     returningToChat = true;
     // Keep feedback visible while navigation is pending; all resources are released.
     panel.hidden = false;
@@ -642,16 +752,20 @@
     if (returningToChat) return;
     if (permissionRun) { permissionRun = null; busy = false; }
     terminalResultRun = null; clearCrisis();
-    for (const owner of audioOwners) owner.verification?.authorizeEnd()
-    closed = true; recoveryRun = null; reconnecting = false; clearInterval(heartbeat); send('cancel'); socket?.close(); socket = null;
+    // Dismissing an unknown result never authorizes an extra hangup.
+    const cancelCall = !callFinished && !checkingOnly && !endingRequest;
+    if (cancelCall) for (const owner of audioOwners) {
+      if (owner.attemptKey === attempt?.key) owner.verification?.authorizeEnd()
+    }
+    closed = true; recoveryRun = null; reconnecting = false; clearInterval(heartbeat); if (cancelCall) send('cancel'); socket?.close(); socket = null;
     releaseMic(); const id = callId; callId = null;
     if (panel) panel.hidden = true;
     if (id) {
-      if (!callFinished) endKnownCall(id).catch(() => {});
+      if (cancelCall) endKnownCall(id).catch(() => {});
       attempt = null; busy = false;
     }
     // Pending create resolves to its original call and cancels it; no new key/retry.
-    if (focus && pageValid()) returnFocus?.focus?.();
+    if (focus && pageValid()) returnFocus?.focus?.({preventScroll:true});
   }
   const onPageHide = () => {
     if (permissionRun) { permissionRun = null; busy = false; if (panel) panel.hidden = true; }
@@ -663,7 +777,7 @@
     for (const [timer,resolve] of delayTimers) {clearTimeout(timer);resolve()} delayTimers.clear()
     for (const owner of audioOwners) {cleanAudioOwner(owner);handoff(owner)}
   }
-  const controller = Object.freeze({begin, close, leave, needsLeaveConfirmation:()=>!closed&&!callFinished&&(busy||!!permissionRun||hasConnected||!!callId),
+  const controller = Object.freeze({begin, close, leave, needsLeaveConfirmation:()=>!closed&&!callFinished&&!checkingOnly&&(busy||!!permissionRun||hasConnected||!!callId),
     isAudioOccupied:()=>audioOwners.size>0 || !!documentAudio?.callLeases.size,
     destroy() { if(disposed)return;leave();disposed=true;panel?.remove();
       if(!pageContext){window.removeEventListener('pageshow',onPageShow);window.removeEventListener('pagehide',onPageHide)}
@@ -672,6 +786,6 @@
   return controller
   }
   if (!window.AppShell) window.VoiceEntry = create()
-  else { let current=null; window.VoiceEntry=Object.freeze({create, mount(context){current?.destroy();current=create(context);return current},
+  else { let current=null; window.VoiceEntry=Object.freeze({create, mount(context, options){current?.destroy();current=create(context, options);return current},
     begin:()=>current?.begin(),isAudioOccupied:()=>!!window.AppShell.services.audio.callLeases.size,current:()=>current}) }
 })();

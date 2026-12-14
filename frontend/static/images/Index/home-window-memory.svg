@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.79">
+<defs>
+<linearGradient id="glint" x1="0" y1="0" x2="0.65" y2="1">
+ <stop stop-color="#FFF7E9"/><stop offset=".46" stop-color="#FCF5FF"/><stop offset="1" stop-color="#C5B0FE"/>
+</linearGradient>
+<linearGradient id="diary-ink" x1="0" y1="0" x2="1" y2="1">
+ <stop stop-color="#FFE3BA"/><stop offset="1" stop-color="#E5B9F3"/>
+</linearGradient>
+<path id="star4" d="M0-5C.69-1.15 1.18-.7 4.6 0 1.18.65.65 1.2 0 5-.66 1.2-1.18.65-4.6 0-1.18-.7-.66-1.15 0-5Z" fill="currentColor" stroke="none"/>
+</defs>
+ <circle cx="15.8" cy="16.3" r="10.12" fill="#ACA1FA" fill-opacity=".28" stroke="url(#glint)"/>
+ <g transform="rotate(-27 16 16)">
+ <path d="M6.5 12.65C3.12 13.5.9 14.96.9 16.4c0 2.48 6.72 4.3 15 4.3s15.1-1.98 15.1-4.45c0-1.53-2.15-2.82-5.75-3.67" stroke="url(#diary-ink)" stroke-width="1.7"/>
+ </g>
+ <use href="#star4" transform="translate(25.5 4.4) scale(.84)" color="#FFF0C7"/><circle cx="13" cy="12.6" r="1.25" fill="#FAF0FF" stroke="none"/>
+</svg>

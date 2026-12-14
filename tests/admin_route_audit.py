@@ -5,7 +5,7 @@ from fastapi import routing
 
 
 # Reviewed against the published admin HTTP operations. New operations require review.
-EXPECTED_METHOD_COUNTS = {"GET": 169, "POST": 100, "PUT": 42, "PATCH": 5, "DELETE": 31}
+EXPECTED_METHOD_COUNTS = {"GET": 170, "POST": 102, "PUT": 43, "PATCH": 5, "DELETE": 31}
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 EXPORT_PATHS = {
     "/api/admin/operation-logs/export",

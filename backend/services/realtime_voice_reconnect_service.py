@@ -21,6 +21,7 @@ class ReconnectCoordinator:
         self.active = False
         self.need_socket = False
         self.socket = None
+        self._pending_socket = None
         self.task = None
         self.deadline = None
         self.jti = None
@@ -74,6 +75,7 @@ class ReconnectCoordinator:
                 self.active = True
                 self.need_socket = client_lost
                 self.socket = None
+                self._pending_socket = None
                 self.jti = None
                 self.ready.clear()
                 started = time.monotonic()
@@ -121,6 +123,7 @@ class ReconnectCoordinator:
     async def issue(self, *, user_id, device_id):
         async with self.lock:
             if (self.owner.stopped or not self.active or not self.need_socket
+                    or self._pending_socket is not None
                     or time.monotonic() >= self.deadline or user_id != self.owner.user_id
                     or not isinstance(device_id, str)
                     or not hmac.compare_digest(device_id, self.owner.device_id)):
@@ -133,6 +136,7 @@ class ReconnectCoordinator:
                 jti=self.jti, expires_ms=expires_ms), 'expires_ms': expires_ms}
 
     async def attach(self, socket, *, ticket, device_id):
+        """Spend the ticket before upgrading, but publish only a fully accepted socket."""
         async with self.lock:
             value = self.codec.verify(ticket, call_id=self.owner.call_id, device_id=device_id,
                                       now=datetime.now(timezone.utc))
@@ -142,13 +146,30 @@ class ReconnectCoordinator:
                     or not hmac.compare_digest(device_id, self.owner.device_id)):
                 raise TicketError('reconnect_ticket_not_consumable')
             self.jti = None
-            self.socket = socket
-            self.need_socket = False
-            self.ready.set()
+            self._pending_socket = socket
+            deadline = self.deadline
+
+        # Do not hold the coordinator lock across transport I/O. A failed upgrade
+        # can retry with a new ticket, never with the one spent above.
+        try:
+            async with asyncio.timeout_at(deadline):
+                await socket.accept(subprotocol='voice.v1')
+                async with self.lock:
+                    if (self._pending_socket is not socket or self.owner.stopped
+                            or not self.active or not self.need_socket or time.monotonic() >= deadline):
+                        raise TicketError('reconnect_not_available')
+                    self.socket = socket
+                    self.need_socket = False
+                    self.ready.set()
+        finally:
+            # No await here: cancellation must not strand or unlock a later attempt.
+            if self._pending_socket is socket:
+                self._pending_socket = None
 
     def cancel(self):
         self.active = False
         self.jti = None
+        self._pending_socket = None
         self.ready.set()
         if self.task and self.task is not asyncio.current_task() and not self.task.done():
             self.task.cancel()

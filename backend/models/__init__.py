@@ -16,6 +16,7 @@ from backend.models.future_consumption import FutureConsumption
 from backend.models.ai_diary import AiDiary
 from backend.models.conversation_log import ConversationLog
 from backend.models.emotion_log import EmotionLog
+from backend.models.entry_copy import EntryCopyGroup
 from backend.models.feed_comment import FeedComment
 from backend.models.feed_like import FeedLike
 from backend.models.feed_post import FeedPost
@@ -60,6 +61,7 @@ __all__ = [
     "ConversationLog",
     "Memory",
     "EmotionLog",
+    "EntryCopyGroup",
     "Relationship",
     "RelationshipChangeHistory",
     "RelationshipLevelHistory",

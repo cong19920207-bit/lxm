@@ -55,10 +55,14 @@ export class CallOwners {
     if (leave) active.controller.leave('route');
     return leave;
   }
-  async verify(ownerId) {
+  async verify(ownerId, { recover = false } = {}) {
     const entry = this.records.get(ownerId); if (!entry) return false;
-    if (entry.verifying) { entry.verifyAgain = true; return entry.verifying; }
-    entry.verifying = Promise.resolve().then(() => entry.record.verifyOriginal()).then(result => {
+    if (entry.verifying) {
+      if (recover) return entry.verifying.then(() => this.verify(ownerId, { recover: true }));
+      entry.verifyAgain = true;
+      return entry.verifying;
+    }
+    entry.verifying = Promise.resolve().then(() => entry.record.verifyOriginal({ recover })).then(result => {
       if (result?.callId) this.updateCall(ownerId, result.callId);
       const evidence = result?.evidence;
       const complete = result?.status === 'complete' && (evidence?.kind === 'not-created' && !entry.record.callId ||
@@ -72,7 +76,7 @@ export class CallOwners {
     });
     return entry.verifying;
   }
-  verifyAll() { return Promise.all([...this.records.keys()].map(id => this.verify(id))); }
+  verifyAll() { return Promise.all([...this.records.keys()].map(id => this.verify(id, { recover: true }))); }
   release(ownerId, evidence) {
     const entry = this.records.get(ownerId);
     if (!entry || !evidence || !this.proofs.has(evidence) || entry.remoteCleanup.evidence !== evidence ||

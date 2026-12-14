@@ -24,6 +24,8 @@ async function exerciseInitialTimeline(server, {rows, message, token, receipts})
       const pending = {operation:'send',request_id:'restore-chat',source_messages:source,
         submitted_at:base,until:base+240000,exhausted:true,state_revision:'1'};
       await context.addInitScript(({token,pending}) => {
+        // Exercise a returning visitor so the optional opening scene cannot consume the chat timeout.
+        localStorage.setItem('lxm_entry_last_played_at_v2',String(Date.now()));
         localStorage.setItem('token',token);
         if (pending && !sessionStorage.getItem('seeded')) {
           localStorage.setItem('chat_submissions:71',JSON.stringify([pending]));

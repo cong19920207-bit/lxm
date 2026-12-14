@@ -12,10 +12,13 @@ from backend.database import get_db
 from backend.routers.feed import CommentBody, feed_event_stream, get_feed_write_db
 from backend.routers.pet import private_response
 from backend.schemas.common import ApiResponse
+from backend.schemas import open_feed as wire
+from backend.schemas.open_response import OPEN_ERRORS, result
 from backend.services.feed_service import FeedError, feed_service
 from backend.utils.open_api_auth import get_current_user_by_api_key
 
 router = APIRouter(
+    responses=OPEN_ERRORS,
     prefix="/api/open/v1/feed", tags=["open-feed"],
     dependencies=[Depends(private_response)],
 )
@@ -55,7 +58,7 @@ def _post_images(base: str, post: dict) -> dict:
     ]}
 
 
-@router.get("/config/header", response_model=ApiResponse)
+@router.get("/config/header", response_model=ApiResponse, responses=result(wire.FeedHeader, "朋友圈页头，封面和头像为绝对地址"))
 async def get_header(request: Request, user_id: Account):
     data = await feed_service.get_header_config()
     base = str(request.base_url)
@@ -72,7 +75,7 @@ async def get_header(request: Request, user_id: Account):
     })
 
 
-@router.get("/list", response_model=ApiResponse)
+@router.get("/list", response_model=ApiResponse, responses=result(wire.FeedPage, "可见帖子分页，续页原样回传 next_cursor"))
 async def list_feed(
     request: Request, user_id: Account, db: Database,
     cursor: str | None = Query(None, description="上一页返回的 next_cursor"),
@@ -85,31 +88,32 @@ async def list_feed(
     )
 
 
-@router.get("/pins", response_model=ApiResponse)
+@router.get("/pins", response_model=ApiResponse, responses=result(wire.FeedPins, "按置顶顺序返回可见原帖"))
 async def get_pins(request: Request, user_id: Account, db: Database):
     base = str(request.base_url)
     return await _respond(feed_service.list_pins(db, user_id),
                           lambda pins: {**pins, "posts": [_post_images(base, p) for p in pins["posts"]]})
 
 
-@router.get("/posts/{post_id}", response_model=ApiResponse)
+@router.get("/posts/{post_id}", response_model=ApiResponse, responses=result(wire.FeedPostItem, "可见原帖及本人评论"))
 async def get_post(request: Request, post_id: FeedId, user_id: Account, db: Database):
     return await _respond(feed_service.get_post(db, user_id, post_id),
                           lambda post: _post_images(str(request.base_url), post))
 
 
-@router.post("/enter", response_model=ApiResponse)
+@router.post("/enter", response_model=ApiResponse, responses=result(wire.FeedEntry, "记录进入时间并返回未读回复位置"))
 async def enter(user_id: Account, db: Database):
     return await _respond(feed_service.enter_feed(db, user_id), commit=db)
 
 
-@router.get("/badge", response_model=ApiResponse)
+@router.get("/badge", response_model=ApiResponse, responses=result(wire.FeedBadge, "新帖和未读回复数，不改变阅读状态"))
 async def get_badge(user_id: Account, db: Database):
     return await _respond(feed_service.get_badge(db, user_id))
 
 
 @router.get("/events", response_class=StreamingResponse,
-            responses={200: {"content": {"text/event-stream": {}}}})
+            responses={200: {"description": "SSE 推送 feed_new 和 delta，断线后刷新列表并重连",
+                             "content": {"text/event-stream": {"schema": {"type": "string"}}}}})
 async def feed_events(request: Request, user_id: Account, db: Database):
     # FastAPI shares get_db with the API Key dependency. A throttled last_used_at
     # update can leave its SELECT transaction open until the SSE stream ends.
@@ -119,17 +123,17 @@ async def feed_events(request: Request, user_id: Account, db: Database):
     return response
 
 
-@router.post("/{post_id}/like", response_model=ApiResponse)
+@router.post("/{post_id}/like", response_model=ApiResponse, responses=result(wire.LikeReceipt, "点赞，重复提交幂等"))
 async def like(post_id: FeedId, user_id: Account, db: WriteDatabase):
     return await _respond(feed_service.like_post(db, user_id, post_id))
 
 
-@router.delete("/{post_id}/like", response_model=ApiResponse)
+@router.delete("/{post_id}/like", response_model=ApiResponse, responses=result(wire.LikeReceipt, "取消点赞，重复提交幂等"))
 async def unlike(post_id: FeedId, user_id: Account, db: WriteDatabase):
     return await _respond(feed_service.unlike_post(db, user_id, post_id), commit=db)
 
 
-@router.post("/{post_id}/comments", response_model=ApiResponse)
+@router.post("/{post_id}/comments", response_model=ApiResponse, responses=result(wire.CommentReceipt, "创建评论，原键原内容重试返回原回执"))
 async def comment(
     post_id: FeedId, body: CommentBody, user_id: Account, db: WriteDatabase,
     idempotency_key: str | None = Header(
@@ -141,11 +145,11 @@ async def comment(
     ), commit=db)
 
 
-@router.post("/{post_id}/read", response_model=ApiResponse)
+@router.post("/{post_id}/read", response_model=ApiResponse, responses=result(wire.PostRead, "阅读帖子，成功时 data 为空对象"))
 async def read_post(post_id: FeedId, user_id: Account, db: Database):
     return await _respond(feed_service.mark_feed_post_read(db, user_id, post_id))
 
 
-@router.post("/comments/{comment_id}/read", response_model=ApiResponse)
+@router.post("/comments/{comment_id}/read", response_model=ApiResponse, responses=result(wire.ReplyRead, "标记本人的评论回复已读"))
 async def read_reply(comment_id: FeedId, user_id: Account, db: Database):
     return await _respond(feed_service.mark_comment_reply_read(db, user_id, comment_id))

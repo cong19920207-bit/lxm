@@ -15,7 +15,7 @@ const manifest=JSON.parse(fs.readFileSync('frontend/static/images/home-scene/v4/
     const rig=rect(document.querySelector('.home-scene-position'));
     const face={x:rig.x+rig.width*.36,y:rig.y+rig.height*.17,right:rig.x+rig.width*.68,bottom:rig.y+rig.height*.33};
     return {rig,face,top:rect(document.querySelector('.home-top-bar')),hero:rect(document.querySelector('.home-hero')),float:rect(document.querySelector('.home-hero-float')),
-     controls:[...document.querySelectorAll('.home-quick-btn,.home-intimacy-pill,#linxiaomeng-avatar,.home-preview-card,.home-cta-btn')].map(rect),scene:rect(document.querySelector('.home-scene')),
+     controls:[...document.querySelectorAll('.home-quick-btn,.home-intimacy-pill,#linxiaomeng-avatar,.home-preview-card,[data-star-entry],.home-cta-btn')].map(rect),scene:rect(document.querySelector('.home-scene')),
      zoom:document.querySelector('meta[name=viewport]').content, touch:getComputedStyle(document.querySelector('.home-scene')).touchAction};
    });
    assert.ok(measure.face.x>=0&&measure.face.right<=viewport.width);
@@ -26,6 +26,8 @@ const manifest=JSON.parse(fs.readFileSync('frontend/static/images/home-scene/v4/
    for(const c of measure.controls)assert.ok(c.width>0&&c.height>0&&c.x>=0&&c.right<=viewport.width);
    await s.page.locator('.home-cta-btn').scrollIntoViewIfNeeded();assert.ok(await s.page.locator('.home-cta-btn').isVisible());
    await s.page.screenshot({path:path.join(evidence,`step-003-${viewport.width}x${viewport.height}.png`)});
+   // Compare neutral placement, before the simulated hair motion offsets the patches.
+   await s.page.evaluate(()=>HomeScene.current.pause('layout-check'));
    const patches=manifest.assets.filter(a=>a.placement_in_character_canvas);
    for(const a of patches){
     const selector='.home-scene-'+a.role.replace('_','-');
@@ -39,18 +41,23 @@ const manifest=JSON.parse(fs.readFileSync('frontend/static/images/home-scene/v4/
    await s.page.locator('.home-scene-blink').evaluate(i=>{i.style.opacity='1'});
    await s.page.screenshot({path:path.join(evidence,`step-003-${viewport.width}-closed.png`)});
    await s.page.locator('.home-scene-blink').evaluate(i=>{i.style.opacity='0'});
+   await s.page.evaluate(()=>HomeScene.current.pause('layout-check',false));
+   const insets=()=>s.page.evaluate(()=>[parseFloat(getComputedStyle(document.querySelector('.home-top-bar')).paddingTop),
+     parseFloat(getComputedStyle(document.querySelector('.h5-home-main')).paddingBottom)]);
+   const beforeInsets=await insets();
    await s.page.locator('.h5-home-page').evaluate(e=>{e.style.setProperty('--home-safe-top','34px');e.style.setProperty('--home-safe-bottom','34px')});
-   await s.page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('.home-top-bar')).paddingTop)===66);
+   const afterInsets=await insets();
+   for (let i=0;i<2;i++)assert.ok(Math.abs(afterInsets[i]-beforeInsets[i]-34)<.1,'Responsive spacing adds the complete safe inset');
    await s.page.locator('.home-cta-btn').scrollIntoViewIfNeeded();
-   const safeBottom=await s.page.locator('.action-section').evaluate(e=>parseFloat(getComputedStyle(e).paddingBottom));
+   const safeBottom=await s.page.locator('.home-cta-btn').evaluate(e=>e.closest('.h5-home-page').getBoundingClientRect().bottom-e.getBoundingClientRect().bottom);
    assert.ok(safeBottom>=34,'Bottom control respects inset');
    // Rotation, increased card contents and a keyboard-like narrow visual space.
    await s.page.setViewportSize({width:viewport.height,height:viewport.width});
    await s.page.locator('.home-cta-btn').scrollIntoViewIfNeeded();
-   await s.page.locator('.home-diary-card').evaluate(e=>{e.style.minHeight='210px'});
+   await s.page.locator('[data-star-entry]').evaluate(e=>{e.style.minHeight='210px'});
    await s.page.setViewportSize({width:375,height:450});
    await s.page.locator('.home-cta-btn').scrollIntoViewIfNeeded();
-   await s.page.locator('.home-diary-card').click();await s.page.waitForSelector('#auth-login-modal.is-open');
+   await s.page.locator('.home-diary-slot button').first().click();await s.page.waitForSelector('#auth-login-modal.is-open');
    await s.page.locator('#auth-modal-login-username').focus();
    await s.page.evaluate(()=>closeLoginModal());
    await s.page.locator('.home-quick-btn').first().click();

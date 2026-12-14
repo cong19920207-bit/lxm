@@ -62,7 +62,7 @@ AppShell 和独立养宠页均使用公共 BGM 悬浮唱片，覆盖游客领养
 | 介绍与档案 | `GET /intro`、`GET /me` | 介绍不含个人数据。档案包含宠物状态及运行能力，读取档案可触发规则结算。 |
 | 领养 | `POST /adopt`、`GET /adoption-result` | 提交 `name`、`acknowledged` 和 `request_key`。每个账号绑定一只宠物，结果查询不触发结算。 |
 | 改名 | `POST /rename`、`GET /rename-requests/{request_key}` | 按请求键核对实际结果。改名不追改已归档的历史名字。 |
-| 抚摸、陪玩和喂食 | `POST /interactions`、`GET /interaction-requests/{request_key}`、`GET /interactions/{attempt_id}`、`POST /interactions/{attempt_id}/finish`、`POST /feed` | 创建请求携带 `request_key`。交互结算由服务端结合尝试状态与证据处理，记录已完成事实。 |
+| 抚摸、陪玩和喂食 | `POST /interactions`、`GET /interaction-requests/{request_key}`、`GET /interactions/{attempt_id}`、`POST /interactions/{attempt_id}/finish`、`POST /feed` | 创建和按键查询共用原始 `request_key`，长度 1–96，至少含一个非空白字符，保留首尾空格。交互结算由服务端结合尝试状态与证据处理，记录已完成事实。 |
 | 共同玩球 | `POST /joint/invitations`、`POST /joint/{attempt_id}/accept`、`POST /joint/{attempt_id}/pass`、`POST /joint/{attempt_id}/resolve`、`POST /joint/{attempt_id}/cancel` | 后四条操作同一尝试。服务端区分邀请、接应、传球、完成与取消。 |
 | 留影 | `POST /photos/growth-prompt`、`POST /photos`、`POST /photos/{attempt_id}/prepare`、`POST /photos/{attempt_id}/capture`、`POST /photos/{attempt_id}/archive`、`POST /photos/{attempt_id}/cancel`、`GET /photos/{attempt_id}` | 拍摄提交场景快照及阶段、记录、资源版本。拍摄成功可回看，手动归档后才进入正式记录。 |
 | 记录与发现 | `GET /records`、`/events/{event_id}`、`/album`、`/preferences/{key}`、`/birthday` | 日记录按业务日查阅，事件和发现显示已保存依据。相册支持游标，默认 20 条，最多 50 条。 |

@@ -13,6 +13,8 @@ async function exerciseSessionCases(server, {rows, message, token}) {
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => server.errors.push(error.message));
   await context.addInitScript(initial => {
+    // Exercise a returning visitor so the optional opening scene cannot consume the chat timeout.
+    localStorage.setItem('lxm_entry_last_played_at_v2',String(Date.now()));
     if (!sessionStorage.getItem('test-initialized')) {
       localStorage.setItem('token', initial);
       sessionStorage.setItem('test-initialized','1');
@@ -146,7 +148,7 @@ async function exerciseSessionCases(server, {rows, message, token}) {
     await page.route(summary,async route=>{await slow.wait; await route.continue().catch(()=>{});});
     try {
       const readOnReturn = page.waitForResponse(r=>r.url().endsWith('/assistant/404/read') && r.ok(),{timeout:5000});
-      await Promise.all([readOnReturn,page.getByRole('button', {name:'消息', exact:true}).click()]);
+      await Promise.all([readOnReturn,page.getByRole('button',{name:'消息',exact:true}).click()]);
       assert.equal(rows[0].is_read,true,'badge target survives a standalone-to-standalone navigation');
     } finally {
       slow.release();

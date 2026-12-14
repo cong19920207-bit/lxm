@@ -94,6 +94,8 @@
 - `uk_voice_call_idem_ticket_jti`：UNIQUE `ticket_jti`。
 - `uk_voice_call_idem_user_key`：UNIQUE `user_id, idempotency_key`。
 
+2026-12-13 本地兼容修复沿用上述表和清理任务。`dial_started_at_ms` 如有提供就计入请求哈希，缺省时保留旧哈希及旧截止算法。带时间的请求自首次提交起满 24 小时禁止补建。为避免整秒精度提前清理，记录保留截止取受理时间和首次提交时间中较晚者加 24 小时，向上取整到秒。记录保留不延长拨号准入窗口或票据寿命。过期后若查不到有效记录，不凭已清理的键重新准入。详见[拨号时间规则](api.md#dial-window)。
+
 <a id="voice_call_turn"></a>
 ### voice_call_turn
 

@@ -160,6 +160,9 @@ from backend.routers.open.diary import router as open_diary_router  # noqa: E402
 from backend.routers.open.feed import router as open_feed_router  # noqa: E402
 from backend.routers.open.bgm import router as open_bgm_router  # noqa: E402
 from backend.routers.open.memory import router as open_memory_router  # noqa: E402
+from backend.routers.open.daily_star import router as open_daily_star_router  # noqa: E402
+from backend.routers.open.relationship import router as open_relationship_router  # noqa: E402
+from backend.routers.open.voice import router as open_voice_router  # noqa: E402
 
 app.include_router(open_chat_router)
 app.include_router(open_agent_router)
@@ -168,6 +171,9 @@ app.include_router(open_diary_router)
 app.include_router(open_feed_router)
 app.include_router(open_bgm_router)
 app.include_router(open_memory_router)
+app.include_router(open_daily_star_router)
+app.include_router(open_relationship_router)
+app.include_router(open_voice_router)
 
 # 管理后台路由
 from backend.routers.admin import auth as admin_auth  # noqa: E402
@@ -200,7 +206,9 @@ from backend.routers.admin import agent_aware_mgmt as admin_agent_aware  # noqa:
 from backend.routers.admin import life_config_mgmt as admin_life_config  # noqa: E402
 from backend.routers.admin import voice_config as admin_voice_config  # noqa: E402
 from backend.routers.admin import bgm as admin_bgm
+from backend.routers.admin import entry_copy as admin_entry_copy
 
+app.include_router(admin_entry_copy.router, prefix="/api/admin/entry-copy", tags=["admin-entry-copy"])
 app.include_router(admin_bgm.router, prefix='/api/admin/bgm', tags=['admin-bgm'])
 from backend.routers.bgm import router as bgm_public_router
 app.include_router(bgm_public_router)

@@ -8,6 +8,8 @@
 
 ### 模块：H5 关系（`/api/relationship`）
 
+下列四个 GET 接口同时提供 [OpenAPI 关系查询](../openapi/api.md#relationship-openapi)。外部调用使用 `/api/open/v1/relationship` 和账号 API Key，H5 继续使用用户 JWT。两端共用相同的成长记录与统计口径。
+
 **用户可见口径**：H5 关系页进度与今日总计等文案使用 **「亲密值」**；接口与库表字段仍为 **`growth_value`**、**`growth_info`**、Redis **`growth_*`** 前缀等（技术名不变）。关系页表现见文首 **「2026-05-26 摘要（H5 关系页改版）」**。
 
 #### GET /api/relationship/status
@@ -41,6 +43,7 @@
 - **Query**：`page`, `page_size`
 - **响应**：`ApiResponse`；`data`: `{ list, total, page, page_size, window_start, window_end }`（`list` 项：id, action_type, action_label, points, created_at）。`created_at` 与窗口边界使用带 `Z` 的 UTC ISO 时间。
 - **可见范围**：固定为北京时间今天及前 6 个自然日；`window_start` 包含、`window_end` 不包含（明日 00:00）。`total` 与每页列表均限定同一用户、同一窗口，按 `created_at DESC, id DESC` 稳定排序。跨北京时间零点的后续分页若返回新窗口，客户端清空旧页并重新读取第一页。限制仅作用于查询展示，不删除历史记录，也不改变成长累计或写入规则。
+- 页码超过末页时，H5 和 OpenAPI 均返回空 `list`，保留当前窗口、总数及请求的 `page` 和 `page_size`。
 - **关联表**：relationship_growth_log
 - **状态**：已实现
 

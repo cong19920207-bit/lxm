@@ -12,3 +12,28 @@ button.voice-call-card:focus-visible { outline: 2px solid #567267; outline-offse
 .voice-call-card.is-missed { padding-top: 10px; padding-bottom: 10px; }
 .voice-call-row{flex-direction:column;align-items:center}
 .voice-crisis-resource{box-sizing:border-box;width:min(100%,360px);margin-top:12px;padding:14px 16px;border:1px solid #bac6cf;border-radius:12px;background:#eef2f4;color:#374753;font-size:14px;line-height:1.7;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* The old standalone fallback retains its own presentation. */
+.chat-immersive .msg-row.voice-call-row { align-items: center; }
+.chat-immersive .voice-call-card {
+  width: min(88%, 340px);
+  color: #282037;
+  background: #faf8fff2;
+  border: 1px solid #fffb;
+  border-radius: 20px;
+  padding: 14px 18px;
+  box-shadow: 0 4px 14px #1d103428;
+}
+.chat-immersive .voice-call-title { font-size: 16px; font-variant-numeric: tabular-nums; }
+.chat-immersive .voice-call-summary {
+  color: #564c68;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-immersive .voice-call-summary:not(.is-expanded) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chat-immersive .voice-call-expand { color: #6146b3; }

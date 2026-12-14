@@ -3,11 +3,14 @@ import os
 import asyncio
 import logging
 from datetime import datetime, timezone
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, WebSocket, HTTPException
 from fastapi.responses import JSONResponse
+from fastapi.websockets import WebSocketState
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import select
 
 from backend.database import get_db, async_session_maker
@@ -40,6 +43,15 @@ class CreateRequest(BaseModel):
     device_id: str
     browser_supported: bool
     microphone_granted: bool
+    dial_started_at_ms: Annotated[int, Field(gt=0, le=253402214399999)] | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None,
+        description="客户端首次提交的 Unix 毫秒。同一次拨打始终保留该值，满 24 小时不能补建，时间最多快 30 秒。"
+    )
+
+    def dial_payload(self):
+        # An omitted timestamp keeps the original request digest. Preserve an
+        # explicit null for validation and the Open route's default source.
+        return {**self.model_dump(exclude_unset=True), 'source': self.source}
 
 
 class EnvironmentTicketCodec:
@@ -59,39 +71,54 @@ async def get_create_service():
 async def create_call(body: CreateRequest, idempotency_key: str = Header(..., alias='Idempotency-Key', max_length=64),
                       user_id=Depends(get_current_user), db=Depends(get_db), service=Depends(get_create_service)):
     try:
-        return {'code': 0, 'data': await service.create(db, user_id=user_id, idempotency_key=idempotency_key, payload=body.model_dump())}
+        return {'code': 0, 'data': await service.create(db, user_id=user_id, idempotency_key=idempotency_key, payload=body.dial_payload())}
     except VoicePreflightError as exc:
         return JSONResponse(status_code=exc.status, content={'code': exc.status, 'message': '当前无法发起通话', 'data': {'block_reason': exc.reason}})
 
 
 @router.get('/quota')
 async def quota(user_id=Depends(get_current_user), db=Depends(get_db)):
+    return {'code': 0, 'data': await read_quota(db, user_id)}
+
+
+async def read_quota(db, user_id):
     bundle = await realtime_voice_runtime_config_service.load_bundle(user_id=user_id)
     snapshot = bundle.build_snapshot(user_id=user_id)
     daily = snapshot.config_snapshot['resolved_config']['quota']['daily_free_seconds']
     balance = await VoiceQuotaService().balance(db, user_id, daily_seconds=daily,
                                                 now=datetime.now(timezone.utc), published_config=True)
-    return {'code': 0, 'data': {'remaining_seconds': balance.total}}
+    return {'remaining_seconds': balance.total}
+
+
+async def owned_call(db, user_id, call_id: UUID) -> VoiceCall:
+    row = await db.scalar(select(VoiceCall).where(VoiceCall.call_id == str(call_id), VoiceCall.user_id == user_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail='通话不存在')
+    return row
 
 
 @router.get('/calls/{call_id}')
 async def call_status(call_id: UUID, user_id=Depends(get_current_user), db=Depends(get_db)):
-    row = await db.scalar(select(VoiceCall).where(VoiceCall.call_id == str(call_id), VoiceCall.user_id == user_id))
-    if row is None:
-        raise HTTPException(status_code=404, detail='通话不存在')
-    from fastapi.responses import JSONResponse
+    data = await present_call(db, await owned_call(db, user_id, call_id))
+    return JSONResponse({'code': 0, 'data': data}, headers={'Cache-Control': 'no-store'})
+
+
+async def present_call(db, row: VoiceCall):
     from backend.services.realtime_voice_crisis_presentation_service import crisis_presentations
     data = call_presentation(row)
     data['crisis'] = (await crisis_presentations(db, [row])).get(row.call_id)
-    return JSONResponse({'code': 0, 'data': data}, headers={'Cache-Control': 'no-store'})
+    return data
 
 
 @router.post('/calls/{call_id}/end')
 async def end_call(call_id: UUID, only_if_unconnected: bool = False,
                    user_id=Depends(get_current_user), db=Depends(get_db)):
-    row = await db.scalar(select(VoiceCall).where(VoiceCall.call_id == str(call_id), VoiceCall.user_id == user_id))
-    if row is None:
-        raise HTTPException(status_code=404, detail='通话不存在')
+    row = await owned_call(db, user_id, call_id)
+    return {'code': 0, 'data': await end_owned_call(db, row, only_if_unconnected)}
+
+
+async def end_owned_call(db, row: VoiceCall, only_if_unconnected: bool):
+    call_id, user_id = row.call_id, row.user_id
     events=[]
     class DeferredStateMetrics:
         async def emit_many(self,batch):
@@ -99,7 +126,7 @@ async def end_call(call_id: UUID, only_if_unconnected: bool = False,
     try:
         if only_if_unconnected or row.status in ('deciding','ringing'):
             # No telemetry I/O between cancellation commit and required cleanup.
-            cancelled = await transition_call(db, call_id=str(call_id), expected=('deciding','ringing'),
+            cancelled = await transition_call(db, call_id=call_id, expected=('deciding','ringing'),
                 target='cancelled', now=datetime.now(timezone.utc), metrics=DeferredStateMetrics())
             if only_if_unconnected and not cancelled:
                 # 前端查询可能已过时；锁内取消失败后，只允许重试未接通过的终态清理。
@@ -107,7 +134,7 @@ async def end_call(call_id: UUID, only_if_unconnected: bool = False,
                 if row.connected_at is not None or row.status not in ('cancelled', 'failed', 'missed', 'ended'):
                     raise HTTPException(status_code=409, detail='通话状态已变化，请重新查询')
         ops = VoiceOpsService(cache=await get_redis(), session_factory=async_session_maker)
-        return {'code': 0, 'data': await ops.end_call(call_id=str(call_id), user_id=user_id, reason='user_hangup')}
+        return await ops.end_call(call_id=call_id, user_id=user_id, reason='user_hangup')
     finally:
         if events:await ApplicationVoiceMetrics().emit_many(events)
 
@@ -120,18 +147,19 @@ class ReconnectRequest(BaseModel):
 
 @router.post('/calls/{call_id}/reconnect')
 async def reconnect_ticket(call_id: UUID, body: ReconnectRequest, user_id=Depends(get_current_user), db=Depends(get_db)):
-    row = await db.scalar(select(VoiceCall).where(VoiceCall.call_id == str(call_id), VoiceCall.user_id == user_id))
-    local = local_voice_calls.get(str(call_id))
-    if row is None:
-        raise HTTPException(status_code=404, detail='通话不存在')
+    row = await owned_call(db, user_id, call_id)
+    return {'code': 0, 'data': await issue_reconnect(row, body.device_id)}
+
+
+async def issue_reconnect(row: VoiceCall, device_id: str):
+    local = local_voice_calls.get(row.call_id)
     if row.status != 'reconnecting' or not local or not local.reconnect:
         raise HTTPException(status_code=409, detail='当前无法恢复通话')
     cache = await get_redis()
-    if await cache.get(f'user_banned:{user_id}'):
+    if await cache.get(f'user_banned:{row.user_id}'):
         raise HTTPException(status_code=403, detail='当前无法恢复通话')
     try:
-        data = await local.reconnect.issue(user_id=user_id, device_id=body.device_id)
-        return {'code': 0, 'data': data}
+        return await local.reconnect.issue(user_id=row.user_id, device_id=device_id)
     except TicketError:
         raise HTTPException(status_code=409, detail='当前无法恢复通话') from None
 
@@ -158,16 +186,16 @@ async def reconnect_stream(socket: WebSocket, call_id: str):
             banned = await db.scalar(select(User.is_banned).where(User.id == user_id))
             if banned is not False or row is None or row.status != 'reconnecting' or row.deletion_fence_at is not None:
                 raise TicketError('reconnect_not_available')
-        await socket.accept(subprotocol='voice.v1')
+        await local.reconnect.attach(socket, ticket=ticket, device_id=device)
+        attached = True
         async with observed_stream(stream_metrics(socket),'reconnect'):
-            await local.reconnect.attach(socket, ticket=ticket, device_id=device)
-            attached = True
             await local.closed_event.wait()
     except (Exception, asyncio.CancelledError) as exc:
         # Rejecting an attachment must never terminate the owner's active call.
         logger.info('voice.reconnect.attachment_rejected=1')
         try:
-            await socket.close(code=4403)
+            accepted = getattr(socket, 'application_state', None) == WebSocketState.CONNECTED
+            await socket.close(code=1011 if accepted else 4403)
         except Exception:
             pass
         if not attached and not isinstance(exc,asyncio.CancelledError):

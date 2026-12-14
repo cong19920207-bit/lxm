@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.79">
+<defs>
+<linearGradient id="glint" x1="0" y1="0" x2="0.65" y2="1">
+ <stop stop-color="#FFF7E9"/><stop offset=".46" stop-color="#FCF5FF"/><stop offset="1" stop-color="#C5B0FE"/>
+</linearGradient>
+</defs>
+ <g transform="rotate(10 16 16)" stroke="url(#glint)" fill="#BDA0FD" fill-opacity=".19">
+ <ellipse cx="5.5" cy="14.1" rx="2.65" ry="3.7" transform="rotate(-23 5.5 14.1)"/>
+ <ellipse cx="12.1" cy="7.55" rx="2.86" ry="4.15" transform="rotate(-9 12.1 7.55)"/>
+ <ellipse cx="20.7" cy="7.65" rx="2.86" ry="4.15" transform="rotate(10 20.7 7.65)"/>
+ <ellipse cx="26.6" cy="14.5" rx="2.65" ry="3.72" transform="rotate(24 26.6 14.5)"/>
+ <path d="M7.3 21.7c1.3-1.7 2.63-2.36 3.86-4.2 1.48-2.32 2.46-3.37 4.99-3.37 2.41 0 3.7 1.12 5.05 3.37 1.16 1.8 2.33 2.67 3.61 4.18 2.72 3.25.83 7.22-3.55 7.05-1.93-.1-3.45-.94-5.16-.94-1.85 0-3.17.79-5.26.88-4.26.22-6.25-3.23-3.54-6.97Z"/>
+ <path d="M16 24.96c-1.25-1.1-3.25-2.37-3.25-3.89a1.8 1.8 0 0 1 3.25-.97 1.8 1.8 0 0 1 3.25.97c0 1.52-2 2.8-3.25 3.89Z" stroke="none" fill="#FFD9CA" fill-opacity="1"/>
+ </g>
+</svg>

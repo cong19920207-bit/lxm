@@ -11,7 +11,10 @@ class PetInteraction(Base):
     __table_args__=(UniqueConstraint('pet_id','request_key',name='uq_pet_interaction_request'),TABLE_OPTIONS)
     id:Mapped[str]=mapped_column(String(36),primary_key=True,default=new_id)
     pet_id:Mapped[str]=mapped_column(ForeignKey('pet_profile.id',ondelete='RESTRICT'),nullable=False)
-    request_key:Mapped[str]=mapped_column(String(96),nullable=False)
+    # MySQL utf8mb4_bin ignores trailing spaces. Opaque keys need NO PAD equality.
+    request_key: Mapped[str] = mapped_column(
+        String(96).with_variant(String(96, collation="utf8mb4_0900_bin"), "mysql"), nullable=False
+    )
     kind:Mapped[str]=mapped_column(String(32),nullable=False)
     state:Mapped[str]=mapped_column(String(24),nullable=False,default='pending')
     config_id:Mapped[str]=mapped_column(ForeignKey('pet_config_version.id',ondelete='RESTRICT'),nullable=False)

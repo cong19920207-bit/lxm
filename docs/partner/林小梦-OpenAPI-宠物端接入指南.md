@@ -1,11 +1,11 @@
 # 林小梦 Open API — 宠物端接入指南
 
-> **文档版本**：v1.5
+> **文档版本**：v1.6
 > **适用接口**：Open API v1（`/api/open/v1/*`）  
-> **最后更新**：2026-11-28
+> **最后更新**：2026-12-14
 > **读者**：第三方桌面宠物 / 客户端开发同学  
 
-外部客户端用同一账号的 **Base URL 与 API Key** 接入对话、主动消息、日记、朋友圈、BGM 和记忆星云（记忆星球）。本地 Docker 已验证，升级前签发的有效 Key 可直接使用这些能力，无需换 Key 或单独授权。生产环境的开放时间以运营通知为准。
+外部客户端可用同一账号的 **Base URL 和 API Key** 接入聊天、主动消息、养宠、日记、朋友圈、BGM、记忆星云、每日星语、关系和语音。已有有效 Key 可继续使用。请先确认目标环境已部署对应版本并启用相关功能。
 
 ---
 
@@ -17,7 +17,7 @@
 4. [鉴权](#4-鉴权)
 5. [通用约定](#5-通用约定)
 6. [推荐客户端流程](#6-推荐客户端流程)
-7. [接口说明](#7-接口说明) · [聊天未读](#partner-chat-unread) · [日记](#partner-diary) · [朋友圈](#partner-feed) · [BGM](#partner-bgm) · [记忆星云](#partner-memory)
+7. [接口说明](#7-接口说明) · [聊天未读](#partner-chat-unread) · [日记](#partner-diary) · [朋友圈](#partner-feed) · [BGM](#partner-bgm) · [记忆星云](#partner-memory) · [每日星语、关系和语音](#partner-star-voice)
 8. [时间线字段与状态](#8-时间线字段与状态)
 9. [错误码与处理](#9-错误码与处理)
 10. [安全要求](#10-安全要求)
@@ -38,14 +38,16 @@
 | 拉取统一时间线（历史、对账、失败态） | `GET /api/open/v1/chat/timeline` |
 | 同一账号的聊天总未读（首页、托盘角标） | `GET /api/open/v1/chat/unread` |
 | 核对一批已加载气泡的未读状态 | `GET /api/open/v1/chat/unread/status` |
-| 确认用户看到的一条普通回复或主动消息 | `POST /api/open/v1/chat/messages/{source}/{id}/read` |
+| 确认用户看到的一条普通回复或主动消息 | `POST /api/open/v1/chat/messages/{source}/{message_id}/read` |
 | 未读主动消息列表 | `GET /api/open/v1/agent/messages` |
 | 仅主动消息的未读数量 | `GET /api/open/v1/agent/unread-count` |
 | 标记主动消息已读 | `POST /api/open/v1/agent/messages/{message_id}/read` |
 | 阅读日记、翻页、月历和已读同步 | [日记的 2 个接口和分页规则](#partner-diary) |
-| 浏览动态与图片、点赞、评论与回复、角标和新帖通知 | [朋友圈的 11 个接口和交互规则](#partner-feed) |
+| 浏览动态与图片、点赞、评论与回复、角标和新帖通知 | [朋友圈的 12 个接口和交互规则](#partner-feed) |
 | 展示曲库、播放背景音乐 | [BGM 曲库与播放示例](#partner-bgm) |
 | 浏览账号的长期记忆、点开星体查看正文 | [记忆星云分页与字段](#partner-memory) |
+
+[每日星语](../contract/current/openapi/api.md#daily-star-openapi)、[关系](../contract/current/openapi/api.md#relationship-openapi)和[语音](../contract/current/openapi/api.md#voice-openapi)的接入步骤见[第 7.11 节](#partner-star-voice)。
 
 客户端还可以[查询聊天请求的提交状态](../contract/current/openapi/api.md#submission-status)，或用同一 Key [与平台已领养的小狗互动](../contract/current/openapi/api.md#pet-openapi)。
 
@@ -54,7 +56,7 @@
 以下能力 **不在 Open API v1**，请勿使用 H5 的 JWT 路由（`/api/chat/*`、`/api/auth/*` 等）：
 
 - 用户注册 / 登录 / Token 刷新  
-- 独立查询当前关系等级、亲密值
+- 更改关系等级、直接发放亲密值或批量清理星语数据
 - SSE 流式对话  
 - 管理后台（`/api/admin/*`）  
 
@@ -162,7 +164,7 @@ Base URL:  http://cllxm.com
 
 ### 4.1 请求头
 
-所有 `/api/open/v1/*` 请求必须携带：
+访问 `/api/open/v1/*` 的 HTTP 接口时使用以下请求头。音频 WebSocket 使用[短效单次票据](../contract/current/openapi/api.md#voice-openapi-wss)。
 
 ```http
 Authorization: Bearer sk-lxm-你的APIKey
@@ -191,7 +193,7 @@ Authorization: Bearer sk-lxm-你的APIKey
 
 ### 5.1 业务响应信封
 
-普通接口的 HTTP 200 响应使用下列 JSON 信封。HTTP 401 和 422 返回 `detail`；朋友圈 `GET /feed/events` 成功后返回 SSE 流。
+普通接口的 HTTP 200 响应使用下列 JSON 信封。HTTP 401 和 422 返回 `detail`；朋友圈 `GET /feed/events` 成功后返回 SSE 流。星语牌面图片成功时返回 WebP。
 
 ```json
 {
@@ -447,7 +449,7 @@ sequenceDiagram
 
 `count` 是普通回复和主动消息的未读气泡总数。两个锚点分别定位最早、最新的未读气泡，`sort_seq` 是十进制字符串。只剩一条时两个锚点指向同一条。锚点之间可以包含已读消息。
 
-**② 只确认看到的那条。** `POST {base}/chat/messages/{source}/{id}/read`，无请求体。普通回复用 `assistant`，主动消息用 `agent`。例如只看到 42 时，向 `/chat/messages/assistant/42/read` 提交一次，得到：
+**② 只确认看到的那条。** `POST {base}/chat/messages/{source}/{message_id}/read`，无请求体。普通回复用 `assistant`，主动消息用 `agent`。例如只看到 42 时，向 `/chat/messages/assistant/42/read` 提交一次，得到：
 
 ```json
 { "source": "assistant", "id": 42, "is_read": true }
@@ -546,6 +548,7 @@ sequenceDiagram
 | `POST /feed/enter` | 无请求体。更新进入时间，返回最近未读回复的 `anchor_post_id, anchor_comment_id`，两者为空时正常展示首屏。 |
 | `GET /feed/config/header` | `header_bg_url, header_avatar_url, display_nickname, signature, home_city`。封面和头像为绝对地址。 |
 | `GET /feed/list` | `size` 默认 20，可取 1–50。返回 `posts, next_cursor`。首页省略 `cursor`，下一页把 `next_cursor` 原样作为查询参数传回并做 URL 编码，值为 `null` 时结束。 |
+| `GET /feed/pins` | 返回可见置顶帖 `posts,total`，按置顶顺序展示，独立于列表分页。 |
 | `GET /feed/posts/{post_id}` | 返回一个与列表元素结构相同的帖子。 |
 | `POST /feed/{post_id}/like`、`DELETE /feed/{post_id}/like` | 无请求体。分别设为已点赞、未点赞，使用返回的 `user_liked, display_likes` 更新界面。重复发送相同操作不会重复计数。 |
 | `POST /feed/{post_id}/comments` | JSON 传 `content`（1–200 字，须有非空白内容）。普通评论可省略 `reply_to_lxm`；点小梦的回复再回她时传 `true`。返回 `comment_id, created_at, gen_status:"pending", reply_to_lxm`。 |
@@ -623,6 +626,21 @@ curl -fsS "$BASE/api/open/v1/memory/list?page=1&page_size=50" \
 | `value, content` | `value` 是展示正文，`content` 是原文。优先展示 `value`，为空时取 `content`。旧记忆可以只有原文。星体位置、连线和前后切换由客户端根据已加载列表生成。 |
 
 无效 Key 返回 HTTP 401，页码或每页条数越界返回 HTTP 422。记忆来源暂不可读时返回 HTTP 503、业务码 `20129` 和 `data=null`。此时保留已加载的星体，提示稍后重试；只有成功且 `total=0` 时展示空星云。
+
+<a id="partner-star-voice"></a>
+### 7.11 每日星语、关系与语音
+
+路径相对于 `/api/open/v1`。十个模块共 63 项 HTTP 操作。需要生成客户端时，请使用目标版本的 [OpenAPI JSON 导出脚本](../../scripts/export_openapi_v1.py)。在项目 Python 环境执行 `python -m scripts.export_openapi_v1 > openapi-v1.json`。两条音频连接另见[语音帧协议](../contract/current/openapi/api.md#voice-openapi-wss)。
+
+**每日星语**　先读 `GET /daily-star/scope` 和 `GET /daily-star/me/sign`，按业务日期及已选星座取 `GET /daily-star/today`。星语历史、个人寄语、塔罗和心愿簿共用 H5 账号状态。写入时沿用对应读取结果中的账号和清理代次。发生 10901 时先刷新，避免自动重放旧操作。仅在用户确认抽牌时提交抽牌请求。删除心愿及撤销实现要显式传 `confirmed: true`。详见[星语 17 项操作](../contract/current/openapi/api.md#daily-star-openapi)。
+
+**关系查询**　用 `GET /relationship/status` 展示等级与亲密度，用 `/relationship/detail` 展示关系详情，用 `/relationship/history` 查看今日各项行为积分。近七日成长明细通过 `/relationship/growth-log` 分页获取。四项均为只读，见[字段与分页](../contract/current/openapi/api.md#relationship-openapi)。
+
+**语音通话**　先查 `GET /voice/quota`。用户主动发起并允许使用麦克风后，携带新的 `Idempotency-Key` 提交 `POST /voice/calls`。首次提交时记下 `dial_started_at_ms`。同次拨号重试保留原时间、原请求头编号和原请求体，无通话编号满 24 小时停止重试。已取得编号时按编号查状态，避免重复拨号。
+
+首连使用 `/voice/calls/{call_id}/stream`。恢复时在有效窗口内由原设备向 `POST /voice/calls/{call_id}/reconnect` 申请新票据，再连接 `/voice/calls/{call_id}/reconnect-stream`。用 WebSocket 子协议传票据与设备 ID，网址中不得包含 Key 或票据。按[语音接口约定](../contract/current/openapi/api.md#voice-openapi)查询和结束通话。
+
+**记录展示**　文字时间线保持原字段。用 `GET /voice/calls` 单独查询已结束和未接记录。两边各自保存游标，按同账号 `sort_seq` 的整数值合并。大整数要保留精度，通话按 `call_id` 去重。
 
 ## 8. 时间线字段与状态
 
@@ -855,6 +873,7 @@ curl -sS "$BASE/api/open/v1/feed/posts/$POST_ID" -H "Authorization: Bearer $KEY"
 
 | 版本 | 日期 | 说明 |
 |------|------|------|
+| v1.6 | 2026-12-14 | 增加星语、关系、语音与 JSON 导出说明，补充置顶帖和音频连接鉴权。 |
 | v1.5 | 2026-11-28 | 增加 H5 与宠物端共享聊天未读的升级说明、总角标、批量状态查询和逐条回执。同步流程图、气泡字段、curl 示例及跨端验收用例。 |
 | v1.4 | 2026-11-14 | 新增记忆星云只读接口、分页示例、旧记忆展示和读取失败处理。 |
 | v1.3 | 2026-11-14 | 新增 BGM 曲库、默认曲选择、媒体读取示例及空曲库和服务异常的处理。 |

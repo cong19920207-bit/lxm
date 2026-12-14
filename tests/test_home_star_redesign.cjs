@@ -363,7 +363,7 @@ async function run(browser, mode, origin) {
     const group = process.env.STAR_CASES || 'main';
     if (group !== 'main') { assert(cases[group], 'unknown scenario '+group); await cases[group](); return; }
     await home();await textIs('[data-star-entry]','给好奇心留一点时间。');await stable();
-    assert.deepEqual((await page.locator('.home-quick-btn').allTextContents()).map(x=>x.trim()),['语音通话','她的日记','记忆星云','一起养宠','BGM']);
+    assert.deepEqual((await page.locator('.home-quick-btn').allTextContents()).map(x=>x.trim()),['语音通话','她的日记','记忆星云','一起养宠','背景音乐']);
     assert(await card.evaluate(el=>el.previousElementSibling.id==='feed-entry-card'));
     assert(!(await page.locator('.home-diary-dot').isVisible()));assert(!trace.some(x=>x.path.startsWith('/api/diary/')||x.path.includes('/me/')));
     assert(!trace.some(r=>r.event?.[0]==='main/xingyu'||r.event?.includes('star_guest_pick')));

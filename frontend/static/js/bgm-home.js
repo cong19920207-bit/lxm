@@ -116,7 +116,7 @@
       if (destroyed) return
       record.update(s)
       const playing = s.actual === 'playing' && !s.closed && !s.blockers.length, name = s.track ? s.track.name : '暂无可播放音乐'
-      const captionValue = playing ? name : 'BGM'
+      const captionValue = playing ? name : '背景音乐'
       if (captionText.textContent !== captionValue) { stopCaption(); captionText.textContent = captionValue }
       entry.title = captionValue; caption.title = captionValue; text($('.bgm-current-name'), name); $('.bgm-current-name').title = name; text($('.bgm-play-status'), status(s))
       const playIcon = pausable(s) ? 'pause' : 'play'

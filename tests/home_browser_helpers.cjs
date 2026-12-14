@@ -16,12 +16,14 @@ async function setup({ baseline=false, token=false, viewport={width:390,height:8
     if (url.pathname.startsWith('/api/')) {
       apiRequests.push({path:url.pathname+url.search,method:req.method});
       let data = {};
+      if (url.pathname === '/api/daily-star/scope') data = {enabled:true,zodiac:false,default_sign:'sagittarius',date:'2026-12-09'};
+      if (url.pathname === '/api/bgm/catalog') data = {catalog_version:1,default_track_id:null,tracks:[]};
       if (url.pathname === '/api/feed/list') data = { posts:[] };
       if (url.pathname === '/api/feed/badge') data = { unread_reply_count:0, new_post_count:0, has_new:false };
       if (url.pathname === '/api/relationship/status') data = {level:2, level_name:'亲密', ai_current_emotion:'开心', current_growth:250, next_threshold:400, progress_percent:62.5};
       if (url.pathname === '/api/relationship/detail') data = {milestones:[]};
       if (url.pathname === '/api/diary/list') data = {items:[]};
-      if (url.pathname === '/api/agent/unread-count') data = {count:0};
+      if (url.pathname === '/api/chat/unread') data = {count:0};
       if (url.pathname === '/api/agent/messages') data = [];
       if (url.pathname === '/api/chat/timeline') data = {items:[],next_cursor:null,has_more:false};
       const bytes = Buffer.from(JSON.stringify({code:0,data}));

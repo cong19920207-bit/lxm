@@ -180,7 +180,7 @@
       const result = new Map()
       // Only an entry that must scroll to a saved position or unread target waits for history.
       if ((!ready && waitForPosition) || pendingFocus || jumping || !valid() || document.hidden || !document.hasFocus() ||
-          container.closest('[inert]') || document.querySelector('#app-entry, #auth-login-modal.is-open')) return result
+          container.closest('[inert]') || document.querySelector('#app-entry, #auth-login-modal.is-open, .voice-confirm-overlay, .voice-entry:not([hidden])')) return result
       const viewport = window.visualViewport
       const box = container.getBoundingClientRect()
       const top = Math.max(box.top,viewport?.offsetTop || 0,
@@ -307,10 +307,18 @@
       }
     }
 
-    async function refresh() {
+    async function refresh(reason) {
       if (!valid() || document.hidden || !navigator.onLine) return
       // Neither the summary nor the forward timeline waits on the other request.
-      if (ready) void fetchNewer().catch(() => {})
+      if (ready) {
+        if (reason === 'call-terminal' && forwardRequest) {
+          // A request sent before the call ended can return a pre-call snapshot.
+          // Reuse any newer request, or read once after that snapshot is merged.
+          void forwardRequest.catch(() => {}).then(() => {
+            if (ready && valid() && !document.hidden && navigator.onLine) return fetchNewer()
+          }).catch(() => {})
+        } else void fetchNewer().catch(() => {})
+      }
       if (syncing) { again = true; return syncing }
       syncing = (async () => {
         do {

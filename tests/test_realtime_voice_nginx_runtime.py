@@ -15,6 +15,7 @@ DOCKER = '/Applications/Docker.app/Contents/Resources/bin/docker'
 PROBE = '''from fastapi import FastAPI, WebSocket, Request
 app=FastAPI()
 @app.websocket('/api/voice/calls/{call_id}/{operation}')
+@app.websocket('/api/open/v1/voice/calls/{call_id}/{operation}')
 async def stream(socket: WebSocket, call_id: str, operation: str):
     await socket.accept(subprotocol='voice.v1')
     await socket.send_json({'call_id':call_id,'operation':operation,
@@ -37,13 +38,14 @@ async def check():
             except httpx.HTTPError:pass
             await asyncio.sleep(.1)
         else:raise AssertionError('isolated probe did not start')
-        for path in ['/api/voice/probe','/api/chat/probe','/admin/probe']:
+        for path in ['/api/voice/probe','/api/open/v1/voice/probe','/api/chat/probe','/admin/probe']:
             r=await client.get(path)
             assert r.status_code==200 and r.json()['path']==path[1:]
             assert r.json()['upgrade'] is None
             assert r.json()['connection'] != 'upgrade'
-    for operation in ['stream','reconnect-stream']:
-        async with websockets.connect(f'ws://proxy/api/voice/calls/test-call/{operation}',
+    from itertools import product
+    for prefix, operation in product(['/api/voice', '/api/open/v1/voice'], ['stream','reconnect-stream']):
+        async with websockets.connect(f'ws://proxy{prefix}/calls/test-call/{operation}',
                 subprotocols=['voice.v1'],origin='https://app.example',open_timeout=5) as socket:
             assert socket.subprotocol=='voice.v1'
             assert json.loads(await socket.recv())=={'call_id':'test-call','operation':operation,

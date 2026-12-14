@@ -16,6 +16,7 @@ app = FastAPI()
 @app.get('/ready')
 async def ready(): return {'ready':True}
 @app.websocket('/api/voice/calls/{call_id}/{operation}')
+@app.websocket('/api/open/v1/voice/calls/{call_id}/{operation}')
 async def stream(socket: WebSocket, call_id: str, operation: str):
     try:
         socket_credentials(socket, set())
@@ -42,15 +43,17 @@ async def check():
             except httpx.HTTPError: pass
             await asyncio.sleep(.1)
         else: raise AssertionError('TLS proxy not ready')
-    for host in ['proxy:8443','next-site.test:8443']:
+    from itertools import product
+    paths = [path, path.replace('/api/', '/api/open/v1/')]
+    for host, endpoint in product(['proxy:8443','next-site.test:8443'], paths):
         for operation in ['stream','reconnect-stream']:
-            async with websockets.connect('wss://'+host+path+operation,ssl=tls,
+            async with websockets.connect('wss://'+host+endpoint+operation,ssl=tls,
                     origin='https://'+host,subprotocols=protocols,
                     additional_headers={'X-Forwarded-Proto':'http'}) as socket:
                 assert json.loads(await socket.recv()) == {'scheme':'wss','host':host,'operation':operation}
-    for origin in ['https://evil.test','https://proxy','http://proxy:8443']:
+    for origin, endpoint in product(['https://evil.test','https://proxy','http://proxy:8443'], paths):
         try:
-            async with websockets.connect('wss://proxy:8443'+path+'stream',ssl=tls,
+            async with websockets.connect('wss://proxy:8443'+endpoint+'stream',ssl=tls,
                     origin=origin,subprotocols=protocols):
                 raise AssertionError('wrong origin accepted')
         except InvalidStatus as exc: assert exc.response.status_code == 403

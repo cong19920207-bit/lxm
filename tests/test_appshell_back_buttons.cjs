@@ -137,8 +137,8 @@ async function navigate(page, name) { await page.evaluate(name => AppShell.route
           const screenshot = path.join(output, name + '-' + profile.name + '.png'); await page.screenshot({ path: screenshot }); report.visuals.push({ profile, ...sample, screenshot });
           assert.equal(sample.hit.width, 44); assert.equal(sample.hit.height, 44); assert.equal(sample.edgesHit, true, '44px target edges must be pointer-reachable');
           assert.match(sample.backdropFilter, /blur\(/, 'glass surface must blur its actual backdrop');
-          if (['feed', 'diary', 'relationship', 'settings'].includes(name)) {
-            const dark = name === 'relationship';
+          if (['feed', 'diary', 'memory', 'relationship', 'settings'].includes(name)) {
+            const dark = name === 'relationship' || name === 'memory';
             assert.equal(sample.surface.width, 44);
             assert.ok(parseFloat(sample.borderRadius) >= 22);
             assert.deepEqual([sample.icon.width, sample.icon.height], [20, 20]);
@@ -157,6 +157,14 @@ async function navigate(page, name) { await page.evaluate(name => AppShell.route
           }
           assert.equal(sample.overflow, false); assert.equal(sample.reduced, profile.motion === 'reduce');
           if (profile.motion === 'reduce') assert.ok(sample.transition.split(',').every(value => parseFloat(value) <= .001), 'reduced-motion must remove return-button transition');
+          if (name === 'memory') {
+            const nav = page.getByRole('navigation', { name: '记忆星云导航' });
+            assert.equal(await nav.getByRole('heading', { level: 1 }).textContent(), '记忆星云');
+            assert.equal(await nav.locator('#nebula-count-subtitle').innerText(), '1 颗记忆星体');
+            await nav.getByRole('button', { name: '记忆说明' }).click();
+            await page.locator('#nebula-toast.is-visible').waitFor();
+            assert.equal(await page.locator('#nebula-toast').innerText(), '记忆根据你们的对话自动整理，目前仅供查看。');
+          }
           await page.locator('[data-app-page] button[aria-label="返回"]').focus();
           await page.keyboard.press('Enter'); await ready(page, 'index');
           return { screenshot, keyboardReturn: true };

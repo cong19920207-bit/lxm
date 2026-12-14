@@ -9,7 +9,7 @@ export async function mount(context) {
   const { setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame } = createPageTimers(context);
   const HomeStartup = createHomeStartup(context);
   let feedBadge = { unread: 0, hasNew: false, newCount: 0 };
-  const styles = ['css/home-scene.css', 'css/home-star-card.css', 'css/bgm.css', 'css/voice-entry.css'];
+  const styles = ['css/home-scene.css', 'css/home-window.css', 'css/home-star-card.css', 'css/bgm.css', 'css/voice-entry.css'];
   await Promise.all(styles.map(key => context.scope.adopt(services.resources.style(key), release => release())));
   for (const name of ['home-scene-core','home-scene','chat-unread','home-data','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-home']) {
     await services.shared.script('js/' + name + '.js'); if (!context.valid()) return { unmount() {} };
@@ -538,7 +538,7 @@ export async function mount(context) {
       const now = getBeijingDate()
       const sameYMD = (yy, mm, dd) =>
         now.getFullYear() === yy && (now.getMonth() + 1) === mm && now.getDate() === dd
-      if (sameYMD(y, mo, day)) return '更新 · 今天 ' + hm
+      if (sameYMD(y, mo, day)) return '今天 ' + hm
       const yest = new Date(now)
       yest.setDate(yest.getDate() - 1)
       if (
@@ -546,9 +546,9 @@ export async function mount(context) {
         && (yest.getMonth() + 1) === mo
         && yest.getDate() === day
       ) {
-        return '更新 · 昨天 ' + hm
+        return '昨天 ' + hm
       }
-      return '更新 · ' + mo + '月' + day + '日 ' + hm
+      return mo + '月' + day + '日 ' + hm
     }
 
     function renderFeedPreview(posts) {
@@ -575,48 +575,30 @@ export async function mount(context) {
       const el = byId('feed-footer-text')
       if (!el) return
       const n = Number(newPostCount) || 0
+      el.classList.toggle('has-new', n > 0)
+      el.classList.toggle('wide-count', n >= 10)
       if (n > 0) {
         const shown = n > 99 ? '99+' : String(n)
-        el.textContent = shown + ' 条新动态 · 快来看看她分享了什么吧'
+        el.textContent = '新动态 ' + shown
       } else {
         el.textContent = '快来看看她分享了什么吧'
       }
     }
 
-    let feedReplyUnread = 0
     function renderFeedReplyPill(unread) {
       const pill = byId('feed-reply-pill')
       if (!pill) return
       const n = Number(unread) || 0
-      feedReplyUnread = n
-      const row = pill.parentElement
-      row.classList.remove('home-feed-title-row--compact')
-      row.style.removeProperty('--home-feed-title-height')
+      pill.classList.toggle('wide-count', n >= 10)
       if (n > 0) {
         const shown = n > 99 ? '99+' : String(n)
-        // 保留原标题行占位，避免等高图片区和下方内容随短胶囊发生位移。
-        pill.textContent = 'NEW · ' + shown + '条新回复'
+        byId('feed-reply-text').textContent = '新回复 ' + shown
         pill.style.display = ''
-        row.style.setProperty('--home-feed-title-height', row.getBoundingClientRect().height + 'px')
-        row.classList.add('home-feed-title-row--compact')
-        pill.textContent = '新' + shown
         pill.setAttribute('aria-label', n + '条新回复')
       } else {
         pill.style.display = 'none'
         pill.removeAttribute('aria-label')
       }
-    }
-
-    const feedReplyRow = byId('feed-reply-pill')?.parentElement
-    if (feedReplyRow && typeof ResizeObserver === 'function') {
-      let lastWidth = -1
-      context.scope.observe(new ResizeObserver(context.scope.guard(([entry]) => {
-        if (entry.contentRect.width === lastWidth) return
-        lastWidth = entry.contentRect.width
-        renderFeedReplyPill(feedReplyUnread)
-      })), feedReplyRow)
-    } else {
-      context.scope.listen(window, 'resize', () => renderFeedReplyPill(feedReplyUnread))
     }
 
     let homeDataController = null

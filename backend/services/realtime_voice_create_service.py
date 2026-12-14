@@ -23,8 +23,13 @@ class VoicePreflightError(ValueError):
 
 
 def canonical_payload(payload):
-    if not isinstance(payload, dict) or set(payload) != {'source','device_id','browser_supported','microphone_granted'}:
+    fields = {'source','device_id','browser_supported','microphone_granted'}
+    if not isinstance(payload, dict) or set(payload) not in (fields, fields | {'dial_started_at_ms'}):
         raise VoicePreflightError('invalid_request', 422)
+    if 'dial_started_at_ms' in payload:
+        tick = payload['dial_started_at_ms']
+        if type(tick) is not int or not 0 < tick <= 253402214399999:
+            raise VoicePreflightError('invalid_request', 422)
     try:
         if str(UUID(payload['device_id'])) != payload['device_id']:
             raise ValueError()
@@ -33,6 +38,25 @@ def canonical_payload(payload):
     if payload['source'] != 'home' or any(type(payload[k]) is not bool for k in ('browser_supported','microphone_granted')):
         raise VoicePreflightError('invalid_request', 422)
     return json.dumps(payload, sort_keys=True, separators=(',', ':'))
+
+
+def dial_deadline(tick, now):
+    start = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=tick)
+    if start > now + timedelta(seconds=30):
+        raise VoicePreflightError('invalid_request', 422)
+    return start + timedelta(days=1)
+
+
+def replay_expiry(now, deadline):
+    # DATETIME has whole-second precision. Keep old clients' boundary intact.
+    # A protected record may never be purged before the last possible admission
+    # of its immutable payload, including when the client clock is ahead.
+    value = now + timedelta(days=1)
+    if deadline is not None:
+        value = max(value, deadline)
+        if value.microsecond:
+            value += timedelta(seconds=1)
+    return value.replace(tzinfo=None, microsecond=0)
 
 
 class VoiceCreateService:
@@ -53,6 +77,7 @@ class VoiceCreateService:
     async def create(self, db, *, user_id, idempotency_key, payload, now=None):
         from backend.services.memory_business_guard import guard_business_write, guard_voice_call
         runtime_context = await guard_business_write(db)
+        fixed_now = now
         now = now or datetime.now(timezone.utc)
         call_id = None
         acquired = False
@@ -75,6 +100,14 @@ class VoiceCreateService:
             record = await db.scalar(select(VoiceCallCreateIdempotency).where(
                 VoiceCallCreateIdempotency.user_id == user_id,
                 VoiceCallCreateIdempotency.idempotency_key == idempotency_key).with_for_update().execution_options(populate_existing=True))
+            deadline = None
+            if 'dial_started_at_ms' in payload:
+                # A concurrent retention batch may have won the user lock. Do
+                # not use the timestamp from before the wait for a missing row.
+                now = fixed_now or datetime.now(timezone.utc)
+                deadline = dial_deadline(payload['dial_started_at_ms'], now)
+                if record is None and now >= deadline:
+                    raise VoicePreflightError('idempotency_window_expired')
             if record is not None and record.replay_expires_at > now.replace(tzinfo=None):
                 if record.request_payload_sha256 != digest:
                     raise VoicePreflightError('IDEMPOTENCY_KEY_REUSED')
@@ -83,6 +116,8 @@ class VoiceCreateService:
                     raise VoicePreflightError('idempotency_record_incomplete', 503)
                 await guard_voice_call(db,call)
                 result = self.response(record, call, payload, now)
+                if deadline is not None and now >= deadline:
+                    result['call_ticket'] = None
                 await db.commit()
                 committed = True
                 self.metric('voice.preflight.replay', 1)
@@ -90,6 +125,8 @@ class VoiceCreateService:
                     ('voice.preflight.idempotency',{'result':'replay'},1)])
                 return result
             if record is not None:
+                if deadline is not None:
+                    raise VoicePreflightError('idempotency_window_expired')
                 await db.delete(record); await db.flush()
             if not payload['browser_supported']:
                 raise VoicePreflightError('browser_unsupported')
@@ -140,7 +177,7 @@ class VoiceCreateService:
                             generated_retention_days=config['retention']['generated_debug_days'])
             record = VoiceCallCreateIdempotency(user_id=user_id, idempotency_key=idempotency_key,
                 request_payload_sha256=digest, call_id=call_id, ticket_jti=str(uuid4()), ticket_expires_at=expires,
-                replay_expires_at=(now+timedelta(hours=24)).replace(tzinfo=None, microsecond=0))
+                replay_expires_at=replay_expiry(now, deadline))
             db.add_all([call, record]); await db.flush()
             result = self.response(record, call, payload, now)
             await db.commit()

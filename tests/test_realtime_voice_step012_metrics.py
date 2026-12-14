@@ -36,7 +36,7 @@ async def test_ws_route_rejections_are_closed_and_safe(monkeypatch,reason,channe
     sink=CounterCache();closed=[]
     async def close(**kwargs):closed.append(kwargs)
     socket=SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(voice_metrics=VoiceMetrics(sink))),
-        headers={'origin':'https://evil.test' if reason=='origin' else 'https://voice.test',
+        headers={'host':'voice.test', 'origin':'https://evil.test' if reason=='origin' else 'https://voice.test',
             'sec-websocket-protocol':'wrong-secret' if reason=='ticket' else 'voice.v1, ticket.private-ticket, device.private-device'},
         url=SimpleNamespace(scheme='ws' if reason=='tls' else 'wss',query=''),client=SimpleNamespace(host='203.0.113.1'),close=close)
     monkeypatch.setenv('VOICE_ALLOWED_ORIGINS','https://voice.test');monkeypatch.delenv('VOICE_ALLOW_INSECURE_LOCAL',raising=False)
