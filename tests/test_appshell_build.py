@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('appshell_build', ROOT / 'scripts/build_appshell.py')
@@ -55,6 +56,18 @@ class BuildTests(unittest.TestCase):
         for key, item in manifest['resources'].items():
             self.assertEqual(builder.digest((directory / key).read_bytes()), item['sha256'])
         self.assertIn('/static/app-builds/${config.buildId}/', (directory / 'js/app/entry.js').read_text())
+
+    def test_pet_font_is_a_font_even_without_system_ttf_mapping(self):
+        key = 'fonts/pet/dm-sans-600.ttf'
+        font = self.source / 'static' / key
+        font.parent.mkdir(parents=True)
+        font.write_bytes((ROOT / 'frontend/static' / key).read_bytes())
+        self.write('css/pages/pet.css', '@font-face{src:url("/static/fonts/pet/dm-sans-600.ttf")}')
+        with patch.object(builder.mimetypes, 'guess_type', return_value=(None, None)):
+            config = builder.build(self.source, self.output)
+        manifest = json.loads((self.output / config['buildId'] / 'manifest.json').read_text())
+        self.assertIn(key, manifest['resources']['css/pages/pet.css']['dependencies'])
+        self.assertEqual(manifest['resources'][key]['mime'], 'font/ttf')
 
     def test_new_build_keeps_old_lazy_dependencies(self):
         first = builder.build(self.source, self.output)

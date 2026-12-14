@@ -20,7 +20,8 @@ MIMES = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html',
          '.json': 'application/json', '.svg': 'image/svg+xml',
          # Host MIME databases differ, especially on older Linux distributions.
          '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg',
-         '.jpeg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain'}
+         '.jpeg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+         '.txt': 'text/plain'}
 
 
 def digest(data: bytes) -> str:
