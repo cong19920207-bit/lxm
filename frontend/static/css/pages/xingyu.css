@@ -25,7 +25,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("../../fonts/daily-star/wenkai-tc-400-common.woff2") format("woff2");
+  src: url("/static/fonts/daily-star/wenkai-tc-400-common.woff2") format("woff2");
 }
 
 body.xingyu-page {

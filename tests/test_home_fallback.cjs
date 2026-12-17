@@ -5,6 +5,7 @@ async function legacy(s){await s.page.route('**/pages/index.html',async route=>{
 (async()=>{const results=[];fs.mkdirSync(output,{recursive:true});
  for(const mode of ['dynamic','legacy','legacy-storage-api-fault','legacy-image-fault','both-core-fault','one-core-fault','legacy-preference']){
   const s=await setup({token:mode==='legacy-preference'});try{
+   await s.page.clock.install({time:new Date('2026-12-15T21:15:00+08:00')});
    if(mode.startsWith('legacy'))await legacy(s);
    if(!['legacy-storage-api-fault','legacy-image-fault'].includes(mode))await s.page.addInitScript(()=>sessionStorage.setItem('lxm_home_loader_done','1'));
    if(mode==='legacy-storage-api-fault'){await s.page.addInitScript(()=>{Object.defineProperty(window,'localStorage',{get(){throw Error('controlled storage fault')}})});await s.page.route('**/api/**',()=>{});}
@@ -21,8 +22,9 @@ async function legacy(s){await s.page.route('**/pages/index.html',async route=>{
    if(mode.startsWith('legacy'))assert.equal(s.requests.filter(item=>item.path.includes('/home-scene/v4/')).length,0,'Configured rollback must not fetch unused new scene');
    if(mode==='dynamic'||mode==='one-core-fault')assert.equal(s.requests.filter(item=>item.path==='/static/images/Index/Index.png').length,0,'Normal new scene must not preheat old large background');
    if(mode==='legacy-preference'){
-    await s.page.getByRole('button',{name:'更多互动',exact:true}).click();
-    assert.equal(await s.page.locator('.toast-item').last().textContent(),'敬请期待');
+    await s.page.locator('#bgm-home-entry button').click();
+    await s.page.locator('#bgm-panel:not([hidden])').waitFor();
+    await s.page.keyboard.press('Escape');
     assert.equal(await s.page.evaluate(()=>HomeScene.current.motionEnabled),true);
     assert.equal(await s.page.evaluate(()=>HomeScene.tilt.inspect().state),'legacy');
     assert.equal(await s.page.evaluate(()=>localStorage.getItem('lxm_home_motion_enabled')),'1');
@@ -31,7 +33,12 @@ async function legacy(s){await s.page.route('**/pages/index.html',async route=>{
     assert.equal(await s.page.getByRole('switch',{name:'倾斜视差',exact:true}).getAttribute('aria-checked'),'false');
     assert.match(await s.page.locator('#home-tilt-setting-status').innerText(),/旧背景/);
    }
-   if(mode!=='legacy-preference'){await s.page.getByRole('button',{name:'她的日记',exact:false}).click();await s.page.locator('#auth-login-modal.is-open').waitFor({state:'visible'});assert.equal(await s.page.locator('#auth-login-modal.is-open').count(),1);}
+   if(mode==='legacy-storage-api-fault'){
+    await s.page.getByRole('button',{name:'她的日记',exact:false}).click();
+    assert.equal(await s.page.evaluate(()=>pendingDiaryClick),true,'Unknown identity defers a diary click');
+    await s.page.getByRole('button',{name:'语音通话',exact:true}).click();
+    await s.page.locator('#auth-login-modal.is-open').waitFor({state:'visible'});
+   }else if(mode!=='legacy-preference'){await s.page.getByRole('button',{name:'她的日记',exact:false}).click();await s.page.locator('#auth-login-modal.is-open').waitFor({state:'visible'});assert.equal(await s.page.locator('#auth-login-modal.is-open').count(),1);}
    assert.equal(s.errors.length,0);const elapsed=Date.now()-started;assert.ok(elapsed<8500,'Rollback must retain bounded loader despite data/image/storage failures');results.push({case:mode,pass:true,elapsedMs:elapsed,actual,requests:s.requests,errors:s.errors});
    if(mode==='legacy'){await s.page.evaluate(()=>closeLoginModal());await s.page.locator('#auth-login-modal').waitFor({state:'hidden'});await s.page.screenshot({path:path.join(output,'step-014-legacy.png'),fullPage:true});}
   }finally{await s.close()}

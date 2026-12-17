@@ -1,5 +1,5 @@
 import { tiltUnavailable, requestTiltPermission } from './tilt-permission.js';
-import { loadingMarkup, populateLoadingParticles } from './entry-loading.js';
+import { loadingFor, populateLoadingParticles } from './entry-loading.js';
 import { autoEntryDue, entryCatalog, entryRound } from './entry-copy.js';
 import { EntryPerformance } from './entry-performance.js';
 
@@ -19,7 +19,8 @@ export class EntryExperience {
     this.element.tabIndex = -1;
     this.element.setAttribute('role', 'dialog'); this.element.setAttribute('aria-modal', 'true');
     this.element.setAttribute('aria-labelledby', 'app-entry-title');
-    this.element.innerHTML = loadingMarkup;
+    this.period = doc.documentElement.dataset.homeSceneMode === 'legacy' ? HomeDaylight.legacy : HomeDaylight.current();
+    this.element.innerHTML = loadingFor(this.period);
     shell.overlayRoot.append(this.element);
     this.primary = this.element.querySelector('#app-entry-primary');
     this.primaryLabel = this.element.querySelector('#app-entry-primary-label');
@@ -44,7 +45,11 @@ export class EntryExperience {
     this.listen(this.loadingStage, 'transitionend', event => {
       if (event.target === this.loadingStage && event.propertyName === 'opacity') this.finishLoading();
     });
-    for (const image of this.element.querySelectorAll('img')) this.listen(image, 'error', () => { image.hidden = true; });
+    for (const image of this.element.querySelectorAll('img')) {
+      this.cleanups.push(HomeDaylight.retryLocal(image));
+      this.listen(image, 'error', () => { image.hidden = true; });
+    }
+    if (this.period !== HomeDaylight.legacy) this.watchBackground();
     this.overlay = shell.services.overlays.register({ kind: 'entry', ownerId: 'document-entry',
       element: this.element, background: shell.root, open() {}, close() {} });
     this.overlay.open();
@@ -76,15 +81,31 @@ export class EntryExperience {
     this.host.clearInterval(this.progressTimer);
     this.progressTimer = this.host.setInterval(() => this.ready(), 60);
   }
+  watchBackground() {
+    const pictures = HomeDaylight.backgroundLoader((period, image) => {
+      if (!this.pending) return;
+      const previous = this.element.querySelector('#home-loading-hero');
+      image.id = previous.id;
+      previous.replaceWith(image);
+      HomeDaylight.retireImage(previous);
+      this.period = period;
+      // Keep the same performance, including its timer, text and retained last frame.
+      this.scene?.setBackground(period, image.src);
+    }, { localFallback: true });
+    this.cleanups.push(pictures.cancel, HomeDaylight.watch(period => {
+      if (period === this.period) pictures.cancel();
+      else pictures.load(period);
+    }));
+  }
   setupPerformance() {
     this.catalog = entryCatalog(this.host, () => this.updatePrompt());
     this.startRound = entryRound(this.host);
     this.listen(this.trigger, 'click', () => this.knock());
     const reduced = this.host.matchMedia('(prefers-reduced-motion: reduce)');
-    if (reduced.matches || !this.preferences.readMotion().enabled) return;
+    if (this.period === HomeDaylight.legacy || reduced.matches || !this.preferences.readMotion().enabled) return;
     // Only a new document can qualify. Waiting on this page never earns another play.
     this.autoPending = !this.doc.hidden && autoEntryDue(this.host, this.startedAt);
-    const scene = this.scene = new EntryPerformance(this.doc);
+    const scene = this.scene = new EntryPerformance(this.doc, this.period);
     const images = [...this.element.querySelectorAll('.home-loading-bg img, #loading-avatar')];
     Promise.all([scene.ready, ...images.map(img => img.decode())]).then(([ready]) => {
       if (ready && this.pending && !scene.ended) {
@@ -255,7 +276,7 @@ export class EntryExperience {
     this.setPhase('permission'); this.primary.disabled = true; this.direct.disabled = true;
     this.primaryLabel.textContent = '等待授权…';
     // Invoke both privileged APIs in this click. Never await one before the other.
-    const unavailable = tiltUnavailable(this.preferences, this.host);
+    const unavailable = this.period === HomeDaylight.legacy ? '旧背景模式不支持倾斜' : tiltUnavailable(this.preferences, this.host);
     const permission = unavailable ? Promise.resolve('unavailable') : requestTiltPermission(this.host);
     const music = this.shell.services.audio.enter({ music: true });
     Promise.resolve(music).catch(() => {}); // The player exposes its real failure/retry state.

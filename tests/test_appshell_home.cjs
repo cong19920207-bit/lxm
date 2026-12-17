@@ -16,12 +16,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const send=()=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({code:0,data}))};if(holdA&&user==='A'&&url.pathname!=='/api/feed/list')waitingA.push(send);else send();
  }});
  try{
+  // Exercise all five optional layers in the rainy Beijing evening.
+  await s.page.clock.install({time:new Date('2026-12-15T21:15:00+08:00')});
   await s.page.goto(s.origin+'/pages/index.html');await s.page.locator('#app-entry-direct').click();
   await s.page.waitForFunction(()=>!document.getElementById('app-entry')&&window.HomeStartup?.phase==='ready'&&window.HomeScene?.motion?.inspect().loaded.length===5);
   const cold=await s.page.evaluate(()=>({loader:{elapsed:HomeStartup.releasedAt-HomeStartup.startedAt,forced:HomeStartup.forced,releases:HomeStartup.releases},scene:HomeScene.current.inspect(),quality:HomeScene.quality.inspect(),build:AppShell.buildId}));
   assert.ok(cold.loader.elapsed<=8000);assert.equal(cold.loader.releases,1);assert.equal(cold.scene.running,true);assert.equal(cold.quality.calibrated,false);
   await s.page.locator('[data-star-entry][data-state=ready]').waitFor();
-  const common=['/api/bgm/catalog','/api/daily-star/scope','/api/feed/list','/api/h5/visitors/events','/api/h5/visitors/open-context'];
+  const common=['/api/app/entry-copy','/api/bgm/catalog','/api/daily-star/scope','/api/feed/list','/api/h5/visitors/events','/api/h5/visitors/open-context'];
   assert.deepEqual([...new Set(apiRequests.map(r=>r.path))].sort(),[...common,'/api/daily-star/today'].sort());
   starEnabled=false;apiRequests.length=0;
   await s.page.reload();await s.page.locator('#app-entry-direct').click();

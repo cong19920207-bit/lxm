@@ -26,7 +26,9 @@
         window.dispatchEvent(new Event('home-scene-mode-change'))
       }
       state.coreImageFailed = image => {
+        if (!image.isConnected) return
         image.dataset.coreFailed = '1'
+        if (image.classList.contains('home-scene-background')) image.closest('.h5-home-page')?.removeAttribute('data-daylight')
         const images = [...document.querySelectorAll('.home-scene-core')]
         if (state.sceneMode === 'dynamic' && images.length === 2 && images.every(item => item.dataset.coreFailed === '1')) state.useLegacyScene()
       }
@@ -39,7 +41,7 @@
           const character = content.querySelector('.home-scene-character')
           character.removeAttribute('src'); character.classList.remove('home-scene-core'); character.hidden = true
           content.querySelectorAll('[data-src]').forEach(image => image.removeAttribute('data-src'))
-        }
+        } else window.HomeDaylight?.prepare(scene, content)
         scene.appendChild(content); template.remove()
         const loader = document.getElementById('home-loading-hero')
         if (loader) loader.src = state.sceneMode === 'legacy' ? legacyBackground : document.querySelector('.home-scene-background').src
@@ -481,6 +483,7 @@
       </div>
       </template>
     </div>
+    <script src="/static/js/app/home-daylight.js"></script>
     <script>window.HomeStartup.mountScene()</script>
 
     <section class="home-hero" aria-label="林小梦">
@@ -650,12 +653,6 @@
       '马上就见面了。',
       '来了？我等你一会儿了。',
     ]
-    const STATIC_ASSETS = [
-      '/static/images/home-scene/v4/background.c094490a4d8e.webp',
-      '/static/images/Index/home-feed-icon.png',
-      '/static/images/Index/home-diary-icon.svg',
-    ]
-
     const HOME_AVATAR_MAP = {
   "default": "/static/images/home-thumbnails/v2/default.0d3cb97c2162.webp",
   "平静": "/static/images/home-thumbnails/v2/emotion_calm.c92996b91505.webp",
@@ -669,7 +666,6 @@
     const HOME_LOADER_AVATAR = "/static/images/home-thumbnails/v2/loader_avatar.68494af2b4bf.jpg"
     const homeAvatarFailures = new Set()
 
-    let clockTimer = null
     let loaderMsgTimer = null
     let loaderProgressTimer = null
     let loaderDismissTimer = null
@@ -679,13 +675,16 @@
     let homeVisitorRendered = false
 
     function homeAvatarFallback(img, failedSrc) {
-      homeAvatarFailures.add(new URL(failedSrc || img.src, location.href).pathname)
+      homeAvatarFailures.add(failedSrc || img.getAttribute('src'))
       const candidates = img.id === 'loading-avatar'
         ? [HOME_LOADER_AVATAR, HOME_AVATAR_MAP.default]
         : [HOME_AVATAR_MAP.default, HOME_LOADER_AVATAR]
+      if (HOME_AVATAR_MAP.default.startsWith('https://')) {
+        candidates.push('/static/images/home-thumbnails/v2/' + HOME_AVATAR_MAP.default.split('/').pop())
+      }
       const next = candidates.find(src => !homeAvatarFailures.has(src))
       if (next) {
-        if (new URL(img.src, location.href).pathname !== next) img.src = next
+        if (img.getAttribute('src') !== next) img.src = next
       } else {
         img.onerror = null
         img.removeAttribute('src')
@@ -701,7 +700,7 @@
       const src = emotionAvatarSrc(emotion)
       if (!img) return
       if (homeAvatarFailures.has(src)) { homeAvatarFallback(img, src); return }
-      if (new URL(img.src, location.href).pathname === src) {
+      if (img.getAttribute('src') === src) {
         if (img.complete && !img.naturalWidth) homeAvatarFallback(img, src)
         return
       }
@@ -724,27 +723,6 @@
 
     function prefersReducedMotion() {
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    }
-
-    function preloadImage(src) {
-      if (homeAvatarFailures.has(src)) return Promise.resolve()
-      const existing = [...document.images].find(img => new URL(img.src, location.href).pathname === src)
-      if (existing) {
-        if (existing.complete) return Promise.resolve()
-        return new Promise(resolve => {
-          existing.addEventListener('load', resolve, { once: true })
-          existing.addEventListener('error', resolve, { once: true })
-        })
-      }
-      return new Promise((resolve) => {
-        const img = new Image()
-        img.onload = () => resolve()
-        img.onerror = () => {
-          if (src.startsWith('/static/images/home-thumbnails/')) homeAvatarFailures.add(src)
-          resolve()
-        }
-        img.src = src
-      })
     }
 
     function emotionAvatarSrc(emotion) {
@@ -892,7 +870,8 @@
       try { initLoadingParticles() } catch (_) { /* Optional decoration */ }
       const coreImages = [...document.querySelectorAll('.home-scene-core')]
       Promise.all(coreImages.map(waitCoreImage)).then(async () => {
-        if (state.sceneMode === 'dynamic' && coreImages.every(image => !image.naturalWidth)) state.useLegacyScene()
+        const current = [...document.querySelectorAll('.home-scene-core')]
+        if (state.sceneMode === 'dynamic' && current.length === 2 && current.every(image => !image.naturalWidth)) state.useLegacyScene()
         if (state.sceneMode === 'legacy') await waitCoreImage(document.querySelector('.home-scene-background'))
         coreReady = true; tick()
       })
@@ -946,47 +925,9 @@
       return new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }))
     }
 
-    function getBeijingPeriodLabel(hour) {
-      if (hour < 5) return '深夜'
-      if (hour < 8) return '清晨'
-      if (hour < 12) return '上午'
-      if (hour < 14) return '中午'
-      if (hour < 18) return '下午'
-      if (hour < 20) return '傍晚'
-      return '晚上'
-    }
-
-    function shouldShowGoodNight(hour) {
-      return hour >= 20 || hour < 5
-    }
-
-    function pad2(n) {
-      return String(n).padStart(2, '0')
-    }
-
-    function updateHeroClock() {
-      const now = getBeijingDate()
-      const hour = now.getHours()
-      const minute = now.getMinutes()
-      const timeEl = document.getElementById('beijing-time')
-      const periodEl = document.getElementById('beijing-period')
-      const goodNightEl = document.getElementById('good-night')
-
-      if (timeEl) {
-        timeEl.innerHTML = pad2(hour) + '<span class="home-clock-colon">:</span>' + pad2(minute)
-      }
-      if (periodEl) {
-        periodEl.textContent = getBeijingPeriodLabel(hour)
-      }
-      if (goodNightEl) {
-        goodNightEl.classList.toggle('is-visible', shouldShowGoodNight(hour))
-      }
-    }
-
     function startHeroClock() {
-      updateHeroClock()
-      if (clockTimer) clearInterval(clockTimer)
-      clockTimer = setInterval(updateHeroClock, 60000)
+      const stop = window.HomeDaylight?.mount(document, HomeStartup)
+      window.addEventListener('pagehide', event => { if (!event.persisted) stop?.() })
     }
 
     function renderKnownDays(milestones) {

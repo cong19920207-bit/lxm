@@ -25,6 +25,10 @@ export function installDocumentState(name, { doc = document } = {}) {
   doc.documentElement.removeAttribute('style'); doc.documentElement.removeAttribute('data-home-scene-mode');
   doc.documentElement.className = ''; doc.documentElement.dataset.appRoute = name;
   for (const [key, value] of Object.entries(layout.html || {})) doc.documentElement.setAttribute(key, value);
+  // An explicit document rollback precedes the route's default scene choice.
+  if (name === 'index' && saved.html['data-home-scene-mode'] === 'legacy') {
+    doc.documentElement.dataset.homeSceneMode = 'legacy';
+  }
   if (layout.fullscreen) for (const element of [doc.documentElement, doc.body]) { element.style.height = '100%'; element.style.overflow = 'hidden'; }
   viewport.setAttribute('content', layout.viewport);
   let restored = false;

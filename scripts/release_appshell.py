@@ -42,6 +42,8 @@ def validate(root, build_id):
         raise ValueError('descriptor identity or manifest digest mismatch')
     if descriptor.get('shellSHA256') != sha(page):
         raise ValueError('shell digest mismatch')
+    if descriptor.get('assetEnv') != manifest.get('assetEnv') or bool(manifest.get('publicAssets')) != bool(manifest.get('assetEnv')):
+        raise ValueError('public asset metadata mismatch')
     if any(manifest.get(k) != config[k] for k in ('schema', 'buildId', 'baseURL')):
         raise ValueError('manifest identity mismatch')
     resources = manifest.get('resources', {})
@@ -92,7 +94,7 @@ def atomic_write(path, data):
             os.unlink(tmp)
 
 
-def release(root, action, build_id=None, expected=None):
+def release(root, action, build_id=None, expected=None, asset_env='offline'):
     root = root.resolve(strict=True)
     entry = root / 'app-entry.html'
     descriptor, page = validate(root, build_id) if build_id else (None, None)
@@ -102,6 +104,19 @@ def release(root, action, build_id=None, expected=None):
         raise ValueError('activate requires --build-id')
     if not expected or (expected != 'absent' and not re.fullmatch(r'[0-9a-f]{64}', expected)):
         raise ValueError('mutation requires --expected-entry-sha256 (digest or absent)')
+    if action == 'activate':
+        if descriptor.get('assetEnv', 'offline') != asset_env:
+            raise ValueError('target --asset-env differs from build')
+        if asset_env != 'offline':
+            if __name__ == '__main__':
+                import h5_public_assets as public
+            else:
+                from scripts import h5_public_assets as public
+            directory = root / 'static' / 'app-builds' / build_id
+            assets = public.inventory(public.source_files(directory), asset_env)
+            if assets != json.loads(read_regular(directory / 'manifest.json'))['publicAssets']:
+                raise ValueError('OSS inventory differs from same-build fallback assets')
+            public.verify(assets, asset_env)
     # Cooperating release invocations serialize and compare the reviewed entry.
     with (root / '.appshell-release.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -139,8 +154,9 @@ if __name__ == '__main__':
     parser.add_argument('--frontend-root', required=True, type=Path)
     parser.add_argument('--build-id')
     parser.add_argument('--expected-entry-sha256')
+    parser.add_argument('--asset-env', choices=['offline', 'test', 'production'], default='offline')
     args = parser.parse_args()
     try:
-        print(json.dumps(release(args.frontend_root, args.action, args.build_id, args.expected_entry_sha256), indent=2))
+        print(json.dumps(release(args.frontend_root, args.action, args.build_id, args.expected_entry_sha256, args.asset_env), indent=2))
     except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError) as error:
         parser.exit(1, f'AppShell release rejected: {error}\n')

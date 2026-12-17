@@ -19,9 +19,9 @@ const dir = process.env.ENTRY_EVIDENCE;
     await page.goto(s.origin+'/stage');
     await page.evaluate(async base=>{
       const {EntryPerformance}=await import(base+'js/app/entry-performance.js');
-      const {loadingMarkup,populateLoadingParticles}=await import(base+'js/app/entry-loading.js');
+      const {loadingFor,populateLoadingParticles}=await import(base+'js/app/entry-loading.js');
       const root=document.querySelector('.app-entry');
-      root.innerHTML=loadingMarkup;
+      root.innerHTML=loadingFor(HomeDaylight.current());
       populateLoadingParticles(root,false);
       await Promise.all([...root.querySelectorAll('img')].map(img=>img.decode()));
       window.begin=async(first_text,second_text)=>{

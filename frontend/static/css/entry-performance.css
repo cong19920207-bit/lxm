@@ -16,6 +16,8 @@
 .knock-scene { z-index: 2; background: #100f28; overflow: hidden; container-type: inline-size; }
 .knock-window, .knock-lamp { object-fit: cover; object-position: center top; }
 .knock-lamp { mix-blend-mode: screen; opacity: .32; animation: knock-lamp 3.8s ease-in-out infinite alternate; }
+.knock-scene[data-home-period="deep"] .knock-lamp { animation: none; opacity: .12; }
+.knock-scene[data-home-period="sunset"] .knock-lamp { animation: none; opacity: .21; }
 @keyframes knock-lamp { to { opacity: .58; } }
 .knock-rain { overflow: hidden; mask-image: linear-gradient(90deg,black, #0002 75%,transparent); }
 .knock-rain i {

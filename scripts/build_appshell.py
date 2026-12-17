@@ -63,7 +63,7 @@ def references(key: str, text: str, known: set[str]) -> list[str]:
     return sorted(dependencies)
 
 
-def build(source: Path, output: Path) -> dict:
+def build(source: Path, output: Path, asset_env='offline') -> dict:
     files = {}
     for directory, prefix in [(source / 'static', ''), (source / 'templates', 'templates/')]:
         if not directory.exists():
@@ -85,6 +85,14 @@ def build(source: Path, output: Path) -> dict:
             raise ValueError(f'missing required resource: {key}')
     # Builder changes are versioned as well, so transformation changes cannot mutate an old URL.
     fingerprint = json.dumps({k: digest(v) for k, v in sorted(files.items())}, sort_keys=True).encode()
+    assets = {}
+    if asset_env != 'offline':
+        if __name__ == '__main__':
+            import h5_public_assets as public
+        else:
+            from scripts import h5_public_assets as public
+        assets = public.inventory(files, asset_env)
+        fingerprint += Path(public.__file__).read_bytes() + json.dumps(assets, sort_keys=True).encode()
     build_id = 'aps1-' + digest(fingerprint + shell + Path(__file__).read_bytes())[:24]
     base = f'/static/app-builds/{build_id}/'
     resources, transformed = {}, {}
@@ -93,6 +101,8 @@ def build(source: Path, output: Path) -> dict:
         if PurePosixPath(key).suffix in TEXT:
             text = data.decode('utf-8')
             deps = references(key, text, set(files))
+            if assets:
+                text = public.rewrite(text, assets, asset_env)
             # Preserve existing signed API/media URLs; only version our own static assets.
             data = re.sub(r'/static/(?!app-builds/)', base, text).encode('utf-8')
         transformed[key] = data
@@ -101,6 +111,8 @@ def build(source: Path, output: Path) -> dict:
                                              mimetypes.guess_type(key)[0] or 'application/octet-stream'),
                               dependencies=deps)
     manifest = dict(schema=SCHEMA, buildId=build_id, baseURL=base, resources=resources)
+    if assets:
+        manifest.update(assetEnv=asset_env, publicAssets=assets)
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode()
     config = dict(schema=SCHEMA, buildId=build_id, baseURL=base, manifestURL=base + 'manifest.json',
                   manifestSHA256=digest(manifest_bytes))
@@ -109,6 +121,8 @@ def build(source: Path, output: Path) -> dict:
     page = page.replace('__APP_ENTRY__', resources['js/app/entry.js']['url']).replace('__APP_ENTRY_SRI__', sri)
     transformed.update({'manifest.json': manifest_bytes, 'app.html': page.encode()})
     descriptor = {**config, 'shellSHA256': digest(transformed['app.html']), 'resourceCount': len(resources)}
+    if assets:
+        descriptor['assetEnv'] = asset_env
     transformed['build.json'] = (json.dumps(descriptor, indent=2) + '\n').encode()
     output.mkdir(parents=True, exist_ok=True)
     destination = output / build_id
@@ -135,5 +149,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root', type=Path, default=Path('frontend'))
     parser.add_argument('--output-dir', type=Path, default=Path('frontend/static/app-builds'))
+    parser.add_argument('--asset-env', choices=['offline', 'test', 'production'], default='offline')
     args = parser.parse_args()
-    print(json.dumps(build(args.source_root, args.output_dir), ensure_ascii=False, indent=2))
+    print(json.dumps(build(args.source_root, args.output_dir, args.asset_env), ensure_ascii=False, indent=2))

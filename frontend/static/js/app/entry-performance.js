@@ -1,9 +1,9 @@
 // Shared by the document opening and the isolated admin preview. No storage or media calls.
+import './home-daylight.js';
+
 const duration = 10000;
-const layers = `
-  <img class="knock-window" src="/static/images/home-scene/v4/background.c094490a4d8e.webp" alt="">
-  <img class="knock-lamp" src="/static/images/home-scene/v4/lamp_glow.a1425ca6fb0a.webp" alt="">
-  <div class="knock-rain"></div>
+const layers = period => `
+  <img class="knock-window" src="${period.url}" alt="">
   <div class="knock-person">
     <img class="knock-body" src="/static/images/home-scene/v4/character.2816096f87aa.webp" alt="">
     <img class="knock-eyes" src="/static/images/home-scene/v4/blink_crop.33f4a94e6931.webp" alt="">
@@ -29,18 +29,54 @@ export function captionAt(ms, first, second) {
 }
 
 export class EntryPerformance {
-  constructor(doc = document) {
+  constructor(doc = document, period = HomeDaylight.current()) {
     this.host = doc.defaultView;
     const scene = this.scene = doc.createElement('div');
     scene.className = 'knock-scene';
-    scene.innerHTML = layers;
+    scene.innerHTML = layers(period);
     const find = selector => scene.querySelector(selector);
     this.person = find('.knock-person');
     this.blink = find('.knock-eyes');
     this.caption = find('.knock-caption');
     this.line = find('.knock-caption span');
     this.cursor = find('.knock-caption i');
-    const rain = find('.knock-rain');
+    this.setWeather(period);
+    const images = [...scene.querySelectorAll('img:not(.knock-lamp)')];
+    for (const image of images) image.onerror = () => this.stop('unavailable');
+    this.ready = Promise.all(images.map(img => img.decode())).then(() => {
+      if (this.ended) return false;
+      this.available = images.every(img => img.naturalWidth > 0);
+      return this.available;
+    }, () => false);
+  }
+
+  setBackground(period, url) {
+    // Finish decoding the initial layers before changing the window behind them.
+    this.ready.then(ready => {
+      if (!ready || (this.ended && !this.scene.classList.contains('is-still'))) return;
+      this.scene.querySelector('.knock-window').src = url;
+      this.setWeather(period);
+    });
+  }
+
+  setWeather(period) {
+    const doc = this.scene.ownerDocument;
+    this.scene.dataset.homePeriod = period.id;
+    this.scene.querySelector('.knock-rain')?.remove();
+    const lamp = this.scene.querySelector('.knock-lamp');
+    if (!period.lamp) lamp?.remove();
+    else if (!lamp) {
+      const light = doc.createElement('img');
+      light.className = 'knock-lamp';
+      light.alt = '';
+      light.src = '/static/images/home-scene/v4/lamp_glow.a1425ca6fb0a.webp';
+      light.onerror = () => light.remove();
+      this.person.before(light);
+    }
+    if (period.id !== 'rain') return;
+    const rain = doc.createElement('div');
+    rain.className = 'knock-rain';
+    this.person.before(rain);
     for (let i = 0; i < 34; i++) {
       const drop = doc.createElement('i');
       drop.style.left = (i * 37 % 101) + '%';
@@ -48,13 +84,6 @@ export class EntryPerformance {
       drop.style.animationDuration = (1.8 + (i % 6) * 0.7) + 's';
       rain.append(drop);
     }
-    const images = [...scene.querySelectorAll('img')];
-    for (const image of images) image.onerror = () => this.stop('unavailable');
-    this.ready = Promise.all(images.map(img => img.decode())).then(() => {
-      if (this.ended) return false;
-      this.available = images.every(img => img.naturalWidth > 0);
-      return this.available;
-    }, () => false);
   }
 
   play(root, {first_text, second_text}, onEnd) {

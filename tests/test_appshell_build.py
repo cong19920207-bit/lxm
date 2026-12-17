@@ -26,10 +26,12 @@ class BuildTests(unittest.TestCase):
         self.write('js/lazy.js', "export const value=1;")
         self.write('images/pixel.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
         for asset in ['images/home-thumbnails/v2/loader_avatar.68494af2b4bf.jpg',
+                      'images/Index/Index.png',
                       'images/home-scene/v4/character.2816096f87aa.webp',
                       'images/home-scene/v4/lamp_glow.a1425ca6fb0a.webp',
                       'images/home-scene/v4/blink_crop.33f4a94e6931.webp',
-                      'images/home-scene/v4/background.c094490a4d8e.webp']:
+                      *['images/home-scene/v4/' + p.name for p in
+                        (ROOT / 'frontend/static/images/home-scene/v4').glob('background.*.webp')]]:
             target = self.source / 'static' / asset
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / 'frontend/static' / asset).read_bytes())
@@ -47,11 +49,14 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(manifest['resources']['js/feature.js']['dependencies'], ['images/pixel.svg', 'js/lazy.js'])
         self.assertEqual(manifest['resources']['css/page.css']['dependencies'], ['images/pixel.svg'])
         self.assertEqual(manifest['resources']['js/app/entry-performance.js']['dependencies'], sorted([
-            'images/home-scene/v4/background.c094490a4d8e.webp',
+            'js/app/home-daylight.js',
             'images/home-scene/v4/character.2816096f87aa.webp',
             'images/home-scene/v4/lamp_glow.a1425ca6fb0a.webp',
             'images/home-scene/v4/blink_crop.33f4a94e6931.webp',
         ]))
+        backgrounds = manifest['resources']['js/app/home-daylight.js']['dependencies']
+        self.assertIn('images/Index/Index.png', backgrounds)
+        self.assertEqual(sum(key.startswith('images/home-scene/v4/background.') for key in backgrounds), 7)
         self.assertIn(config['baseURL'] + 'images/pixel.svg', (directory / 'templates/page.html').read_text())
         for key, item in manifest['resources'].items():
             self.assertEqual(builder.digest((directory / key).read_bytes()), item['sha256'])

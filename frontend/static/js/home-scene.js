@@ -168,10 +168,11 @@ function installMotion(context) {
   let disposed=false,startTime=0, nextBlink=0,nextIdle=0,blinkAction=null,secondBlink=null,action=null
   let hairImpulse=0,env=null,environmentFrames=0,lastEnvironment=0,idleCount=0,blinkCount=0,responseCount=0
   let target={x:0,y:0},current={x:0,y:0},quality=0,pixelBudget=null,responseLatencyMs=null
+  const rainy = () => scene.closest('.h5-home-page')?.dataset.homePeriod === 'rain'
   function optionalImages() {
     if(!character.complete||!character.naturalWidth||character.hidden)return
     for(const img of scene.querySelectorAll('img[data-src]')){
-      if(img.dataset.requested)continue
+      if(img.dataset.requested || (img===lamp && !Number(scene.dataset.lamp)))continue
       img.dataset.requested='1'
       const key=img===lamp?'lamp':img===blink?'blink':hair.find(h=>h.el===img)?.key
       controller.listen(img,'load',()=>{if(disposed)return;loaded.add(key);img.hidden=false})
@@ -212,7 +213,7 @@ function installMotion(context) {
     return canvas
   }
   function ensureEnvironment() {
-    if(env||failed.has('environment'))return
+    if(!rainy()||env||failed.has('environment'))return
     try {
       const canvas=scene.querySelector('canvas'),ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable')
       env={canvas,ctx,starTexture:texture('star'),rainTexture:texture('rain'),width:0,height:0,dpr:1,drops:[],stars:[]}
@@ -272,7 +273,7 @@ function installMotion(context) {
       gesture.style.transform=`translate3d(${p.translateXPercent*amount}%,${p.translateYPercent*amount}%,0) rotate(${p.rotateDeg*amount}deg) scale(${1+(p.scale-1)*amount})`
       if(u>=1){action=null;gesture.style.transform='none'}
     }
-    if(loaded.has('lamp'))lamp.style.opacity=String((.23+.08*Math.sin(local/5400*Math.PI))*ramp)
+    if(loaded.has('lamp'))lamp.style.opacity=String((.23+.08*Math.sin(local/5400*Math.PI))*ramp*Number(scene.dataset.lamp))
     if(quality<2){
       const breeze=Math.sin(local*.00072)*.52+Math.sin(local*.00131+1.2)*.22
       for(const h of hair){if(!loaded.has(h.key))continue;const c=h.cfg,d=dt/16.667
@@ -282,11 +283,17 @@ function installMotion(context) {
       }
       hairImpulse*=Math.pow(.925,dt/16.667)
     }
-    if(time-lastEnvironment>=1000/30){drawEnvironment(time,time-lastEnvironment);lastEnvironment=time}
+    if(env&&time-lastEnvironment>=1000/30){drawEnvironment(time,time-lastEnvironment);lastEnvironment=time}
   }
   const effect={frame,
     resume(){startTime=controller.time;nextBlink=controller.time+core.createBlinkPlan().nextDelayMs;nextIdle=controller.time+core.createIdleDelay();lastEnvironment=controller.time;optionalImages();ensureEnvironment()},
     pause:neutral,resize:resizeEnvironment,destroy(){disposed=true;neutral();env=null}}
+  controller.listen(scene,'home-period-change',()=>{
+    if(!rainy()&&env){env.ctx.clearRect(0,0,env.width,env.height);env=null}
+    lamp.style.opacity='0'
+    lastEnvironment=controller.time
+    if(controller.running){optionalImages();ensureEnvironment()}
+  })
   controller.listen(character,'load',()=>{if(controller.running)optionalImages()})
   HomeScene.motion={capPixels(value){pixelBudget=value;resizeEnvironment()},respond:()=>startAction(true),setInput:(input)=>{target={x:core.clamp(input.x,-1,1),y:core.clamp(input.y,-1,1)}},
     setQuality(value){quality=Math.max(quality,core.clamp(value,0,3));if(quality>=1&&env)env.ctx.clearRect(0,0,env.width,env.height);if(quality>=2)for(const h of hair){h.el.style.opacity='0';h.el.style.transform='none'}if(quality>=3)controller.pause('quality')},

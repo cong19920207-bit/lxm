@@ -24,12 +24,6 @@ export async function mount(context) {
       '马上就见面了。',
       '来了？我等你一会儿了。',
     ]
-    const STATIC_ASSETS = [
-      '/static/images/home-scene/v4/background.c094490a4d8e.webp',
-      '/static/images/Index/home-feed-icon.png',
-      '/static/images/Index/home-diary-icon.svg',
-    ]
-
     const HOME_AVATAR_MAP = {
   "default": "/static/images/home-thumbnails/v2/default.0d3cb97c2162.webp",
   "平静": "/static/images/home-thumbnails/v2/emotion_calm.c92996b91505.webp",
@@ -43,7 +37,6 @@ export async function mount(context) {
     const HOME_LOADER_AVATAR = "/static/images/home-thumbnails/v2/loader_avatar.68494af2b4bf.jpg"
     const homeAvatarFailures = new Set()
 
-    let clockTimer = null
     let loaderMsgTimer = null
     let loaderProgressTimer = null
     let loaderDismissTimer = null
@@ -53,13 +46,16 @@ export async function mount(context) {
     let homeVisitorRendered = false
 
     function homeAvatarFallback(img, failedSrc) {
-      homeAvatarFailures.add(new URL(failedSrc || img.src, location.href).pathname)
+      homeAvatarFailures.add(failedSrc || img.getAttribute('src'))
       const candidates = img.id === 'loading-avatar'
         ? [HOME_LOADER_AVATAR, HOME_AVATAR_MAP.default]
         : [HOME_AVATAR_MAP.default, HOME_LOADER_AVATAR]
+      if (HOME_AVATAR_MAP.default.startsWith('https://')) {
+        candidates.push('/static/images/home-thumbnails/v2/' + HOME_AVATAR_MAP.default.split('/').pop())
+      }
       const next = candidates.find(src => !homeAvatarFailures.has(src))
       if (next) {
-        if (new URL(img.src, location.href).pathname !== next) img.src = next
+        if (img.getAttribute('src') !== next) img.src = next
       } else {
         img.onerror = null
         img.removeAttribute('src')
@@ -75,7 +71,7 @@ export async function mount(context) {
       const src = emotionAvatarSrc(emotion)
       if (!img) return
       if (homeAvatarFailures.has(src)) { homeAvatarFallback(img, src); return }
-      if (new URL(img.src, location.href).pathname === src) {
+      if (img.getAttribute('src') === src) {
         if (img.complete && !img.naturalWidth) homeAvatarFallback(img, src)
         return
       }
@@ -107,27 +103,6 @@ export async function mount(context) {
 
     function prefersReducedMotion() {
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    }
-
-    function preloadImage(src) {
-      if (homeAvatarFailures.has(src)) return Promise.resolve()
-      const existing = [...root.querySelectorAll('img')].find(img => new URL(img.src, location.href).pathname === src)
-      if (existing) {
-        if (existing.complete) return Promise.resolve()
-        return new Promise(resolve => {
-          existing.addEventListener('load', resolve, { once: true })
-          existing.addEventListener('error', resolve, { once: true })
-        })
-      }
-      return new Promise((resolve) => {
-        const img = new Image()
-        img.onload = () => resolve()
-        img.onerror = () => {
-          if (src.startsWith('/static/images/home-thumbnails/')) homeAvatarFailures.add(src)
-          resolve()
-        }
-        img.src = src
-      })
     }
 
     function emotionAvatarSrc(emotion) {
@@ -277,7 +252,7 @@ export async function mount(context) {
       const coreImages = [...root.querySelectorAll('.home-scene-core')]
       Promise.all(coreImages.map(waitCoreImage)).then(async () => {
         if (!context.valid()) return
-        if (state.sceneMode === 'dynamic' && coreImages.every(image => !image.naturalWidth)) state.useLegacyScene()
+        state.checkCore()
         if (state.sceneMode === 'legacy') await waitCoreImage(root.querySelector('.home-scene-background'))
         if (!context.valid()) return
         coreReady = true; tick()
@@ -313,7 +288,7 @@ export async function mount(context) {
           const images = [...root.querySelectorAll('.home-scene-core')];
           await Promise.all(images.map(waitCoreImage));
           if (!context.valid()) return;
-          if (images.length && images.every(image => !image.naturalWidth)) HomeStartup.useLegacyScene();
+          HomeStartup.checkCore();
         }
         HomeStartup.complete(false);
         return;
@@ -334,47 +309,8 @@ export async function mount(context) {
       return new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }))
     }
 
-    function getBeijingPeriodLabel(hour) {
-      if (hour < 5) return '深夜'
-      if (hour < 8) return '清晨'
-      if (hour < 12) return '上午'
-      if (hour < 14) return '中午'
-      if (hour < 18) return '下午'
-      if (hour < 20) return '傍晚'
-      return '晚上'
-    }
-
-    function shouldShowGoodNight(hour) {
-      return hour >= 20 || hour < 5
-    }
-
-    function pad2(n) {
-      return String(n).padStart(2, '0')
-    }
-
-    function updateHeroClock() {
-      const now = getBeijingDate()
-      const hour = now.getHours()
-      const minute = now.getMinutes()
-      const timeEl = byId('beijing-time')
-      const periodEl = byId('beijing-period')
-      const goodNightEl = byId('good-night')
-
-      if (timeEl) {
-        timeEl.innerHTML = pad2(hour) + '<span class="home-clock-colon">:</span>' + pad2(minute)
-      }
-      if (periodEl) {
-        periodEl.textContent = getBeijingPeriodLabel(hour)
-      }
-      if (goodNightEl) {
-        goodNightEl.classList.toggle('is-visible', shouldShowGoodNight(hour))
-      }
-    }
-
     function startHeroClock() {
-      updateHeroClock()
-      if (clockTimer) clearInterval(clockTimer)
-      clockTimer = setInterval(updateHeroClock, 60000)
+      context.cleanup(HomeDaylight.mount(root, HomeStartup))
     }
 
     function renderKnownDays(milestones) {
@@ -681,7 +617,7 @@ export async function mount(context) {
     }
 
 
-  context.cleanup(() => { clearLoaderTimers(); clearInterval(clockTimer); homeDataController?.destroy(); });
+  context.cleanup(() => { clearLoaderTimers(); homeDataController?.destroy(); });
   const scene = HomeScene.mount(context); if (scene) context.cleanup(() => scene.destroy());
   const audioPage = services.audio.attachPage(context, 'home');
   const music = BgmHome.mount(audioPage); if (music) context.cleanup(() => music.destroy());

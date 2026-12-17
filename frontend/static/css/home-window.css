@@ -80,6 +80,39 @@
     linear-gradient(180deg, #0605113d, transparent 17% 42%, #0a081821 46%, #100b2482 53%, #100c23e3 61%, #0d0a1dfc 77%, var(--home-dusk)),
     radial-gradient(ellipse 49% 22% at 10% 25%, #0d09248f 6%, #0d09244f 56%, transparent);
 }
+.h5-home-page .home-scene-outgoing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.h5-home-page:not([data-home-period="rain"]) .home-scene-environment,
+.h5-home-page[data-daylight] .home-scene-lamp { display: none; }
+.h5-home-page[data-daylight] .home-scene::after {
+  background:
+    linear-gradient(180deg, #130f2a91, #16153243 7%, transparent 13% 42%, #0a081827 46%, #100b2482 53%, #100c23e3 61%, #0d0a1dfc 77%, var(--home-dusk)),
+    radial-gradient(ellipse 49% 20% at 9% 23%, #f0f6ff94 6%, #e9f4fe47 55%, transparent);
+}
+.h5-home-page[data-daylight] :is(.home-hero-float, .home-clock-time, .home-clock-period-wrap, .status-text, .home-signature, .home-clock-moon) {
+  color: #171834;
+  text-shadow: 0 1px 1px #ffffff9c, 0 0 10px #f4f6ffdd;
+}
+.h5-home-page[data-daylight] .home-clock-period-wrap { font-weight: 600; }
+.h5-home-page[data-daylight] .home-clock-moon { filter: drop-shadow(0 0 2px #fff); }
+.h5-home-page[data-daylight] .home-top-bar { text-shadow: 0 1px 5px #100a35; }
+.h5-home-page[data-daylight] :is(.home-known-days, .home-intimacy-value) { color: #f5f1ff; }
+.h5-home-page[data-daylight] .home-clock-time { font-weight: 300; }
+.h5-home-page[data-home-period="sunset"] .home-scene::after {
+  background:
+    linear-gradient(180deg, #0605114d, transparent 16% 42%, #0a081821 46%, #100b2482 53%, #100c23e3 61%, #0d0a1dfc 77%, var(--home-dusk)),
+    radial-gradient(ellipse 47% 19% at 12% 23%, #150f3177 15%, #120e3154 50%, transparent);
+}
+.h5-home-page[data-home-period="sunset"] .home-hero-float { text-shadow: 0 2px 6px #0c0825dd, 0 0 14px #0c0825af; }
+/* Tint the whole rig together to keep the hair patches and eyelids aligned. */
+.h5-home-page[data-daylight] .home-scene-breathe { filter: brightness(1.06) saturate(.95); }
+.h5-home-page[data-home-period="sunset"] .home-scene-breathe { filter: sepia(.12) saturate(1.08); }
+.h5-home-page[data-home-period="deep"] .home-scene-breathe { filter: brightness(.89) saturate(.9); }
 .home-hero {
   position: relative;
   z-index: 1;

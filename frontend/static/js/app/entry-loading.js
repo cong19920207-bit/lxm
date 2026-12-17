@@ -1,9 +1,11 @@
 // One persistent loading composition; only its footer changes after preparation.
-export const loadingMarkup = `
+import './home-daylight.js';
+
+export const loadingFor = period => `
   <div class="app-entry-skip-anchor"><button id="app-entry-skip-animation" type="button" hidden>跳过动画</button></div>
   <div id="home-loading-screen" class="home-loading-screen" aria-live="polite" aria-busy="true">
     <div class="home-loading-bg">
-      <img id="home-loading-hero" src="/static/images/home-scene/v4/background.c094490a4d8e.webp" alt="" width="1024" height="1024">
+      <img id="home-loading-hero" src="${period.url}" alt="" width="1024" height="1024">
       <div class="home-loading-bg-grad"></div>
       <div class="home-loading-vignette" aria-hidden="true"></div>
       <div class="home-loading-glow" aria-hidden="true"></div>

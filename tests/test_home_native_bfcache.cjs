@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');const {setup,artifact}=require('./home_browser_helpers.cjs');
 (async()=>{const s=await setup({nativeBfcache:true});try{
+ await s.page.clock.setFixedTime(new Date('2026-12-15T21:15:00+08:00'));
  await s.page.addInitScript(()=>{sessionStorage.setItem('lxm_home_loader_done','1');window.fixturePageIdentity=Date.now()+':'+Math.random();window.fixturePageShows=[];window.addEventListener('pageshow',e=>window.fixturePageShows.push(e.persisted))});
  await s.page.goto(s.origin+'/pages/index.html');await s.page.waitForFunction(()=>HomeScene.current.running);await s.page.waitForFunction(()=>HomeScene.motion.inspect().loaded.length===5);await s.page.waitForFunction(()=>getHomeDataController().inspect().batches===0);
  await s.page.evaluate(()=>{HomeScene.quality.configure({pixelBudget:200000,windowMs:300,minimumFps:30,source:'controlled-native-bfcache-test-only'});window.requestAnimationFrame=fn=>setTimeout(()=>fn(performance.now()),80);window.cancelAnimationFrame=clearTimeout});await s.page.waitForFunction(()=>HomeScene.quality.inspect().level>=1);await s.page.evaluate(()=>HomeScene.current.pause('test-hold-quality'));

@@ -158,17 +158,18 @@ async function playPreview() {
       link.onerror = reject;
       stage.append(link);
     }));
-    const [{EntryPerformance}, {loadingMarkup, populateLoadingParticles}] = await Promise.all([
+    const [{EntryPerformance}, {loadingFor, populateLoadingParticles}] = await Promise.all([
       import('/static/js/app/entry-performance.js'), import('/static/js/app/entry-loading.js'), ...styles
     ]);
     if (previewRun !== run) return;
     const artwork = document.createElement('div');
-    artwork.innerHTML = loadingMarkup;
+    const period = HomeDaylight.current();
+    artwork.innerHTML = loadingFor(period);
     populateLoadingParticles(artwork, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     artwork.querySelector('.home-loading-footer').remove();
     artwork.querySelector('.home-loading-screen').style.position = 'absolute';
     stage.append(artwork);
-    const performance = run.performance = new EntryPerformance();
+    const performance = run.performance = new EntryPerformance(document, period);
     const [ready] = await Promise.all([performance.ready, ...Array.from(artwork.querySelectorAll('img'), img => img.decode())]);
     if (previewRun !== run) return;
     status.textContent = '';
