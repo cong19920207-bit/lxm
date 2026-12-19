@@ -29,7 +29,7 @@ REASONS={'llm_failed','content_blocked','prompt_budget_exceeded','prompt_budget_
     'deadline_unverified','storage_unavailable','legacy_record','legacy_pending','id_conflict','expired'}
 
 class AdmissionError(Exception):
-    def __init__(self, code, status=None): self.code,self.status=code,status
+    def __init__(self, code, status=None, *, message=None): self.code,self.status,self.message=code,status,message
 
 class LostOwnership(Exception): pass
 
@@ -170,6 +170,11 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             rows.append(row)
         else:
             choice = await groups.candidate(db,user_id,now,channel=channel,current=True,gen=old)
+            if channel=="open" and not choice and old and old.state=="failed":
+                prior = await groups.attempt_for(db,user_id,old,current=True)
+                if prior and not prior.closed_by_generation_id and (prior.requirement or {}).get("voice_request")=="voice_only":
+                    from backend.services.chat_voice_terminal import CHANGE_CHANNEL
+                    raise AdmissionError(10107,message=CHANGE_CHANNEL)
             groups.charge(db,choice,retry_target,now)
             rows, prior = choice.rows, choice.attempt
             join_group = True
@@ -463,15 +468,20 @@ async def resend_window_eligibility(db,user_id,now):
 
 
 async def read_resend_eligibility(db,user_id):
-    from backend.services.chat_groups import candidate
+    from backend.services.chat_groups import candidate,attempt_for
+    from backend.services.chat_voice_terminal import feedback
     from backend.services.chat_service import capacity
     unavailable=dict(can_resend=False,message_ids=[],state_origin='unavailable')
     try:
         async with asyncio.timeout(TIMING.probe_timeout_ms/1000):
             choice = await candidate(db,user_id,await db_now(db))
             ids = [r.id for r in choice.rows] if choice and not choice.limited else []
-            return dict(can_resend=bool(ids),message_ids=ids,state_origin='lifecycle',
-                        **(choice.fields() if choice else {}),**await capacity(db,user_id))
+            state = await db.get(ChatUserState,user_id)
+            gid = state.current_generation_id if state else None
+            gen = await db.get(ChatGeneration,gid) if gid else None
+            note = feedback(gen,await attempt_for(db,user_id,gen),choice)
+            return {**note,"can_resend":bool(ids),"message_ids":ids,"state_origin":"lifecycle",
+                    **await capacity(db,user_id)}
     except Exception:
         try:await db.rollback()
         except Exception:pass
@@ -506,9 +516,12 @@ async def read_status(db,user_id,operation,request_id,*,h5=False):
                 result['carried_messages'] = [dict(source='user',id=r.id,sort_seq=str(r.sort_seq))
                                               for r in await generation_inputs(db,user_id,gid)]
             if gen.state=='success':result['result']=await read_result(db,user_id,gen.round_id)
-            if gen.state=='failed' and gen.reason!='content_blocked':
-                from backend.services.chat_groups import candidate
+            if gen.state=='failed':
+                from backend.services.chat_groups import candidate,attempt_for
                 choice = await candidate(db,user_id,now,channel="h5" if h5 else "open")
+                if h5:
+                    from backend.services.chat_voice_terminal import feedback
+                    result.update(feedback(gen,await attempt_for(db,user_id,gen),choice))
                 if choice and choice.attempt.generation_id == gid:
                     result['can_resend'] = not choice.limited
                     if h5:
@@ -539,6 +552,16 @@ async def project_chat_message_states(user_id,message_keys,db):
             .outerjoin(ChatGeneration,(ChatGeneration.generation_id==ChatMessageState.effective_generation_id)&(ChatGeneration.user_id==user_id))
             .where(ConversationLog.user_id==user_id,ConversationLog.id.in_(ids)))).all()) if ids else []
         by_id={r.id:(r,ms,g) for r,ms,g in rows};result={}
+        failures={g.generation_id:g for r,ms,g in rows if g and g.state=='failed'}
+        notes={}
+        if failures:
+            from backend.models import ChatGroupAttempt
+            from backend.services.chat_groups import candidate
+            from backend.services.chat_voice_terminal import feedback
+            choice=await candidate(db,user_id,await db_now(db))
+            attempts={r.generation_id:r for r in await db.scalars(select(ChatGroupAttempt).where(
+                ChatGroupAttempt.user_id==user_id,ChatGroupAttempt.generation_id.in_(tuple(failures))))}
+            notes={gid:feedback(g,attempts.get(gid),choice) for gid,g in failures.items()}
         for key in keys:
             source,i=key
             if source=='agent':continue  # STEP015 owns future projection; ordinary agent remains unchanged.
@@ -547,6 +570,8 @@ async def project_chat_message_states(user_id,message_keys,db):
             if row.role!='user':continue
             if ms is not None:
                 result[key]=projection(gen,now) if gen else dict(unavailable)
+                if gen and gen.generation_id in notes:
+                    result[key].update(notes[gen.generation_id])
             else:
                 state='success' if row.delivery_status=='delivered' else ('failed' if (row.delivery_status or '').startswith('failed_') else 'unverified')
                 result[key]=dict(processing_state=state,status_reason='legacy_pending' if state=='unverified' else 'legacy_record',
@@ -567,7 +592,12 @@ async def generation_payload(user_id,generation_id,*,sessions=None):
                 result=await read_result(db,user_id,gen.round_id)
                 return dict(error=False,step5={'messages':result['messages']},emotion=result['emotion'],round_id=gen.round_id,
                     generation_id=generation_id,state_revision=str(gen.state_revision),result=result)
-            if gen.state=='failed':return dict(error=True,code=10101 if gen.reason=='content_blocked' else 10102,message=gen.reason,state_revision=str(gen.state_revision))
+            if gen.state=='failed':
+                from backend.services.chat_groups import candidate,attempt_for
+                from backend.services.chat_voice_terminal import feedback
+                fields=feedback(gen,await attempt_for(db,user_id,gen),await candidate(db,user_id,await db_now(db)))
+                return dict(error=True,code=10101 if gen.reason=='content_blocked' else 10102,
+                            message=fields["failure_message"],state_revision=str(gen.state_revision),**fields)
             if gen.state=='superseded':return {'obsolete':True}
             return None
     except Exception:return {'error':True,'code':10110}

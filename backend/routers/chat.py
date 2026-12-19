@@ -561,6 +561,12 @@ async def _sse_chat_wait_bundle(
         return
 
     if payload.get("error"):
+        for key in ("failure_reason","failure_message","failure_note","retry_denied_reason",
+                    "can_resend","group_id","group_version"):
+            if admission is not None and key in status:
+                identity[key] = status[key]
+            elif key in payload and key not in identity:
+                identity[key] = payload[key]
         meta = json.dumps({"type": "meta", "generation_id": generation_id, "message_count": 0, **identity}, ensure_ascii=False)
         yield f"data: {meta}\n\n"
         err = json.dumps(

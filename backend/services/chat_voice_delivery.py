@@ -46,7 +46,10 @@ def pending_assets(row, linked=()):
 
 async def reject(db,gen,detail=None):
     row = await db.get(ChatGroupAttempt,gen.generation_id,with_for_update=True)
-    if row and row.user_id==gen.user_id and row.delivery:
+    if row and row.user_id==gen.user_id:
+        from backend.services.chat_voice_terminal import classify
+        data = row.delivery or {}
+        row.delivery = {**data,"terminal":classify(gen.reason,data,detail)}
         if detail:
             row.delivery = {**row.delivery,"failure":detail}
         pending_assets(row)

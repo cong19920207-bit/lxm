@@ -22,7 +22,7 @@ async def open_send(user_id, db, content, run_bundle, request_id=None):
 async def open_resend(user_id,db,run_bundle,request_id=None):
     from backend.services.chat_lifecycle import AdmissionError
     try:admission=await chat_service.submit(user_id,db,'resend',request_id,run_bundle,channel='open')
-    except AdmissionError as exc:return ApiResponse.fail(exc.code,data=exc.status)
+    except AdmissionError as exc:return ApiResponse.fail(exc.code,message=exc.message,data=exc.status)
     return await _admission_response(admission,user_id)
 
 

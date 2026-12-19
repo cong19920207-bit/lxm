@@ -81,12 +81,13 @@ async def candidate(db, uid, now, *, channel="h5", current=False, gen=None):
     attempt = await attempt_for(db, uid, gen, current=current)
     if not attempt or attempt.closed_by_generation_id:
         return None
-    permission = (attempt.delivery or {}).get("permission", {})
-    if permission.get("route") in ("status", "failed") and not permission.get("retry"):
+    from backend.services.chat_voice_terminal import terminal
+    if not terminal(gen,attempt)["retryable"]:
         return None
     rows = await generation_inputs(db, uid, gen.generation_id, current=current)
     if (not rows or len(rows)>5 or rows[0].sort_seq != attempt.anchor_sort_seq
-            or any(row.delivery_status not in ("failed_timeout","failed_error") for row in rows)):
+            or any(not row.content.strip() or row.delivery_status not in ("failed_timeout","failed_error")
+                   for row in rows)):
         return None
     if channel == "open":
         # v1 没有用户点击的组标识。同一未闭环窗口出现不同失败组时无法排除迟到的旧点击。
