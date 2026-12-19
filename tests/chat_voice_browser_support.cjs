@@ -8,7 +8,7 @@ const timing = {text_business_deadline_ms:180000,text_status_poll_interval_ms:20
   text_status_max_inflight_per_target:1,text_status_max_inflight_per_page:2,
   text_local_submission_retention_seconds:604800,text_client_transport_margin_ms:20000}
 
-async function fixture() {
+async function fixture({intercept} = {}) {
   const state = {cap: {version:1,config_version:1,terminal:'desktop_chrome',can_record:true,can_reply:true,
     min_seconds:1,max_seconds:60,protocol:'chat.voice.v1',format:'pcm_s16le',rate:16000,channels:1}, queries:0, posts:[], drafts:[], deletes:[]}
   const server = await setup({minimalRoutes:false, async fault(req,res,url) {
@@ -18,6 +18,7 @@ async function fixture() {
     res.end(require('node:fs').readFileSync(path.resolve('frontend/static/js/chat-voice-worklet.js')))
     return true
   }, async api(req,res,url) {
+    if(intercept && await intercept(req,res,url))return
   if(require('./chat_prepare_response.cjs')(req,res,url))return;
     let raw = ''
     for await(const chunk of req) raw += chunk

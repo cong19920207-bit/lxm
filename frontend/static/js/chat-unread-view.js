@@ -93,6 +93,7 @@
     // Give the printed text its own hit target. A pseudo-element on .msg-content
     // hits its host, while the uncovered letters hit this inline span.
     function messageText(row) {
+      if (row.dataset.voiceId) return row.querySelector('.voice-bubble')
       const content = row.querySelector('.msg-content')
       if (!content) return null
       let text = content.querySelector(':scope > .chat-readable-text')
@@ -137,7 +138,8 @@
       range.selectNodeContents(content)
       // Streaming can split a single printed line across multiple text nodes.
       const lines = []
-      for (const rect of range.getClientRects()) {
+      const voice=content.classList.contains('voice-bubble')
+      for (const rect of voice ? [box] : range.getClientRects()) {
         if (!rect.width || !rect.height) continue
         const last = lines[lines.length-1]
         if (last && Math.abs(last.top-rect.top) < 0.5) {
@@ -154,16 +156,20 @@
         if (!inside) { consecutive = 0; continue }
         // Hit-test the printed width, including both ends of the line.
         const steps = Math.max(1,Math.ceil((line.right-line.left)/8))
-        const clearAt = x => [line.top+1,(line.top+line.bottom)/2,line.bottom-1].every(y => {
+        const clearAt = sample => [line.top+1,(line.top+line.bottom)/2,line.bottom-1].every(y => {
+          // Rounded corners are outside the painted bubble. Probe its whole width at mid-height.
+          const inset = Math.min(24,(line.right-line.left)/2)
+          const x = voice && y !== (line.top+line.bottom)/2 ? Math.max(line.left+inset,Math.min(line.right-inset,sample)) : sample
           let hit = document.elementFromPoint(x,y)
-          while (hit && hit !== content && hit !== document.documentElement && !checkedLayers.has(hit)) {
+          const part = () => hit === content || (voice && content.contains(hit))
+          while (hit && !part() && hit !== document.documentElement && !checkedLayers.has(hit)) {
             const parts = transparentParts(hit)
             checkedLayers.add(hit)
             if (!parts) break
             hit.setAttribute('data-chat-transparent',parts)
             hit = document.elementFromPoint(x,y)
           }
-          return hit === content
+          return part()
         })
         let clear = true
         const inset = Math.min(0.5,(line.right-line.left)/2)
@@ -274,7 +280,7 @@
         // The local stream owns unfinished reply bubbles. A later poll catches skipped rows.
         const available = hasStream ? items.filter(item => item.source === 'agent' || item.source === 'call') : items
         insertItems(available, {preservePosition:!follow})
-        if (items.length) observePage(items,url)
+        if (items.length) observePage(items,url,reply.data.listening_notices)
         if (!hasStream) notePage(items)
         if (follow && items.length) container.scrollTop = container.scrollHeight
         if (!reply.data.has_more || !items.length || !(follow || hasStream)) return

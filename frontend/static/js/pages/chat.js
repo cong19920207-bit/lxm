@@ -7,7 +7,7 @@ export async function mount(pageContext) {
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
   await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -173,7 +173,8 @@ export async function mount(pageContext) {
       ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, {
         ...options,
         updateExisting(row, item) {
-          if (item.source==='user' && row.dataset.awaitingContent && typeof item.content==='string') {
+          voiceMessages.render(row,item)
+          if (item.source==='user' && !ChatVoiceMessages.isVoice(item) && row.dataset.awaitingContent && typeof item.content==='string') {
             row.querySelector('.msg-bubble').textContent=item.content
             delete row.dataset.awaitingContent
           }
@@ -224,6 +225,7 @@ export async function mount(pageContext) {
       btn.title = '重试'
       btn.textContent = '!'
       side.insertBefore(btn, side.firstChild)
+      voiceMessages.bindRetry(row,btn)
     }
 
     /** 移除所有「流式进行中」的 AI 行（S2：打断 / 新 send / failed / obsolete） */
@@ -438,13 +440,15 @@ export async function mount(pageContext) {
         if (!row && provisional && own) { row=provisional; provisional=null }
         if (!row) return // Restore uses the ordinary timeline for user content; no local text copy.
         row.dataset.messageSource='user'; row.dataset.messageId=String(message.id); row.dataset.sortSeq=message.sort_seq
+        voiceMessages.render(row,status.source_messages?.find(m=>String(m.id)===String(message.id)) || message)
         row.dataset.generationId=status.effective_generation_id || ''; row.dataset.processing=state
         if (revision) { row.dataset.stateRevision=revision; chatRowVersions.set(key,{revision,terminal:['success','failed','superseded'].includes(state)}) }
         row.dataset.delivery=state==='success'?'delivered':state==='failed'?(status.status_reason==='deadline_exceeded'?'failed_timeout':'failed_error'):state==='pending'?'pending_llm':state
         row.querySelectorAll('.msg-bang,.msg-sync-status').forEach(b=>b.remove())
+        voiceMessages.feedback(row,state==='failed'?status:null)
         row.dataset.canResend=String(state==='failed' && status.can_resend===true)
         if (state==='failed' && status.can_resend===true) ensureUserRowBangButton(row,status)
-        else if (state==='failed' || state==='unverified' || state==='superseded') {
+        else if ((state==='failed' && !status.failure_message) || state==='unverified' || state==='superseded') {
           const label=document.createElement('span');label.className='msg-sync-status'
           label.textContent=state==='failed'?(status.status_reason==='content_blocked'?'内容未通过安全检查':'回复失败'):state==='superseded'?'已作废':'待核实'
           row.querySelector('.msg-body').appendChild(label)
@@ -469,9 +473,12 @@ export async function mount(pageContext) {
         saved.forEach(message => {
           const row = findChatMessageRow('assistant',message.id)
           row.dataset.roundId=status.result.round_id || '';row.dataset.stateRevision=revision || ''
-          row.querySelector('.msg-content').textContent=message.content || ''
+          if (!ChatVoiceMessages.isVoice(message)) row.querySelector('.msg-content').textContent=message.content || ''
           if (typeof message.is_read === 'boolean') unreadView?.flag(row,!message.is_read)
         })
+        if (status.result.listening_notice==='unconfirmed' && saved.length) voiceMessages.notices([{
+          message_id:saved.at(-1).id,listening_notice:'unconfirmed'
+        }])
         if (follow) scrollToBottom()
         if (status.result.emotion && status.result.emotion.label) updateChatBackgroundEmotion(status.result.emotion.label)
       }
@@ -568,7 +575,7 @@ export async function mount(pageContext) {
               if (follow) scrollToBottom()
             } else if (data.type==='done') {
               terminal=chatSubmissions.apply(record,{...identity,...data,admission_state:'accepted',processing_state:'success',
-                result:{round_id:data.round_id,messages:data.messages || [],emotion:data.emotion},can_resend:false}) && record.terminal
+                result:{round_id:data.round_id,messages:data.messages || [],emotion:data.emotion,listening_notice:data.listening_notice},can_resend:false}) && record.terminal
               if (data.leveled_up) showLevelUpTip(data.new_level_name || '')
             } else if (data.type==='failed' || data.type==='obsolete') {
               // A stream error does not assert current ownership/eligibility: read the authoritative GET.
@@ -746,6 +753,7 @@ export async function mount(pageContext) {
         insertTimelineBatch(container, items, {history:true, preservePosition:!isFirstPage})
         chatSubmissions.records.forEach(r=>{ if (r.lastStatus) applyChatStatus(r,r.lastStatus) })
         refreshChatResendEligibility()
+        voiceMessages.notices(res.data.listening_notices)
         callCardRefresh.observe(items, url)
       }
 
@@ -822,13 +830,15 @@ export async function mount(pageContext) {
           row.setAttribute('data-emotion', item.emotion_label)
         }
       }
+      voiceMessages.render(row,item)
+      if (item.source==='user') voiceMessages.feedback(row,item)
       return row
     }
 
     function mountUnreadView(epoch,user,waitForPosition) {
       return ChatUnreadView.mount({
         root, user, request, waitForPosition, options: chatSilentAuthOptions,
-        observePage: callCardRefresh.observe,
+        observePage: (items,url,notices)=>{callCardRefresh.observe(items,url);voiceMessages.notices(notices)},
         active: () => isChatAuthenticated() && chatUiEpoch===epoch && currentChatUser()===user,
         findRow: findChatMessageRow, streaming: () => Boolean(chatSendAbort),
         insertItems: (items,options) => insertTimelineBatch(byId('chat-messages'),items,options),
@@ -936,6 +946,7 @@ export async function mount(pageContext) {
     }
 
     function resetPrivateChatUi(options = {}) {
+      voiceMessages.reset()
       chatUiEpoch++
       stopChatObservation()
       byId('chat-sync-note').hidden=true
@@ -974,6 +985,14 @@ export async function mount(pageContext) {
       syncChatBottomPadding()
     }
 
+    const voiceMessages = window.ChatVoiceMessages.mount({
+      list:byId('chat-messages'), current:currentChatUser, refresh:refreshChatResendEligibility,
+      request:(method,path)=>request(method,path,undefined,chatSilentAuthOptions()),
+      download:(path,signal,ticket)=>fetch(API_BASE+path,{
+        signal,cache:'no-store',redirect:'error',
+        headers:{Authorization:'Bearer '+services.auth.readToken(),...(ticket?{'X-Chat-Voice-Ticket':ticket}:{})}
+      })
+    })
     const sendQueue = window.ChatSendQueue.mount({
       current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady,
       append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
@@ -1046,6 +1065,7 @@ export async function mount(pageContext) {
         chatSubmissions.configure(chatTiming)
         chatSubmissions.restore(currentChatUser())
         sendQueue.restore(user)
+        voiceMessages.resume()
 
         if (!focusUnread && /^[1-9]\d*$/.test(savedWindow?.cursor)) timelineCursor = savedWindow.cursor
         void loadChatFeedBadge()
@@ -1165,7 +1185,7 @@ export async function mount(pageContext) {
         await response.body?.cancel()
       }
     })
-    unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
+    voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
     callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()
   },{priority:100});
   const audioPage=services.audio.attachPage(pageContext,'content');
