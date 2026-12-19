@@ -14,6 +14,12 @@ pytestmark = pytest.mark.skipif(os.getenv('RUN_VOICE_NGINX_RUNTIME') != '1', rea
 DOCKER = '/Applications/Docker.app/Contents/Resources/bin/docker'
 PROBE = '''from fastapi import FastAPI, WebSocket, Request
 app=FastAPI()
+@app.websocket('/api/chat/voice/drafts/{draft_id}/stream')
+async def recording(socket: WebSocket, draft_id: str):
+    await socket.accept(subprotocol='chat.voice.v1')
+    await socket.send_json({'draft': draft_id, 'origin': socket.headers.get('origin')})
+    await socket.send_bytes(await socket.receive_bytes())
+    await socket.close()
 @app.websocket('/api/voice/calls/{call_id}/{operation}')
 @app.websocket('/api/open/v1/voice/calls/{call_id}/{operation}')
 async def stream(socket: WebSocket, call_id: str, operation: str):
@@ -43,6 +49,15 @@ async def check():
             assert r.status_code==200 and r.json()['path']==path[1:]
             assert r.json()['upgrade'] is None
             assert r.json()['connection'] != 'upgrade'
+        draft='62d3401d-d614-4c20-a648-47be15b24618'
+        path=f'/api/chat/voice/drafts/{draft}/stream'
+        assert (await client.get(path+'?ticket=forbidden')).status_code==400
+    async with websockets.connect('ws://proxy'+path,subprotocols=['chat.voice.v1','ticket.test'],
+                                  origin='https://app.example',open_timeout=5) as socket:
+        assert socket.subprotocol=='chat.voice.v1'
+        assert json.loads(await socket.recv())=={'draft':draft,'origin':'https://app.example'}
+        await socket.send(b'controlled-pcm')
+        assert await socket.recv()==b'controlled-pcm'
     from itertools import product
     for prefix, operation in product(['/api/voice', '/api/open/v1/voice'], ['stream','reconnect-stream']):
         async with websockets.connect(f'ws://proxy{prefix}/calls/test-call/{operation}',

@@ -92,12 +92,18 @@ class VoiceStorage:
             raise StorageError("object_not_private")
         self.read(ref)
 
-    def upload(self, role: str, mp3: bytes) -> StoredAudio:
+    def reserve(self, role: str, mp3: bytes) -> StoredAudio:
         if not mp3 or role not in ("user", "assistant"):
             raise StorageError("invalid_audio")
         uid = str(uuid4())
         key = f"{self.prefix}{role}/{datetime.now(timezone.utc):%Y/%m/%d}/{uid}.mp3"
-        ref = StoredAudio(uid, key, role, sha256(mp3).hexdigest(), len(mp3))
+        return StoredAudio(uid, key, role, sha256(mp3).hexdigest(), len(mp3))
+
+    def upload(self, role: str, mp3: bytes, *, reserved=None) -> StoredAudio:
+        ref = reserved or self.reserve(role, mp3)
+        key = self._key(ref)
+        if role != ref.role or len(mp3) != ref.byte_size or sha256(mp3).hexdigest() != ref.sha256:
+            raise StorageError("content_mismatch")
         try:
             self.bucket.put_object(key, mp3, headers={
                 "Content-Type": "audio/mpeg", "Cache-Control": "private, no-store",

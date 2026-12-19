@@ -92,7 +92,7 @@ def _voice_origin(value):
         raise TicketError('socket_origin_or_url_rejected') from None
 
 
-def socket_credentials(socket, allowed_origins, allow_local_http=False):
+def check_socket_origin(socket, allowed_origins, allow_local_http=False):
     origin = socket.headers.get('origin')
     if socket.url.query:
         raise TicketError('socket_origin_or_url_rejected')
@@ -123,6 +123,10 @@ def socket_credentials(socket, allowed_origins, allow_local_http=False):
         if (socket.url.scheme != 'ws' or not allow_local_http or not local_peer
                 or source[0] != 'http' or source[1] not in loopback_hosts or target[1] not in loopback_hosts):
             raise TicketError('wss_required')
+
+
+def socket_credentials(socket, allowed_origins, allow_local_http=False):
+    check_socket_origin(socket, allowed_origins, allow_local_http)
     header = socket.headers.get('sec-websocket-protocol', '')
     parts = [p.strip() for p in header.split(',')]
     if len(header) > 4096 or len(parts) != 3 or parts[0] != 'voice.v1' or not parts[1].startswith('ticket.') or not parts[2].startswith('device.'):

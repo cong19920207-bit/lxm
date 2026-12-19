@@ -26,7 +26,7 @@ http {
         ssl_certificate_key /etc/nginx/certs/voice-key.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
         set $backend_endpoint http://backend:8000;
-        location ~ "^/api/((open/v1/)?voice/calls/[0-9a-f-]{36}/(stream|reconnect-stream)|voice/diagnostics/stream)$" {
+        location ~ "^/api/((open/v1/)?voice/calls/[0-9a-f-]{36}/(stream|reconnect-stream)|voice/diagnostics/stream|chat/voice/drafts/[0-9a-f-]{36}/stream)$" {
             if ($args != "") { return 400; }
             limit_conn voice_clients 4;
             proxy_pass $backend_endpoint;

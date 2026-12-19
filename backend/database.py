@@ -77,6 +77,7 @@ async def create_all_tables() -> None:
     managed_tables |= STAR_PRIVATE_TABLES | STAR_PUBLIC_TABLES | TRACE_TABLES
     managed_tables.add(backend.models.EntryCopyGroup.__tablename__)
     chat_voice_tables = {backend.models.ChatVoiceMessage.__tablename__, backend.models.ChatVoiceListening.__tablename__}
+    chat_voice_tables.add(backend.models.VoiceDraft.__tablename__)
     managed_tables |= chat_voice_tables
 
     runtime_tables = [

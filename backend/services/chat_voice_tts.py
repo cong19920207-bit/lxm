@@ -64,7 +64,7 @@ def _failure(code, message, expressive):
     return "provider_error"
 
 
-def inspect_mp3(data: bytes) -> tuple[str, int | None]:
+def inspect_mp3(data: bytes, *, sample_rate: int = 24000) -> tuple[str, int | None]:
     if not data:
         return "incomplete_audio", None
     try:
@@ -76,14 +76,14 @@ def inspect_mp3(data: bytes) -> tuple[str, int | None]:
         if proc.returncode:
             return "undecodable", None
         with wave.open(io.BytesIO(proc.stdout), "rb") as audio:
-            if audio.getframerate() != 24000:
+            if audio.getframerate() != sample_rate:
                 return "invalid_format", None
             pcm = audio.readframes(audio.getnframes())
             if not pcm:
                 return "incomplete_audio", None
             if not any(pcm):
                 return "silent", None
-            return "success", (len(pcm) + 47) // 48
+            return "success", (len(pcm) * 500 + sample_rate - 1) // sample_rate
     except (OSError, subprocess.TimeoutExpired):
         return "decoder_unavailable", None
     except (EOFError, wave.Error):

@@ -247,8 +247,10 @@ async def reset_password(req: ResetPasswordRequest, db: AsyncSession = Depends(g
 
 
 @router.post("/logout", response_model=ApiResponse)
-async def logout(user_id: int = Depends(get_current_user)):
+async def logout(user_id: int = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """登出（清除客户端Token，服务端无状态JWT无需额外清除）"""
+    from backend.services.chat_voice_drafts import revoke_account
+    await revoke_account(db,user_id)
     logger.info("用户 %d 登出", user_id)
     return ApiResponse.ok(message="登出成功")
 

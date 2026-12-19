@@ -86,9 +86,13 @@ async def lifespan(app: FastAPI):
     from backend.services.feed_video_pipeline import process as process_feed_video
     from backend.services.feed_video_queue import run_loop as run_feed_video
     feed_worker = asyncio.create_task(run_feed_video(async_session_maker, process_feed_video))
+    from backend.services.chat_voice_drafts import run_cleanup
+    voice_draft_worker = asyncio.create_task(run_cleanup())
     try:
         yield
     finally:
+        voice_draft_worker.cancel()
+        await asyncio.gather(voice_draft_worker, return_exceptions=True)
         feed_worker.cancel()
         await asyncio.gather(feed_worker, return_exceptions=True)
         await bgm_runtime.stop()
@@ -145,6 +149,8 @@ from backend.routers.visitors import router as visitor_router
 
 app.include_router(auth_router)
 app.include_router(chat_router)
+from backend.routers.chat_voice import router as chat_voice_drafts_router
+app.include_router(chat_voice_drafts_router)
 app.include_router(diary_router)
 app.include_router(memory_router)
 app.include_router(relationship_router)
