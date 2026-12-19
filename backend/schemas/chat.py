@@ -3,6 +3,13 @@
 
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from backend.services.chat_voice_capabilities import Terminal
+
+
+class VoiceClient(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    terminal: Terminal
+    can_play: bool
 
 
 class PrepareSendRequest(BaseModel):
@@ -18,6 +25,7 @@ class ChatVisitorReference(BaseModel):
 
 class ChatSendRequest(PrepareSendRequest):
     """发送消息请求体"""
+    voice_client: VoiceClient | None = None
     content: str | None = Field(None, min_length=1, max_length=2000, description="用户消息内容")
     visitor_reference: ChatVisitorReference | None = None
     client_message_id: str | None = Field(
@@ -37,6 +45,7 @@ class ChatSendRequest(PrepareSendRequest):
 
 class ChatResendRequest(BaseModel):
     """H5 绑定点击时的失败组和版本。旧请求重放先核对原 ID。"""
+    voice_client: VoiceClient | None = None
     group_id: str | None = Field(None, max_length=36)
     group_version: str | None = Field(None, max_length=20)
     client_resend_id: str | None = Field(

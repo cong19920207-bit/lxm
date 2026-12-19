@@ -13,6 +13,8 @@ from backend.services.memory_token_budget import BudgetUnverified, measure_rende
 from backend.services.memory_use_guard import UseCandidate
 from backend.services.prompt_builder import MODULE_ORDER, MODULE_SEPARATOR, TRIM_PRIORITY
 
+_PROMPT_ORDER = (*MODULE_ORDER[:-1], "chat_voice", MODULE_ORDER[-1])
+
 ROLE_ORDER = ('cg', 'cp', 'ck')
 SELECTION_RULES = (
     '角色三路按公开设定→私有信息→角色知识的路内名次轮转；用户记忆使用独立预算。',
@@ -51,6 +53,7 @@ class PromptBuildResult:
     modules: object = field(repr=False)
     use_claim_id: str | None = None
     use_deadline_at: datetime | None = None
+    voice_plan: object | None = field(default=None, repr=False)
 
 
 def render_entry(candidate):
@@ -73,7 +76,7 @@ def render_memory(entries, name):
 
 
 def compose(modules):
-    return MODULE_SEPARATOR.join(modules[k] for k in MODULE_ORDER if modules.get(k))
+    return MODULE_SEPARATOR.join(modules[k] for k in _PROMPT_ORDER if modules.get(k))
 
 
 def memory_module(route): return 'memory' if route == 'user' else 'character_knowledge'
@@ -151,7 +154,7 @@ async def build_prompt(*, config, routes, modules, counter, user_id, recent_entr
     """
     validate_bound_counter(config, counter)
     if type(user_id) is not int or user_id <= 0: raise ValueError('prompt_user_invalid')
-    modules = {k:v for k,v in modules.items() if k in MODULE_ORDER and k not in ('memory','character_knowledge')}
+    modules = {k:v for k,v in modules.items() if k in _PROMPT_ORDER and k not in ('memory','character_knowledge')}
     if any(not isinstance(v,str) for v in modules.values()): raise ValueError('prompt_module_invalid')
     selected, removed, candidates = [], [], {}
     for route in ROUTE_TYPES:
@@ -261,7 +264,7 @@ async def reserve_prompt(result, *, config, counter, guard, user_id, consumer_ki
         async with asyncio.timeout(max(0,(end-datetime.now(timezone.utc)).total_seconds())):
             prepared = await _result(config,result.modules,selected,result.initial_selected,removed,counter,reservation.claim_id)
         if prepared.over_budget: raise PromptBudgetExceeded()
-        return replace(prepared, use_deadline_at=deadline_at)
+        return replace(prepared, use_deadline_at=deadline_at, voice_plan=result.voice_plan)
     except BaseException:
         # Failure to record an unsent abort must not turn into an unbounded wait.
         end = deadline_at.replace(tzinfo=timezone.utc) if deadline_at.tzinfo is None else deadline_at

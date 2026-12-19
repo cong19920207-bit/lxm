@@ -82,6 +82,9 @@ class ChatTrace:
             self.data["stage_statuses"] = {"retrieval": "unverified", "assembly": "unverified"}
         if isinstance(exc, PromptBudgetExceeded) and (exc.measurement or {}).get("scope") == "module":
             self.data["budget_measurement"] = exc.measurement
+        if isinstance(exc, PromptBudgetExceeded) and getattr(self.raw, "voice", None):
+            self.data["voice_budget"] = {"budget_closed":True, "ranges":[],
+                "omitted":[[str(m.id), 0, len(m.body)] for m in self.raw.voice.inputs]}
         self.data.update(error_stage="preparation" if not self.data.get("router_status") else "after_router",
                          controlled_error=reason, counter_status="unverified" if isinstance(exc,BudgetUnverified) else "unavailable")
         await self.save("interrupted", complete=False)
@@ -144,6 +147,8 @@ class ChatTrace:
             effective_max_total=conf.prompt["max_total"], counter_status="pending",official_prompt_tokens=None,
             stage_statuses={"retrieval":"not_started","assembly":"not_started"})
         self.data["deadline_remaining_at_router_ms"] = self.data["deadline_remaining_ms"]
+        if getattr(shared, "voice_plan", None):
+            self.data["voice_budget"] = shared.voice_plan.audit()
         await self.save("routed",complete=False)
 
     async def assembled(self, result, retrieval):

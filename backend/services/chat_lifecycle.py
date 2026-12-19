@@ -119,6 +119,12 @@ async def _message_terminal(db,gen,revision,now,state,reason):
             row=await db.get(ConversationLog,ms.conversation_id,with_for_update=True,populate_existing=True)
             if state=='success':row.delivery_status='delivered';row.round_id=gen.round_id
             else:row.delivery_status='failed_blocked' if reason=='content_blocked' else ('failed_timeout' if reason=='deadline_exceeded' else 'failed_error')
+    if rows and state in ("success", "failed"):
+        from backend.models import VoiceDraft
+        await db.execute(update(VoiceDraft).where(
+            VoiceDraft.user_id == gen.user_id, VoiceDraft.state == "bound",
+            VoiceDraft.bound_message_id.in_([r.conversation_id for r in rows]),
+            VoiceDraft.cues.is_not(None)).values(cues=None))
 
 async def _terminal(db,us,gen,state,reason,now):
     if gen.state!='pending':return False
@@ -130,7 +136,7 @@ async def _terminal(db,us,gen,state,reason,now):
     return True
 
 async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,
-                channel='h5',visitor_reference=None,recording=None,retry_target=None,submission_origin=None):
+                channel='h5',visitor_reference=None,recording=None,retry_target=None,submission_origin=None,playback=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
     from backend.services import chat_groups as groups
     from backend.services.timeline_seq_service import allocate_sort_seq
@@ -181,7 +187,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         db.add(gen);await db.flush();us.current_generation_id=generation_id
         from backend.services.chat_voice_origin import admission_origin
         origin = admission_origin(user_id,operation,channel,request_id if client_key_present else None,submission_origin)
-        groups.record_attempt(db,gen,prior,rows,operation,channel,join=join_group,origin=origin)
+        groups.record_attempt(db,gen,prior,rows,operation,channel,join=join_group,origin=origin,playback=playback)
         targets=[row] if operation=='send' else rows
         if operation == 'send':
             identity.bind(db, intent, draft, row, generation_id, now)

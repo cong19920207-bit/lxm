@@ -633,6 +633,8 @@ async def chat_send(
     try:
         from backend.services.chat_voice_origin import H5Submission
         attribution = {"submission_origin": H5Submission(user_id,req.client_message_id)}
+        if req.voice_client:
+            attribution["playback"] = req.voice_client.model_dump()
         if req.visitor_reference:
             attribution["visitor_reference"] = req.visitor_reference
         if req.voice_draft_id:
@@ -662,7 +664,8 @@ async def chat_resend(
     from backend.services import chat_lifecycle as life
     try:
         admission=await chat_service.submit(user_id,db,'resend',req.client_resend_id,_execute_llm_bundle,
-                                            retry_target=(req.group_id,req.group_version))
+                                            retry_target=(req.group_id,req.group_version),
+                                            **({"playback":req.voice_client.model_dump()} if req.voice_client else {}))
     except life.AdmissionError as exc:return ApiResponse.fail(exc.code,data=exc.status)
     generation_id=admission.generation_id
 

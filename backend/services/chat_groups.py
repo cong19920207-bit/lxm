@@ -113,7 +113,7 @@ def charge(db, choice, target, now):
     quota.accepted_count += 1
 
 
-def record_attempt(db, gen, prior, rows, operation, channel, *, join, origin):
+def record_attempt(db, gen, prior, rows, operation, channel, *, join, origin, playback=None):
     if join and not prior:
         raise life.AdmissionError(10110)
     if prior and not join:
@@ -122,7 +122,7 @@ def record_attempt(db, gen, prior, rows, operation, channel, *, join, origin):
         generation_id=gen.generation_id, user_id=gen.user_id,
         group_id=prior.group_id if join else gen.generation_id,
         anchor_sort_seq=prior.anchor_sort_seq if join else rows[0].sort_seq,
-        operation=operation, channel=channel, origin=origin,
+        operation=operation, channel=channel, origin=origin, playback=playback,
         previous_generation_id=prior.generation_id if join else None,
         trigger_message_id=rows[-1].id if operation=="send" else None,
         requirement=prior.requirement if join else None,

@@ -530,17 +530,13 @@ async def test_trim_relationship_extension():
 
 
 def test_default_token_limits():
-    """验证 R-L1L3-19 定义的默认 Token 上限"""
-    assert MAX_TOTAL_TOKENS == 7373
-    assert MODULE_TOKEN_LIMITS["system"] == 720
-    assert MODULE_TOKEN_LIMITS["persona"] == 1080
-    assert MODULE_TOKEN_LIMITS["character_knowledge"] == 600
-    assert MODULE_TOKEN_LIMITS["relationship"] == 360
-    assert MODULE_TOKEN_LIMITS["memory"] == 900
-    assert MODULE_TOKEN_LIMITS["emotion"] == 270
-    assert MODULE_TOKEN_LIMITS["time_activity"] == 80
-    assert MODULE_TOKEN_LIMITS["recent_chat"] == 1800
-    assert MODULE_TOKEN_LIMITS["user_input"] == 900
+    """current/memory-knowledge/api.md 的默认预算。发布配置可以另行覆盖。"""
+    assert MAX_TOTAL_TOKENS == 49152
+    assert MODULE_TOKEN_LIMITS == {
+        "system": 2048, "persona": 3072, "character_knowledge": 3072, "relationship": 1024,
+        "memory": 4096, "emotion": 512, "time_activity": 256, "recent_chat": 24576,
+        "user_nickname": 50, "user_input": 8192,
+    }
 
 
 # ============ STEP-017：时间描述串精确场景（保留原有测试） ============

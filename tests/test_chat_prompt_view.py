@@ -35,6 +35,7 @@ class TestChatPromptViewService:
         assert "【系统指令】" in main
         assert "{{future_action}}" in step8
         # 与直接调用拼装函数一致
+        from types import SimpleNamespace
         expected_main = _build_step1_5_prompt(
             persona_text="{{persona}}",
             round_context={
@@ -48,8 +49,10 @@ class TestChatPromptViewService:
             recent_conversations=[{"role": "user", "content": "{{recent_chat_line}}"}],
             rewrite_input="{{rewrite_input}}",
             source="main",
+            shared_history=SimpleNamespace(rendered_text="【最近对话】\n{{冻结的完整轮次，Asia/Shanghai}}"),
         )
         assert main == expected_main
+        assert "{{recent_chat_line}}" in step8 and "冻结的完整轮次" not in step8
 
     def test_step3_exposes_hardcoded_rules(self):
         data = get_step3_prompt_view()

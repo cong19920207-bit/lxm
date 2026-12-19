@@ -2,7 +2,7 @@
 import asyncio
 import hashlib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Mapping
@@ -17,6 +17,7 @@ from backend.services import prompt_builder as prompts
 from backend.services.memory_prompt_builder import PromptBudgetExceeded, check_fixed_module_budgets, compose, fit_context_text
 from backend.services.memory_token_budget import measure_rendered_budget, validate_bound_counter
 from backend.services.user_short_term_emotion_service import read_for_prompt
+from backend.services.chat_voice_context import TurnVoice, VoicePlan
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class RawChatContext:
     read_errors: tuple[str, ...]
     current_refs: tuple = ()
     source_channels: tuple = ()
+    voice: TurnVoice | None = field(default=None, repr=False)
 
 
 def _present(value):
@@ -130,6 +132,7 @@ class ChatExecutionContext:
     current_input_start: int
     fixed_prompt_tokens: int
     retrieval_reserve: int
+    voice_plan: VoicePlan | None = field(default=None, repr=False)
 
 
     @property
@@ -189,22 +192,57 @@ async def _freeze(raw, counter):
         if text.startswith("【") and not fitted.partition("\n")[2].strip():
             fitted = ""
         modules[field] = fitted
-    body, modules["user_input"], start = await _fit_current_messages(raw.current_messages, limits["user_input"], counter)
-    fixed = await measure_rendered_budget(compose(modules), limits["max_total"], counter)
+    total_limit = limits["max_total"]
+    profile = config.profiles["counter"]
+    if "context_window" in profile:
+        total_limit = min(total_limit, profile["input_limit"], profile["context_window"] - profile["output_context_reserve"])
+    dropped, closed = (), False
+    if raw.voice:
+        # 先固定完整原话和限制。不能让后缀匹配把“不要”切掉。
+        body, start = "\n".join(raw.current_messages), 0
+        if raw.current_messages != tuple(m.body for m in raw.voice.inputs):
+            raise PromptBudgetExceeded()
+        header = prompts.PromptBuilder.render_user_input(body)
+        header_size, plain_size = await counter.count_many((header, body))
+        if min(header_size, plain_size) > limits["user_input"]:
+            raise PromptBudgetExceeded(dict(scope="module", module="user_input", module_tokens=plain_size,
+                module_limit=limits["user_input"], max_total=total_limit, over_budget=True))
+        modules["user_input"] = header if header_size <= limits["user_input"] else body
+        modules["chat_voice"] = raw.voice.constraints()
+    else:
+        body, modules["user_input"], start = await _fit_current_messages(raw.current_messages, limits["user_input"], counter)
+    fixed = await measure_rendered_budget(compose(modules), total_limit, counter)
     if fixed["over_budget"]:
         # A fitted prefix must never regain text removed by its module budget.
         visible_relation = modules["relationship"]
         if raw.relationship_core and visible_relation.startswith(raw.relationship_core):
             modules["relationship"] = raw.relationship_core
-        fixed = await measure_rendered_budget(compose(modules), limits["max_total"], counter)
+        fixed = await measure_rendered_budget(compose(modules), total_limit, counter)
         if fixed["over_budget"]:
             modules["time_activity"] = ""
-            fixed = await measure_rendered_budget(compose(modules), limits["max_total"], counter)
+            fixed = await measure_rendered_budget(compose(modules), total_limit, counter)
+        if fixed["over_budget"] and raw.voice and plain_size <= limits["user_input"]:
+            modules["user_input"] = body
+            fixed = await measure_rendered_budget(compose(modules), total_limit, counter)
         if fixed["over_budget"]:
             raise PromptBudgetExceeded(fixed)
 
     await check_fixed_module_budgets(modules, limits, counter)
-    room = limits["max_total"] - fixed["total_charge"]
+    if raw.voice:
+        extras = [("references", raw.voice.references()), ("usage", raw.voice.usage.render())]
+        if cues := raw.voice.cue_block():
+            extras.append(("cues", cues))
+        base = modules["chat_voice"]
+        variants = ["\n".join(filter(None, (base, *(v for _,v in extras[:n])))) for n in range(len(extras)+1)]
+        sizes = await counter.count_many(compose({**modules, "chat_voice": value}) for value in variants)
+        keep = max(i for i, size in enumerate(sizes) if size + 64 <= total_limit)
+        modules["chat_voice"] = variants[keep]
+        dropped = tuple(k for k,_ in extras[keep:])
+        if modules["user_input"] == body:
+            dropped += ("input_header",)
+        closed = "references" in dropped
+        fixed = await measure_rendered_budget(compose(modules), total_limit, counter)
+    room = total_limit - fixed["total_charge"]
     # Titles and data notices are inside each retrieval module's budget. Only
     # the two extra inter-module separators lie outside that allocation.
     reserve = min(room, limits["memory"] + limits["character_knowledge"]
@@ -215,9 +253,17 @@ async def _freeze(raw, counter):
     histories = await counter.count_many(suffix for suffix in suffixes if suffix)
     counts = (*histories, 0)
     viable = [(i, text) for i, text in enumerate(suffixes) if counts[i] <= limits["recent_chat"]]
-    full_counts = await counter.count_many(compose({**modules, "recent_chat": text}) for _, text in viable)
+    # 历史定位只交给主对话，检索和路由继续接收原来的完整轮次。
+    def with_history(index, text):
+        candidate = {**modules, "recent_chat": text}
+        if raw.voice and text and not closed:
+            refs = "、".join(str(m.id) for r in rounds[index:] for m in r.messages)
+            candidate["chat_voice"] += "\n最近对话逐行对应的消息 ID（只可引用）：" + refs
+        return candidate
+
+    full_counts = await counter.count_many(compose(with_history(i, text)) for i, text in viable)
     for (i, text), total in zip(viable, full_counts, strict=True):
-        if total + 64 + reserve <= limits["max_total"]:
+        if total + 64 + reserve <= total_limit:
             break
     else:
         raise PromptBudgetExceeded()
@@ -226,7 +272,8 @@ async def _freeze(raw, counter):
     history = SharedHistory(selected, text, tuple(m.id for m in messages), hashlib.sha256(text.encode()).hexdigest(),
                             counts[i], local_time(messages[0].created_at) if messages else None,
                             local_time(messages[-1].created_at) if messages else None)
-    modules["recent_chat"] = text
+    modules = with_history(i, text)
     background = {k: modules[k] for k in ("persona","relationship","emotion","time_activity","user_nickname") if modules[k]}
+    plan = VoicePlan(raw.voice, tuple(messages), dropped, closed) if raw.voice else None
     return ChatExecutionContext(raw, history, MappingProxyType(modules), MappingProxyType(background),
-                                body, start, total, reserve)
+                                body, start, total, reserve, plan)

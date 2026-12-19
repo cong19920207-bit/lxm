@@ -30,9 +30,13 @@ async def read_main_context(handle, *, current_messages, current_message_ids, cu
     environment_id = os.getenv("MEMORY_RUNTIME_ENVIRONMENT_ID", "").strip()
     if not environment_id:
         raise RuntimeError("runtime_not_active")
-    return await read_raw_chat_context(sessions=async_session_maker, environment_id=environment_id,
+    raw = await read_raw_chat_context(sessions=async_session_maker, environment_id=environment_id,
         user_id=handle.user_id, identity=ExecutionIdentity("chat",handle.generation_id,handle.epoch),
         current_messages=current_messages, current_message_ids=current_message_ids,current_refs=current_refs,source_channels=source_channels, reply_version=handle.reply_version)
+    if current_refs:
+        from backend.services.chat_voice_context import load_turn
+        raw = replace(raw, voice=await load_turn(async_session_maker, handle, raw))
+    return raw
 
 
 async def assemble_routed_prompt(raw, *, user_id, environment_id, sessions, deadline, check_execution, trace=None, mode="runtime_path"):
@@ -81,7 +85,10 @@ async def assemble_main_prompt(handle,*,raw_context=None,trace=None,bundled=None
     if raw_context is not None:
         assembled = await assemble_routed_prompt(raw_context, user_id=handle.user_id, environment_id=environment_id,
             sessions=async_session_maker, deadline=deadline, check_execution=lambda: check_chat_owner(handle), trace=trace)
-        return assembled[:6]
+        result = assembled[0]
+        if getattr(assembled[6], "voice_plan", None):
+            result = replace(result, voice_plan=assembled[6].voice_plan)
+        return result, *assembled[1:6]
     credential=Secret(environment.get_volc_api_key())
     async with async_session_maker() as db:
         from backend.services import step5_reply_config as replies
