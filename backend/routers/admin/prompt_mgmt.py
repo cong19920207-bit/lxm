@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database import get_db
-from backend.services import step5_reply_config as replies
+from backend.services import step5_reply_config as replies, chat_prompt_governance as governance
 from backend.utils.ark_reply_options import search_count, search_sources
 from backend.utils.llm_client import llm_client
 from backend.services.llm_service import parse_step5_output, Step5ParseError
@@ -62,6 +62,9 @@ _CONFIG_SWITCH = "step5_5_enabled"
 
 class Step5DraftBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    revision: str | None = None
+    active_version: int = Field(ge=0)
+    include_voice_rules: StrictBool = False
     content: str | None = Field(None, min_length=1)
     model_id: str | None = None
     thinking_enabled: StrictBool | None = None
@@ -70,7 +73,7 @@ class Step5DraftBody(BaseModel):
 
     @model_validator(mode='after')
     def valid_changes(self):
-        fields = self.model_dump(exclude_unset=True)
+        fields = self.model_dump(exclude_unset=True, exclude={"revision","active_version"})
         if not fields or any(value is None for value in fields.values()):
             raise ValueError('请提供需要保存的回复配置')
         if 'content' in fields and not self.content.strip():
@@ -107,6 +110,14 @@ class PromptRollbackRequest(BaseModel):
     confirm_text: str
 
 
+class Step5HistoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(gt=0)
+    active_version: int = Field(ge=0)
+    revision: str | None = None
+    confirm_text: str
+
+
 class PromptTestRequest(BaseModel):
     test_input: str = Field(..., min_length=1)
     relationship_level: int = Field(1, ge=0, le=3)
@@ -140,7 +151,11 @@ def _empty_retrieval_for_test(mem_rows: list[dict]) -> dict:
 @router.get("/prompt/step5", dependencies=[require_role(*_READ_ROLES)])
 async def get_step5_prompt(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
     active = await replies.active(db)
-    draft = replies.draft_view(await replies.row(db, draft=True))
+    found = await replies.row(db, draft=True)
+    draft = replies.draft_view(found)
+    if draft and draft["tested"]:
+        draft["tested"] = not governance.rejection(replies.unpack(found.config_value),
+                                                   await governance.dependencies(db, replies.KEY))
     return ApiResponse.ok(data={**active.fields(), "version": active.version, "has_draft": draft is not None,
                                "draft": draft, "models": replies.MODELS, "baseline_is_builtin": active.version == 0})
 
@@ -159,7 +174,10 @@ async def put_step5_draft(
     edits = body.model_dump(exclude_unset=True)
     if edits.get('reasoning_effort', 'default') != 'default':
         edits['thinking_enabled'] = True
-    return ApiResponse.ok(data=await replies.save(db, edits, admin_user.username))
+    try:
+        return ApiResponse.ok(data=await replies.save(db, edits, admin_user.username))
+    except replies.InvalidReplyConfig as exc:
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message=str(exc))
 
 
 @router.delete("/prompt/step5/draft", dependencies=[require_role(*_WRITE_ROLES)])
@@ -187,16 +205,21 @@ async def publish_step5(
         return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message="请先测试通过后再发布")
 
     await replies.lock_edits(db)
-    draft = replies.draft_view(await replies.row(db, draft=True, lock=True))
+    found = await replies.row(db, draft=True, lock=True)
+    draft = replies.draft_view(found)
     if draft is None:
         return ApiResponse.fail(ADMIN_ERR_PROMPT_NO_DRAFT_TO_PUBLISH)
-    if not draft['tested'] or (body.revision is not None and body.revision != draft['revision']):
+    value = replies.unpack(found.config_value)
+    error = governance.rejection(value, await governance.dependencies(db, replies.KEY, lock=True))
+    if error:
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message=error)
+    if not draft['tested'] or body.revision != draft['revision']:
         return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message="草稿尚未通过测试或版本已变化，请重新测试")
     selected = replies.resolve(draft['config_value'])
     err = validate_step5_system_content(selected.content)
     if err:
         return ApiResponse.fail(ADMIN_ERR_PROMPT_PLACEHOLDER_MISSING, message=err)
-    return ApiResponse.ok(data=await replies.publish(db, selected, admin_user, request))
+    return ApiResponse.ok(data=await replies.publish(db, selected, admin_user, request, verified=value))
 
 
 @router.get("/prompt/step5/history", dependencies=[require_role(*_READ_ROLES)])
@@ -207,6 +230,12 @@ async def step5_history(
     admin_user: AdminUser = Depends(get_current_admin),
 ):
     result = await admin_config_service.get_version_history(db, _CONFIG_STEP5, page, page_size)
+    deps = await governance.dependencies(db, replies.KEY)
+    versions = [r["version"] for r in result["list"]]
+    values = {r.version:replies.unpack(r.config_value) for r in await db.scalars(select(AdminConfig).where(
+        AdminConfig.config_key == _CONFIG_STEP5, AdminConfig.is_draft.is_(False), AdminConfig.version.in_(versions)))}
+    for item in result["list"]:
+        item["rollback_error"] = governance.rejection(values.get(item["version"],{}), deps)
     return ApiResponse.ok(data=result)
 
 
@@ -237,7 +266,7 @@ async def step5_history_detail(
 
 @router.post("/prompt/step5/rollback", dependencies=[require_role(*_WRITE_ROLES)])
 async def step5_rollback(
-    body: PromptRollbackRequest,
+    body: Step5HistoryRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
@@ -248,8 +277,35 @@ async def step5_rollback(
     target = await replies.row(db, version=body.version, lock=True)
     if target is None:
         return ApiResponse.fail(ADMIN_ERR_CONFIG_ROLLBACK_VERSION_NOT_FOUND, message=f"版本 V{body.version} 不存在")
-    selected = replies.resolve(target.config_value, target.version)
-    return ApiResponse.ok(data=await replies.publish(db, selected, admin_user, request, rollback_version=target.version))
+    draft = replies.draft_view(await replies.row(db, draft=True, lock=True))
+    if (body.active_version != (await replies.active(db,lock=True)).version
+            or body.revision != (draft or {}).get("revision")):
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message=governance.CONFLICT)
+    value = replies.unpack(target.config_value)
+    error = governance.rejection(value, await governance.dependencies(db, replies.KEY, lock=True))
+    if error:
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message=error)
+    selected = replies.resolve(value, target.version)
+    return ApiResponse.ok(data=await replies.publish(db, selected, admin_user, request,
+                          rollback_version=target.version, verified=value))
+
+
+@router.post("/prompt/step5/restore", dependencies=[require_role(*_WRITE_ROLES)])
+async def step5_restore(body: Step5HistoryRequest, db: AsyncSession = Depends(get_db),
+                        admin_user: AdminUser = Depends(get_current_admin)):
+    if body.confirm_text != "CONFIRM":
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
+    await replies.lock_edits(db)
+    target = await replies.row(db, version=body.version, lock=True)
+    if not target:
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_ROLLBACK_VERSION_NOT_FOUND)
+    value = replies.unpack(target.config_value)
+    try:
+        edits = dict(replies.resolve(value).fields(), revision=body.revision, active_version=body.active_version)
+        saved = await replies.save(db, edits, admin_user.username, restore=value)
+    except replies.InvalidReplyConfig as exc:
+        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message=str(exc))
+    return ApiResponse.ok(data=saved)
 
 
 @router.get("/prompt/step5-5/fragments", dependencies=[require_role(*_READ_ROLES)])
@@ -618,7 +674,7 @@ async def test_prompt(
         emotion_context={"label": body.emotion_label, "confidence": 0.85},
         round_context=round_ctx,
         retrieval_results=_empty_retrieval_for_test(memories),
-        system_prompt_override=selected.content,
+        system_prompt_override=governance.protocol.derive(selected.content, selected.version).text,
     )
 
     await db.commit()  # Finish all snapshot reads before the provider call.
@@ -642,7 +698,9 @@ async def test_prompt(
         parsed = parse_step5_output(message['content'])
         ai_reply = "\n".join(m.content for m in parsed.messages)
         info['success'] = True
-        if body.use_draft and selected.web_search_enabled and not info['web_search_count']:
+        if body.use_draft and not governance.valid_step5_reply(message["content"]):
+            info["error"] = "本次返回不符合普通聊天协议，请核对语音选择、收听动作和加工判断"
+        elif body.use_draft and selected.web_search_enabled and not info['web_search_count']:
             info['error'] = '草稿需要实际搜索回执。请用明确要求查询公开资料的问题测试，并核对豆包搜索 Custom 开通状态。'
         elif body.use_draft:
             info['publish_ready'] = await replies.finish_test(db, revision, test_run, info['provider_model'],

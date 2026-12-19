@@ -138,6 +138,7 @@
       </div>
       <p class="hint-mini">文字主回复和到期预约消息共用以上设置。启用联网的草稿需用公开资料问题测出实际搜索次数后发布。</p>
       <p class="hint-mini" id="step5-edit-state" role="status"></p>
+      <aside class="hint-mini" id="step5-protocol" aria-live="polite"></aside>
       <label for="ta-step5">系统正文</label>
       <textarea id="ta-step5" data-write-action class="form-control" rows="22" style="font-family:monospace;font-size:13px"></textarea>
       <div class="form-actions" style="margin-top:12px">
@@ -406,6 +407,9 @@
     var d = r.data;
     meta5 = d;
     saved5 = d.draft ? d.draft.config_value : d;
+    document.getElementById('step5-protocol').textContent = d.draft && d.draft.compatibility ?
+      d.draft.compatibility + '。保存 Step5 草稿时会加入当前语音规则。' :
+      '保存时绑定当前语音规则。意愿、收听动作和加工判断由普通聊天模板提供，其他入口沿用原正文。';
     canPublish5 = !!(d.draft && d.draft.tested);
     var select = document.getElementById('step5-model');
     select.replaceChildren(...d.models.map(m => new Option(m,m)));
@@ -447,7 +451,9 @@
   document.getElementById('btn-save-step5').onclick = async function () {
     var c = document.getElementById('ta-step5').value.trim();
     if (!c) { showToast('内容不能为空', 'error'); return; }
-    var r = await adminRequest('PUT', '/api/admin/prompt/step5/draft', edit5());
+    var r = await adminRequest('PUT', '/api/admin/prompt/step5/draft', Object.assign(edit5(), {
+      active_version: meta5.version, revision: meta5.draft ? meta5.draft.revision : null, include_voice_rules: true
+    }));
     if (r && r.code === 0) { showToast('Step5 草稿已保存。需先完成顶部「在线测试」后，发布按钮才会启用', 'success'); await loadStep5(); }
   };
 
@@ -511,13 +517,32 @@
       html += '<div style="font-weight:bold">V' + row.version + (row.is_active ? ' <span class="tag tag-blue">生效</span>' : '') + '</div>';
       html += '<div style="font-size:13px;color:#888">' + escapeHtml(row.updated_by || '-') + ' · ' + formatDateTime(row.updated_at) + '</div>';
       html += '<button type="button" class="btn btn-link btn-sm" data-view="' + row.version + '">查看</button> ';
-      html += '<button type="button" class="btn btn-link btn-sm" data-write-action data-rollback="' + row.version + '">回滚</button>';
+      if (prefix === '5') {
+        html += '<button type="button" class="btn btn-link btn-sm" data-write-action data-restore="' + row.version + '">恢复为草稿</button>';
+      }
+      if (prefix === '5' && row.rollback_error) {
+        html += '<p class="hint-mini">' + escapeHtml(row.rollback_error) + '</p>';
+      } else html += '<button type="button" class="btn btn-link btn-sm" data-write-action data-rollback="' + row.version + '">回滚</button>';
       html += '</div></div>';
     });
     html += '</div>';
     box.innerHTML = html;
     box.querySelectorAll('[data-view]').forEach(function (b) {
       b.onclick = function () { viewHist(prefix, parseInt(b.getAttribute('data-view'), 10)); };
+    });
+    box.querySelectorAll('[data-restore]').forEach(function (button) {
+      button.onclick = function () {
+        var ver = Number(button.dataset.restore);
+        showConfirmInput('恢复为草稿', '用 V' + ver + ' 替换当前草稿，生效版保持不变。', '恢复草稿', async function () {
+          var result = await adminRequest('POST', '/api/admin/prompt/step5/restore', {
+            version: ver, active_version: meta5.version, revision: meta5.draft ? meta5.draft.revision : null, confirm_text: 'CONFIRM'
+          });
+          if (result && result.code === 0) {
+            await loadStep5();
+            showToast('已恢复到草稿。请补齐规则并重新测试', 'success');
+          }
+        });
+      };
     });
     box.querySelectorAll('[data-rollback]').forEach(function (b) {
       b.onclick = function () { rollbackHist(prefix, parseInt(b.getAttribute('data-rollback'), 10)); };
@@ -542,7 +567,9 @@
       var path = prefix === '5'
         ? '/api/admin/prompt/step5/rollback'
         : '/api/admin/prompt/step5-5/rollback';
-      var r = await adminRequest('POST', path, { version: ver, confirm_text: 'CONFIRM' });
+      var body = {version: ver, confirm_text: 'CONFIRM'};
+      if (prefix === '5') Object.assign(body,{active_version:meta5.version, revision:meta5.draft ? meta5.draft.revision : null});
+      var r = await adminRequest('POST', path, body);
       if (r && r.code === 0) { showToast('回滚成功', 'success'); location.reload(); }
     });
   }

@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from backend import config
+from backend.services import chat_prompt_governance as governance
 from backend.models.admin_config import AdminConfig
 from backend.models.memory_config import MemoryConfigHead
 from backend.services.admin_config_service import admin_config_service
@@ -123,18 +124,29 @@ def draft_view(found):
     count = proof.get('search_count')
     search_verified = not selected.web_search_enabled or (type(count) is int and count > 0)
     return dict(id=found.id, config_key=KEY, config_value=selected.fields(), revision=raw.get('_revision'),
-                tested=bool(proof.get('passed') and proof.get('model') == selected.model_id and search_verified),
+                tested=bool(proof.get('passed') and proof.get('model') == selected.model_id and search_verified
+                            and not governance.compatible(raw)), compatibility=governance.compatible(raw),
                 updated_by=found.updated_by, updated_at=found.updated_at.isoformat() if found.updated_at else None)
 
 
-async def save(db, edits, username):
+async def save(db, edits, username, *, restore=None):
     await lock_edits(db)
     draft = await row(db, draft=True, lock=True)
-    base = resolve(draft.config_value) if draft is not None else await active(db, lock=True)
+    current = await active(db, lock=True)
+    prior = unpack(draft.config_value) if draft is not None else {}
+    if (edits.pop("revision",None) != prior.get("_revision")
+            or edits.pop("active_version",None) != current.version):
+        raise InvalidReplyConfig(governance.CONFLICT)
+    apply_rules = edits.pop("include_voice_rules", False)
+    base = resolve(prior) if draft is not None else current
     fields = resolve({**base.fields(), **edits}).fields()
-    if draft is not None and fields == base.fields() and unpack(draft.config_value).get('_revision'):
+    linked = governance.schema() if apply_rules else prior.get("_ordinary")
+    if restore is not None:
+        linked = restore.get("_ordinary")
+    if (restore is None and draft is not None and fields == base.fields() and prior.get("_revision")
+            and linked == prior.get("_ordinary")):
         return draft_view(draft)
-    value = {**fields, '_revision': uuid4().hex}
+    value = {**fields, '_revision': uuid4().hex, '_ordinary': linked}
     if draft is None:
         draft = AdminConfig(config_key=KEY, version=0, is_draft=True, is_active=False)
         db.add(draft)
@@ -153,7 +165,9 @@ async def start_test(db):
     selected = resolve(raw)
     revision = raw.get('_revision') or uuid4().hex
     run = uuid4().hex
-    draft.config_value = json.dumps({**selected.fields(), '_revision': revision, '_test': {'run': run}}, ensure_ascii=False)
+    deps = await governance.dependencies(db, KEY)
+    draft.config_value = json.dumps({**raw, **selected.fields(), '_revision': revision,
+                                     '_test': {'run': run, 'dependencies': deps}}, ensure_ascii=False)
     await db.commit()  # Release before waiting for the provider.
     return selected, revision, run
 
@@ -170,16 +184,20 @@ async def finish_test(db, revision, run, provider_model, *, search_count=None):
     if provider_model != selected.model_id or (selected.web_search_enabled and
                                                (type(search_count) is not int or search_count <= 0)):
         return False
-    raw['_test'] = dict(run=run, passed=True, model=provider_model, search_count=search_count)
+    deps = await governance.dependencies(db, KEY, lock=True)
+    if governance.compatible(raw) or deps != raw["_test"].get("dependencies"):
+        return False
+    raw['_test'] = dict(run=run, passed=True, model=provider_model, search_count=search_count,
+                        dependencies=deps, certificate=governance.certificate(raw,deps))
     draft.config_value = json.dumps(raw, ensure_ascii=False)
     await db.flush()
     return True
 
 
-async def publish(db, selected, admin, request, *, rollback_version=None):
+async def publish(db, selected, admin, request, *, rollback_version=None, verified=None):
     previous = await row(db, lock=True)
     return await admin_config_service.publish_config(
-        db=db, config_key=KEY, locked_active=previous, config_value=json.dumps(selected.fields(), ensure_ascii=False),
+        db=db, config_key=KEY, locked_active=previous, config_value=json.dumps(verified or selected.fields(), ensure_ascii=False),
         admin_user=admin, before_value=previous.config_value if previous else None, request=request,
         target_description='发布 Step5 主对话' if rollback_version is None else f'回滚 Step5 主对话至 V{rollback_version}',
         audit_action='publish' if rollback_version is None else 'rollback')

@@ -34,6 +34,7 @@ CHARACTER = 'doubao-seed-character-260628'
 
 @pytest.mark.asyncio
 async def test_draft_tests_publication_rollback_and_concurrent_edit(sessions, monkeypatch):
+    monkeypatch.setenv("CHAT_VOICE_ENV","test")
     app = FastAPI()
     app.include_router(routes.router)
     actor = SimpleNamespace(id=1, username='fixture', role='super_admin')
@@ -69,7 +70,8 @@ async def test_draft_tests_publication_rollback_and_concurrent_edit(sessions, mo
             return httpx.Response(404, json={'error': {'code': 'ModelNotOpen'}})
         if mode == 'search_timeout':
             raise httpx.ReadTimeout('synthetic response timeout', request=req)
-        content = json.dumps({'messages': [{'type': 'text', 'content': '13'}]}) if mode != 'parse_error' else '错误正文'
+        from backend.services.chat_voice_prompt import EXAMPLE
+        content = json.dumps(EXAMPLE,ensure_ascii=False) if mode != 'parse_error' else '错误正文'
         message = {'content': content, 'reasoning_content': 'never render this'}
         result = {'model': body['model'], 'choices': [{'message': message}]}
         if mode == 'searched':
@@ -87,11 +89,16 @@ async def test_draft_tests_publication_rollback_and_concurrent_edit(sessions, mo
             return (await client.post('/prompt/test', json={'test_input': '合成', 'mock_memories':['合成记忆'],
                                                            'use_draft': draft})).json()['data']['test_result']
 
+        async def last():
+            data = await current()
+            return dict(active_version=data["version"], revision=(data["draft"] or {}).get("revision"))
+
         async def save(**fields):
+            fields.update(await last(), include_voice_rules=True)
             return (await client.put(base+'/draft', json=fields)).json()['data']
 
         async def publish():
-            return (await client.post(base+'/publish', json=command)).json()['code']
+            return (await client.post(base+'/publish', json=dict(command,revision=(await last())['revision']))).json()['code']
 
         async def current():
             return (await client.get(base)).json()['data']
@@ -130,12 +137,29 @@ async def test_draft_tests_publication_rollback_and_concurrent_edit(sessions, mo
         await save(content=published['content'])
         assert await publish() != 0
         assert (await client.put(base+'/draft',json={'model_id':'invalid'})).status_code==422
-        assert (await client.post(base+'/rollback',json={'version':1,'confirm_text':'CONFIRM'})).json()['code']==0
+        legacy = dict(await last(),version=1,confirm_text="CONFIRM")
+        rejected = (await client.post(base+'/rollback',json=legacy)).json()
+        assert rejected['code'] != 0 and "语音规则" in str(rejected)
+        assert (await current())["version"] == 2
+        assert (await client.post(base+'/restore', json=legacy)).json()["code"] == 0
+        assert (await current())["draft"]["compatibility"]
+        assert await publish() != 0
+        assert not (await test(True))["publish_ready"]
+        assert (await current())["version"] == 2
+        await save(content=SYSTEM_PROMPT_TEXT)
+        assert await publish() != 0
+        assert (await test(True))["publish_ready"] and await publish() == 0
         restored = await current()
         assert (restored['version'],restored['model_id'],restored['thinking_enabled']) == (3,LITE,False)
         assert (await client.get(base+'/history/2')).json()['data']['content']['model_id'] == CHARACTER
         assert restored['reasoning_effort'] == 'default' and restored['web_search_enabled'] is False
         assert 'reasoning_effort' not in sent[-1] and 'web_search_options' not in sent[-1]
+        # 兼容历史版本仍需原测试证据和当前依赖；回滚生成新版本。
+        body = dict(await last(),version=2,confirm_text="CONFIRM")
+        assert (await client.post(base+'/rollback',json=body)).json()['code']==0
+        assert (await current())["model_id"] == CHARACTER and (await current())["version"] == 4
+        assert (await client.post(base+'/rollback',json=body)).json()['code']!=0
+        assert (await client.post(base+'/rollback',json=dict(await last(),version=3,confirm_text="CONFIRM"))).json()["code"]==0
         await save(model_id=settings.TURBO_MODEL, reasoning_effort='high', web_search_enabled=True)
         mode = 'search_timeout'
         before = len(sent)
@@ -165,6 +189,19 @@ async def test_draft_tests_publication_rollback_and_concurrent_edit(sessions, mo
         assert (await test(True))['publish_ready']
         assert sent[-1]['thinking'] == {'type':'disabled'}
         assert 'reasoning_effort' not in sent[-1] and 'web_search_options' not in sent[-1]
+        passed = await last()
+        assert (await client.put(base+'/draft', json=dict(passed,revision="stale",content=SYSTEM_PROMPT_TEXT))).json()["code"] != 0
+        assert (await last()) == passed
+        monkeypatch.setenv("CHAT_VOICE_ENV","another-environment")
+        assert await publish() != 0
+        monkeypatch.setenv("CHAT_VOICE_ENV","test")
+        async with sessions.begin() as db:
+            db.add(AdminConfig(config_key="step5_5_enabled",version=1,is_active=True,config_value="true"))
+        assert await publish() != 0
+        assert (await client.post(base+'/rollback',json=dict(passed,version=2,confirm_text="CONFIRM"))).json()["code"]!=0
+        history = (await client.get(base+'/history')).json()["data"]["list"]
+        assert all(h["rollback_error"] for h in history)
+        assert (await test(True))["publish_ready"] and await publish() == 0
         actor.role = 'observer'
         assert (await client.get(base)).status_code==200
         for method,path,body in [('put',base+'/draft',{'thinking_enabled':True}),('post',base+'/publish',command),
