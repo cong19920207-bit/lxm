@@ -17,11 +17,12 @@ from tests.test_chat_voice_tts import Capture, complete, fixture_audio
 
 @pytest.mark.asyncio
 async def test_closed_for_new_output_does_not_revoke_owned_media(sessions):
-    # 配置夹具已有 admin_config，建出原登记范围中的其余表，再接两个真实修订。
+    # 配置夹具已有 admin_config，只接入本例依赖的语音表修订。
     async with sessions.kw["bind"].begin() as conn:
         await conn.run_sync(seed_legacy)
         await conn.run_sync(migrate, "v11b_chat_voice_001")
         await conn.run_sync(migrate, "v11c_chat_listening_001")
+        await conn.run_sync(migrate, "v11j_chat_view_001")
     async with sessions.begin() as db:
         initial = row(CONFIG_KEY, 5, config())
         db.add(initial)

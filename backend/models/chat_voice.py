@@ -44,6 +44,7 @@ class ChatVoiceMessage(Base):
     availability: Mapped[str] = mapped_column(ascii_string(12), server_default="available")
     cleanup_status: Mapped[str] = mapped_column(ascii_string(12), server_default="none")
     heard_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    transcript_viewed_at: Mapped[datetime | None] = mapped_column(INSTANT)
     # 用户侧为识别来源，助手侧为合成模型及音色版本。
     source: Mapped[str] = mapped_column(ascii_string(96))
     voice_version: Mapped[str | None] = mapped_column(String(128))

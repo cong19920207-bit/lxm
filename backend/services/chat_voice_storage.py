@@ -28,6 +28,34 @@ class AccessDenied(Exception):
     headers = PRIVATE_HEADERS
 
 
+class AudioRevoked(AccessDenied):
+    """仅当本人已获授权且正式消息仍存在时区分已撤销。"""
+
+
+class TicketExpired(AccessDenied):
+    pass
+
+
+class InvalidRange(AccessDenied):
+    def __init__(self, size):
+        self.size = size
+
+
+def byte_interval(value, size):
+    if value is None:
+        return None
+    match = re.fullmatch(r"bytes=([0-9]{0,18})-([0-9]{0,18})", value)
+    if not match or not (match[1] or match[2]):
+        raise InvalidRange(size)
+    if match[1]:
+        start, end = int(match[1]), min(int(match[2]), size - 1) if match[2] else size - 1
+    else:
+        start, end = max(0, size - int(match[2])), size - 1
+    if not 0 <= start <= end < size:
+        raise InvalidRange(size)
+    return start, end
+
+
 @dataclass(frozen=True)
 class StoredAudio:
     audio_id: str
@@ -166,6 +194,24 @@ def _owned(user_id, audio_id):
     return select(Audio).where(Audio.user_id == user_id, Audio.audio_id == audio_id)
 
 
+async def authorized_message(db, user_id, audio_id, authorize, *, lock=False):
+    if (type(user_id) is not int or user_id <= 0 or not isinstance(audio_id, str)
+            or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", audio_id)):
+        raise AccessDenied()
+    query = _owned(user_id, audio_id).join(Message, and_(
+        Message.id == Audio.conversation_id, Message.user_id == Audio.user_id,
+        Message.role == Audio.role, Message.message_type == "voice",
+    ))
+    if lock:
+        query = query.with_for_update()
+    row = await db.scalar(query.execution_options(populate_existing=True))
+    if row is None or await authorize(db, user_id, row.conversation_id) is not True:
+        raise AccessDenied()
+    if row.availability != "available" or row.cleanup_status != "none":
+        raise AudioRevoked()
+    return row
+
+
 async def revoke(db, user_id: int, audio_id: str):
     """同清理决定一起提交。禁止在此事务内等待物理删除。"""
     row = await db.scalar(_owned(user_id, audio_id).with_for_update().execution_options(populate_existing=True))
@@ -207,16 +253,8 @@ class VoiceAccess:
         self._key, self.authorize = signing_key, authorize
 
     async def _check(self, user_id, audio_id):
-        if type(user_id) is not int or user_id <= 0 or not isinstance(audio_id, str):
-            raise AccessDenied()
         async with self.sessions() as db:
-            query = _owned(user_id, audio_id).join(Message, and_(
-                Message.id == Audio.conversation_id, Message.user_id == Audio.user_id,
-                Message.role == Audio.role, Message.message_type == "voice",
-            )).where(Audio.availability == "available", Audio.cleanup_status == "none")
-            row = await db.scalar(query)
-            if row is None or await self.authorize(db, user_id, row.conversation_id) is not True:
-                raise AccessDenied()
+            row = await authorized_message(db, user_id, audio_id, self.authorize)
             ref = _ref(row)
             self.storage._key(ref)
             return ref
@@ -227,15 +265,19 @@ class VoiceAccess:
                            "exp": datetime.now(timezone.utc) + timedelta(minutes=5), "jti": str(uuid4())},
                           self._key, algorithm="HS256")
 
-    async def read(self, user_id: int, ticket: str, interval=None) -> AudioPart:
+    async def read(self, user_id: int, ticket: str, interval=None, *, expected_id=None, byte_range=None) -> AudioPart:
         try:
             claims = jwt.decode(ticket, self._key, algorithms=["HS256"], audience="chat-voice",
                                 options={"require": ["exp", "sub", "audio", "jti"]})
+        except jwt.ExpiredSignatureError:
+            raise TicketExpired() from None
         except jwt.PyJWTError:
             raise AccessDenied() from None
-        if claims["sub"] != str(user_id):
+        if claims["sub"] != str(user_id) or (expected_id is not None and claims["audio"] != expected_id):
             raise AccessDenied()
         ref = await self._check(user_id, claims["audio"])
+        if byte_range is not None:
+            interval = byte_interval(byte_range, ref.byte_size)
         data = await asyncio.to_thread(self.storage.read, ref, interval)
         # 存储读取期间可能已撤权，交付字节前再查一次。
         if await self._check(user_id, ref.audio_id) != ref:

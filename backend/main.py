@@ -151,6 +151,8 @@ app.include_router(auth_router)
 app.include_router(chat_router)
 from backend.routers.chat_voice import router as chat_voice_drafts_router
 app.include_router(chat_voice_drafts_router)
+from backend.routers.chat_voice_media import router as chat_voice_media_router
+app.include_router(chat_voice_media_router)
 app.include_router(diary_router)
 app.include_router(memory_router)
 app.include_router(relationship_router)

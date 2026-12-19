@@ -70,6 +70,9 @@ async def test_legacy_migration_and_policy(mysql, monkeypatch):
             await conn.run_sync(migrate, rev)
             await conn.run_sync(migrate, rev, "downgrade")
             await conn.run_sync(migrate, rev)
+            await conn.run_sync(migrate, "v11j_chat_view_001")
+            await conn.run_sync(migrate, "v11j_chat_view_001", "downgrade")
+            await conn.run_sync(migrate, "v11j_chat_view_001")
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         service = MemoryResetService(sessions, "isolated:voice", b"v"*32)
         async with sessions.begin() as db:
