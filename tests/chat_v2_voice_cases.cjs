@@ -777,7 +777,10 @@ cases.s26=async ({state,page,$,open,shot,list,input,send,mounted})=>{
   const inspect=async(label,keyboard=0)=>{
     const v=await layout(page);assertLayout(v);
     assert.ok(v.composer[1]<=v.size[1]-keyboard+1,label);
-    assert.equal(await $(phone).count(),1);assert.equal(await $('.input-area button').count(),1);
+    assert.equal(await $(phone).count(),1);
+    // No recording capability in this fixture. The only exposed control remains Send.
+    assert.deepEqual(await $('.input-area button:visible').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-btn']);
+    assert.equal(await $('.input-area .chat-voice-mode[hidden],.input-area .chat-voice-hold[hidden]').count(),2);
     const h=await page.evaluate(()=>{
       const box=s=>document.querySelector(s)?.getBoundingClientRect();
       const tip=box('#agent-tip:not(.hidden)'),level=box('.levelup-tip'),bar=box('.chat-top-bar');

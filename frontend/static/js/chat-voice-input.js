@@ -16,7 +16,7 @@
       (window.AudioContext || window.webkitAudioContext) && window.AudioWorkletNode && window.WebSocket)
   }
 
-  function mount({input, send, request, owner, login, authenticated, resized, intent, apiBase, resources, account}) {
+  function mount({input, send, request, owner, login, authenticated, resized, intent, apiBase, resources, account, activity}) {
     const bar = input.parentElement
     const mode = document.createElement('button')
     const hold = document.createElement('button')
@@ -55,7 +55,7 @@
       resized()
     }
     const recorder = window.ChatVoiceRecorder.attach({
-      hold, icon, request, refresh, explain, intent, apiBase, resources, account,
+      hold, icon, request, refresh, explain, intent, apiBase, resources, account, activity,
       current:()=>active() ? user : null,
       keyboard:()=>switchMode(false)
     })
@@ -98,7 +98,7 @@
     })
     switchMode(false, false)
     return {
-      refresh, reset, notify:explain,
+      refresh, reset, notify:explain, interrupt:recorder.interrupt,
       declaration() {
         return {voice_capability: {version:1, can_play: Boolean(active() && scope && supportsPlayback())}}
       },

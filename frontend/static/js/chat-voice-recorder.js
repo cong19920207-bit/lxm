@@ -16,6 +16,7 @@
     }
     stop(s.stream)
     s.stream = null
+    s.endActivity?.()
     if (s.node) {
       s.node.port.onmessage = null
       s.node.onprocessorerror = null
@@ -72,7 +73,7 @@
     return {paint, destroy:()=>panel.remove()}
   }
 
-  function attach({hold, icon, current, refresh, request, keyboard, explain, intent, apiBase, resources, account}) {
+  function attach({hold, icon, current, refresh, request, keyboard, explain, intent, apiBase, resources, account, activity}) {
     const panel = showPanel(hold, icon)
     const notice = document.createElement('dialog')
     notice.className = 'chat-mic-notice'
@@ -85,7 +86,7 @@
       '<div class="chat-mic-actions"><button type="button">暂不使用</button><button type="button">继续</button></div>'
     hold.closest('.input-area').before(notice)
     const [skip, allow] = notice.querySelectorAll('button')
-    let approved = null, capture = null, revision = 0, disposed = false
+    let approved = null, capture = null, revision = 0, disposed = false, requesting = null
     const uploads = new Set()
     // 触屏下在明确点击时就解锁音频上下文。空闲时只复用已加载的处理器，
     // 不保留麦克风、音频源或上一条录音的节点。
@@ -139,8 +140,12 @@
     skip.onclick = decline
     notice.oncancel = event => { event.preventDefault(); decline() }
     allow.onclick = async () => {
-      const account = current(), version = ++revision
+      const account = current()
       if (!account || allow.disabled) return
+      const end = activity?.()
+      if (end === false) return
+      requesting = end
+      const version = ++revision
       allow.disabled = true
       const valid = () => !disposed && version === revision && account === current()
       try {
@@ -155,6 +160,9 @@
         if (!valid()) return
         decline()
         explain('未获得麦克风权限，仍可打字和收听语音')
+      } finally {
+        if (requesting === end) requesting = null
+        end?.()
       }
     }
     function enter() {
@@ -359,10 +367,12 @@
       if (disposed || capture || !current() || hold.hidden || e.button !== 0 || !e.isPrimary) return
       e.preventDefault()
       if (approved !== current()) { enter(); return }
+      const endActivity = activity?.()
+      if (endActivity === false) return
       const account = current(), epoch = revision
       const s = capture = {
         id: crypto.randomUUID(), pointer:e.pointerId, edge:hold.getBoundingClientRect().top - 48,
-        samples:0, seq:0, sent:0, pending:[], inside:false, explain, park,
+        samples:0, seq:0, sent:0, pending:[], inside:false, explain, park, endActivity,
         valid:()=>!disposed && account === current() && revision === epoch
       }
       const waiting = () => !s.done && !s.released && s.valid() && capture === s
@@ -432,12 +442,22 @@
       s.node.port.postMessage('finish')
       stop(s.stream)
       s.stream = null
+      s.endActivity?.()
     }
     function abort() {
       discardAudio()
       if (capture && !capture.released) cancelled(capture)
     }
+    function interrupt() {
+      abort()
+      if (requesting) {
+        requesting()
+        requesting = null
+        dismiss()
+      }
+    }
     function reset() {
+      interrupt()
       discardAudio()
       if (capture) cancelled(capture)
       for (const s of uploads) settle(s,null)
@@ -461,10 +481,10 @@
     window.addEventListener('blur',abort,options)
     document.addEventListener('visibilitychange',()=>{if(document.hidden)abort()},options)
     return {
-      enter, reset, leave:abort, busy:()=>Boolean(capture),
+      enter, reset, leave:abort, interrupt, busy:()=>Boolean(capture),
       destroy() {
         disposed = true
-        abort()
+        interrupt()
         if (capture) cancelled(capture)
         if (!account) for (const s of uploads) settle(s,null)
         dismiss()

@@ -7,7 +7,7 @@ export async function mount(pageContext) {
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
   await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-voice-activity','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -985,7 +985,12 @@ export async function mount(pageContext) {
       syncChatBottomPadding()
     }
 
+    const chatAudio = window.ChatVoiceActivity.mount({
+      audio:()=>audioPage, current:currentChatUser,
+      stopPlayback:()=>voiceMessages.stop(), stopRecording:()=>voiceInput.interrupt()
+    })
     const voiceMessages = window.ChatVoiceMessages.mount({
+      activity:chatAudio.play,
       list:byId('chat-messages'), current:currentChatUser, refresh:refreshChatResendEligibility,
       request:(method,path)=>request(method,path,undefined,chatSilentAuthOptions()),
       download:(path,signal,ticket)=>fetch(API_BASE+path,{
@@ -1010,6 +1015,7 @@ export async function mount(pageContext) {
       ...chatSilentAuthOptions(),routeCurrent:()=>true
     })
     const voiceInput = window.ChatVoiceInput.mount({
+      activity:chatAudio.record,
       account:audioAccount,
       intent:acceptRecording, apiBase:API_BASE, resources:services.resources,
       input: byId('msg-input'), send: byId('send-btn'), owner: currentChatUser,
@@ -1152,7 +1158,7 @@ export async function mount(pageContext) {
       const notice=!music.closed && music.track && music.catalogStatus!=='empty'
         ? '\n拨打前会关闭背景音乐，挂断后不会自动播放。' : '';
       const yes=await services.ui.confirm('和小梦语音通话？','通话时会使用麦克风，生成文字记录和摘要。'+notice,'拨打',false,'取消','voice');
-      if(yes && isChatAuthenticated() && services.auth.authEpoch===epoch && routeCurrent())run(voice.begin());
+      if(yes && isChatAuthenticated() && services.auth.authEpoch===epoch && routeCurrent()){ chatAudio.interrupt();run(voice.begin()) }
     } finally { confirmingCall=false }
   }
 
@@ -1185,7 +1191,7 @@ export async function mount(pageContext) {
         await response.body?.cancel()
       }
     })
-    voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
+    chatAudio.destroy();voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
     callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()
   },{priority:100});
   const audioPage=services.audio.attachPage(pageContext,'content');

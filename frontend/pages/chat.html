@@ -691,6 +691,7 @@
   <script src="/static/js/voice-call-cards.js"></script>
   <script src="/static/js/chat-submissions.js"></script>
   <script src="/static/js/chat-send-queue.js"></script>
+  <script src="/static/js/chat-voice-activity.js"></script>
   <script src="/static/js/chat-voice-messages.js"></script>
   <script src="/static/js/chat-voice-recorder.js"></script>
   <script src="/static/js/chat-voice-input.js"></script>
@@ -1655,7 +1656,12 @@
       syncChatBottomPadding()
     }
 
+    const chatAudio = window.ChatVoiceActivity.mount({
+      audio:()=>window.BgmPage?.getCurrent(), current:currentChatUser,
+      stopPlayback:()=>voiceMessages.stop(), stopRecording:()=>voiceInput.interrupt()
+    })
     const voiceMessages = window.ChatVoiceMessages.mount({
+      activity:chatAudio.play,
       list:document.getElementById('chat-messages'), current:currentChatUser, refresh:refreshChatResendEligibility,
       request:(method,path)=>request(method,path,undefined,chatSilentAuthOptions()),
       download:(path,signal,ticket)=>fetch(API_BASE+path,{
@@ -1675,6 +1681,7 @@
     }
 
     const voiceInput = window.ChatVoiceInput.mount({
+      activity:chatAudio.record,
       intent:acceptRecording, apiBase:API_BASE,
       input: document.getElementById('msg-input'), send: document.getElementById('send-btn'), owner: currentChatUser,
       authenticated: isChatAuthenticated, login: openChatLoginModal, resized: syncChatBottomPadding,
