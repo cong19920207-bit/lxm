@@ -370,10 +370,14 @@ async def _run_owned_bundle(handle) -> None:
             prepared = await build_main_prompt(handle,raw_context=raw_context)
             await check_chat_owner(handle)
             from backend.services.chat_voice_reply import Checked
+            from backend.services.chat_voice_decision import authorize
             output = await call_main_model(prepared,handle.owner)
             checked = output if isinstance(output,Checked) else None
+            decision = None
             step5_result = checked.business if checked else output
             if step5_result is None:
+                if checked:
+                    await authorize(async_session_maker, handle, prepared[0].voice_plan, checked, safe=False)
                 await life.fail(handle,'llm_failed')
                 return
             # ── §9.1 内容安全：inner_monologue 检测（违规仅日志+替换空串，不拦截）──
@@ -385,11 +389,17 @@ async def _run_owned_bundle(handle) -> None:
             step5_msgs_safe, step5_msgs_reason = await _check_messages_safety(
                 step5_result.messages
             )
+            if checked:
+                decision = await authorize(async_session_maker, handle, prepared[0].voice_plan,
+                                           checked, safe=step5_msgs_safe)
             if not step5_msgs_safe:
                 logger.warning(
                     "Step5 messages 内容安全拦截 user_id=%d: %s", user_id, step5_msgs_reason
                 )
                 await life.fail(handle,'content_blocked')
+                return
+            if decision and decision.permission.route in ("status","failed"):
+                await life.fail(handle,"llm_failed")
                 return
 
             # §2.9.3：Step5 解析成功即生成 round_id，后续落库和 Step6 入队复用同一值
