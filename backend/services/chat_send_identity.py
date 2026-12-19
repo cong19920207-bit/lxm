@@ -35,6 +35,8 @@ def voice_fingerprint(draft_id, digest):
 
 
 def check_duplicate(intent, sub, draft_id, content):
+    if intent and intent.abandoned_at:
+        raise life.AdmissionError(10110)
     if intent and intent.draft_id != draft_id:
         raise life.AdmissionError(10109)
     if not sub:
@@ -96,7 +98,7 @@ async def prepare(db, uid, key, draft_id):
         sub = await life.find_submission(db, uid, "send", key, current=True)
         if intent and intent.draft_id != draft_id:
             raise life.AdmissionError(10109)
-        if sub or (intent and intent.accepted_generation_id):
+        if sub or (intent and (intent.accepted_generation_id or intent.abandoned_at)):
             raise life.AdmissionError(10110)
         if not intent:
             if draft_id:
@@ -150,3 +152,56 @@ def bind(db, intent, draft, message, generation_id, now):
         draft.state = "bound"
         draft.transcript = draft.ticket_hash = draft.pcm_hash = None
         drafts.clear_media(draft)
+
+
+async def abandon(db, uid, key, *, apply, sessions):
+    """只在 POST 时仲裁。提交应答不明时，客户端可以安全地再读同一结果。"""
+    unknown = {"abandon_state": "unverified"}
+    if not key.strip():
+        return unknown
+    cleanup_id = None
+    try:
+        async with asyncio.timeout(TIMING.probe_timeout_ms / 1000):
+            if apply:
+                await life.lock_user(db, uid)
+            intent = await find(db, uid, key, current=apply)
+            if intent and intent.abandoned_at:
+                return {"abandon_state":"abandoned"}
+            if intent and intent.accepted_generation_id:
+                return {"abandon_state":"accepted", "accepted_generation_id":intent.accepted_generation_id,
+                        "conversation_id":intent.conversation_id}
+            sub = await life.find_submission(db, uid, "send", key, current=apply)
+            if sub:
+                if sub.accepted_generation_id:
+                    return {"abandon_state":"accepted", "accepted_generation_id":sub.accepted_generation_id}
+                return unknown
+            if not apply or not intent or not intent.prepared_at or not intent.window_until:
+                return unknown
+            now = await life.db_now(db)
+            if not intent.prepared_at < intent.window_until <= now < intent.expires_at:
+                return unknown
+            if intent.draft_id:
+                try:
+                    row = await drafts.owned(db, uid, intent.draft_id, lock=True)
+                except drafts.DraftError:
+                    # 已过期、已清走的草稿不决定放弃，依据是锁内的首发身份。
+                    row = None
+                if row:
+                    if row.request_id != key.encode() or row.bound_message_id or row.state == "bound":
+                        return unknown
+                    drafts.revoke(row, "cancelled")
+                    cleanup_id = row.draft_id
+            intent.abandoned_at = now
+            await db.commit()
+    except Exception:
+        return unknown
+    finally:
+        if apply and db.in_transaction():
+            await db.rollback()
+    if cleanup_id:
+        try:
+            await drafts.cleanup(sessions, uid, cleanup_id)
+        except Exception:
+            # 撤销和清理计划已提交，定期清理可恢复。
+            life.log.warning("chat draft cleanup deferred")
+    return {"abandon_state":"abandoned"}

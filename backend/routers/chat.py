@@ -608,6 +608,20 @@ async def prepare_send(request_id: str, body: PrepareSendRequest, user_id: int =
         return ApiResponse.fail(exc.code, data=exc.status)
 
 
+@router.post("/submissions/send/{request_id}/abandon")
+@router.get("/submissions/send/{request_id}/abandon")
+async def abandon_send(request: Request, response: Response, request_id: str,
+                       user_id: int = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    from backend.services import chat_lifecycle as life, chat_send_identity
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        key = life.decode_request_id("send", request_id)
+    except ValueError:
+        raise HTTPException(422, "invalid_submission_identity") from None
+    return ApiResponse.ok(data=await chat_send_identity.abandon(
+        db, user_id, key, apply=request.method == "POST", sessions=async_session_maker))
+
+
 @router.post("/send")
 async def chat_send(
     req: ChatSendRequest,

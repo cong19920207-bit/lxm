@@ -203,3 +203,102 @@ async def test_send_endpoint_status_before_sse_meta(case, monkeypatch):
         task.cancel()
         await asyncio.gather(task,return_exceptions=True)
     assert (await send(case, "early", row.draft_id)).repeated
+
+
+async def start_window(case, key, row=None):
+    sessions, _, client = case
+    body = {"voice_draft_id":row.draft_id} if row else {}
+    assert (await client.post(path(key)+"/prepare", json=body)).json()["code"] == 0
+    async with sessions.begin() as db:
+        intent = await identity.find(db, 1, key, current=True)
+        intent.window_until -= timedelta(minutes=6)
+        intent.prepared_at -= timedelta(minutes=6)
+
+
+async def test_abandon_requires_proof(case,monkeypatch):
+    sessions, storage, client = case
+    unknown = {"abandon_state":"unverified"}
+    async def decide(key):
+        return (await client.post(path(key)+"/abandon", json={"elapsed":3600})).json()["data"]
+    assert await decide("never") == unknown
+    await client.post(path("young")+"/prepare",json={})
+    assert await decide("young") == unknown
+    await start_window(case,"lost")
+    await start_window(case,"expired")
+    async with sessions.begin() as db:
+        intent = await identity.find(db, 1, "expired", current=True)
+        intent.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        assert (await identity.abandon(db,2,"lost",apply=False,sessions=sessions)) == unknown
+    assert await decide("expired") == unknown
+    assert (await client.get(path("lost")+"/abandon")).json()["data"] == unknown
+    with monkeypatch.context() as patch:
+        patch.setattr(life,"find_submission",AsyncMock(side_effect=RuntimeError("offline")))
+        assert await decide("lost") == unknown
+    async with sessions() as db:
+        assert (await identity.abandon(db,2,"lost",apply=True,sessions=sessions)) == unknown
+    assert (await client.post(path("lost").replace("/send/","/resend/")+"/abandon")).status_code == 404
+    assert await decide("lost") == {"abandon_state":"abandoned"}
+    assert await decide("lost") == {"abandon_state":"abandoned"}
+    assert (await client.get(path("lost"))).json()["data"]["admission_state"]=="not_found"
+    with pytest.raises(life.AdmissionError):
+        await send(case,"lost",content="迟到")
+    assert (await client.post(path("lost")+"/prepare",json={})).json()["code"] == 10110
+    assert not runtime.dispatch.called
+
+
+@pytest.mark.parametrize("send_first",[True,False])
+async def test_abandon_and_send_lock_order(case,monkeypatch,send_first):
+    sessions, storage, client = case
+    key = "race"
+    row = await recording(case,key)
+    await start_window(case,key,row)
+    assert (await client.get(path(key)+"/abandon")).json()["data"] == {"abandon_state":"unverified"}
+    locked, competing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    original = life.lock_user
+    async def gate(db,uid):
+        if locked.is_set():
+            competing.set()
+            return await original(db,uid)
+        result = await original(db,uid)
+        locked.set()
+        await release.wait()
+        return result
+    monkeypatch.setattr(life,"lock_user",gate)
+    async def cancel():
+        return (await client.post(path(key)+"/abandon")).json()["data"]
+    calls = [lambda:send(case,key,row.draft_id), cancel]
+    if not send_first:
+        calls.reverse()
+    first = asyncio.create_task(calls[0]())
+    try:
+        await asyncio.wait_for(locked.wait(),3)
+        second = asyncio.create_task(calls[1]())
+        await asyncio.wait_for(competing.wait(),3)
+    finally:
+        release.set()
+    a,b = await asyncio.gather(first,second,return_exceptions=True)
+    receipt = b if send_first else a
+    assert receipt["abandon_state"] == ("accepted" if send_first else "abandoned")
+    assert (await client.get(path(key)+"/abandon")).json()["data"] == receipt == await cancel()
+    assert (row.object_key in storage.bucket.data) == send_first
+    async with sessions.begin() as db:
+        for model in (ConversationLog,ChatGeneration,ChatVoiceMessage,ChatSubmission):
+            assert await db.scalar(select(func.count()).select_from(model)) == int(send_first)
+        draft = await db.get(VoiceDraft,row.draft_id)
+        assert draft.state == ("bound" if send_first else "cancelled")
+        assert draft.usage == {"seconds":2}
+        assert (await identity.abandon(db,2,key,apply=False,sessions=sessions)) == {"abandon_state":"unverified"}
+    if send_first:
+        assert receipt["accepted_generation_id"] == a.generation_id
+    else:
+        assert isinstance(b,life.AdmissionError)
+        async with sessions.begin() as db:
+            intent = await identity.find(db,1,key,current=True)
+            intent.expires_at = datetime.utcnow() - timedelta(days=40)
+            await db.delete(await db.get(VoiceDraft,row.draft_id))
+        with pytest.raises(life.AdmissionError):
+            await send(case,key,row.draft_id)
+        async with sessions() as db:
+            with pytest.raises(life.AdmissionError):
+                await life.admit(db,1,"send",key,content="迟到文字")
+    assert runtime.dispatch.call_count == int(send_first)
