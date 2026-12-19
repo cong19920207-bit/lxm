@@ -1,5 +1,6 @@
 """普通聊天 Step5.5。仅生成内部有序计划，不提交、不合成、不复制台词到跟踪字段。"""
 from dataclasses import dataclass, field
+from hashlib import sha256
 import json
 import re
 
@@ -36,7 +37,8 @@ class Arrangement:
 
     def record(self):
         return dict(source=self.source, reason=self.reason, technical=self.technical,
-                    items=[dict(type=m.type, style=m.speech_style) for m in self.items],
+                    items=[dict(type=m.type, style=m.speech_style,
+                                digest=sha256(m.content.encode()).hexdigest()) for m in self.items],
                     target_map={ref:list(pos) for ref, pos in self.target_map})
 
 
