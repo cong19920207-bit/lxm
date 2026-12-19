@@ -26,6 +26,23 @@ Terminal = Literal["iphone_safari", "android_chrome", "wechat", "desktop_chrome"
 Style = Literal["gentle", "comforting", "happy", "playful", "cute", "shy", "sleepy"]
 
 
+def browser_terminal(agent: str) -> Terminal | None:
+    """终端分组只用于选取配置，开放仍须本人资格和同环境实测证据。"""
+    ua = agent.lower()
+    if "micromessenger/" in ua:
+        return "wechat"
+    if any(brand in ua for brand in ("edg/", "edga/", "opr/", "samsungbrowser/", "; wv)")):
+        return None
+    if "iphone" in ua and "version/" in ua and "safari/" in ua:
+        return "iphone_safari"
+    if "chrome/" in ua:
+        if "android" in ua:
+            return "android_chrome"
+        if "mobile" not in ua:
+            return "desktop_chrome"
+    return None
+
+
 class _Config(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True, hide_input_in_errors=True)
 

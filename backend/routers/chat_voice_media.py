@@ -2,14 +2,17 @@
 from datetime import datetime
 import os
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from sqlalchemy import select
 
 from backend.database import async_session_maker
 from backend.models import ConversationLog, User
 from backend.schemas.common import ApiResponse
-from backend.services.chat_voice_admin import environment
+from backend.services.chat_voice_admin import environment, verification
+from backend.services.chat_voice_capabilities import (
+    ChatContext, browser_terminal, decide, load_published,
+)
 from backend.services.memory_business_guard import guard_business_write
 from backend.services.chat_voice_storage import (
     AccessDenied, AudioRevoked, InvalidRange, PRIVATE_HEADERS, StorageError, TicketExpired,
@@ -59,6 +62,32 @@ def _access():
     if len(key) < 32:
         raise StorageError("playback_unavailable")
     return VoiceAccess(async_session_maker, VoiceStorage.configured(environment()), key, _authorized)
+
+
+@router.get("/capabilities")
+async def capabilities(request: Request, user_id: int = Depends(get_current_user)):
+    terminal = browser_terminal(request.headers.get("user-agent", ""))
+    published = await load_published(environment(), async_session_maker)
+    result = dict(version=1, config_version=published.version, terminal=terminal,
+                  can_record=False, can_reply=False, min_seconds=1, max_seconds=60,
+                  protocol="chat.voice.v1", format="pcm_s16le", rate=16000, channels=1)
+    if terminal is None:
+        return ApiResponse.ok(result)
+    async with async_session_maker() as db:
+        if not await db.scalar(select(User.id).where(User.id == user_id, User.is_banned.is_(False))):
+            raise HTTPException(401, "账号不可用")
+        proof = await verification(db, published, terminal)
+    # 此处只查询服务端开放范围，设备、说明和麦克风条件须在建立草稿时重新核实。
+    context = ChatContext(user_id, terminal, h5_chat=True, can_record=True, can_play=True,
+                          notice_accepted=True, mic_authorized=True)
+    scope = decide(published, context, proof)
+    if scope.can_record or scope.can_reply:
+        try:
+            _access()
+        except StorageError:
+            return ApiResponse.ok(result)
+        result.update(can_record=scope.can_record, can_reply=scope.can_reply)
+    return ApiResponse.ok(result)
 
 
 @router.get("/{audio_id}/play")

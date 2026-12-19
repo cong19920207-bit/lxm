@@ -12,6 +12,23 @@ class VoiceClient(BaseModel):
     can_play: bool
 
 
+class VoiceCapability(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: int = Field(ge=1, le=1)
+    can_play: bool
+
+
+class PlaybackDeclaration(BaseModel):
+    voice_capability: VoiceCapability | None = None
+    voice_client: VoiceClient | None = None
+
+    @model_validator(mode="after")
+    def single_declaration(self):
+        if self.voice_capability and self.voice_client:
+            raise ValueError("只接受一份播放能力声明")
+        return self
+
+
 class PrepareSendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     voice_draft_id: str | None = Field(None, pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
@@ -23,9 +40,8 @@ class ChatVisitorReference(BaseModel):
     visitor_id: UUID
 
 
-class ChatSendRequest(PrepareSendRequest):
+class ChatSendRequest(PrepareSendRequest, PlaybackDeclaration):
     """发送消息请求体"""
-    voice_client: VoiceClient | None = None
     content: str | None = Field(None, min_length=1, max_length=2000, description="用户消息内容")
     visitor_reference: ChatVisitorReference | None = None
     client_message_id: str | None = Field(
@@ -43,9 +59,8 @@ class ChatSendRequest(PrepareSendRequest):
         return self
 
 
-class ChatResendRequest(BaseModel):
+class ChatResendRequest(PlaybackDeclaration):
     """H5 绑定点击时的失败组和版本。旧请求重放先核对原 ID。"""
-    voice_client: VoiceClient | None = None
     group_id: str | None = Field(None, max_length=36)
     group_version: str | None = Field(None, max_length=20)
     client_resend_id: str | None = Field(

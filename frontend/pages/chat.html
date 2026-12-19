@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/css/common.css">
   <link rel="stylesheet" href="/static/css/h5-theme.css">
   <link rel="stylesheet" href="/static/css/voice-call-cards.css">
+  <link rel="stylesheet" href="/static/css/chat-voice-input.css">
   <style>
     html, body {
       height: 100%;
@@ -689,6 +690,7 @@
   <script src="/static/js/chat-time.js"></script>
   <script src="/static/js/voice-call-cards.js"></script>
   <script src="/static/js/chat-submissions.js"></script>
+  <script src="/static/js/chat-voice-input.js"></script>
   <script src="/static/js/chat-unread.js"></script>
   <script src="/static/js/chat-unread-view.js"></script>
   <script>
@@ -1251,7 +1253,9 @@
       try {
         const response=await fetch(API_BASE+'/api/chat/'+operation,{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localStorage.getItem('token'),'Idempotency-Key':id},
-          body:JSON.stringify(operation==='send'?{content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}:{client_resend_id:id,group_id:button.dataset.groupId,group_version:button.dataset.groupVersion}),signal:controller.signal
+          body:JSON.stringify({...voiceInput.declaration(), ...(operation==='send'
+            ? {content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}
+            : {client_resend_id:id,group_id:button.dataset.groupId,group_version:button.dataset.groupVersion})}),signal:controller.signal
         })
         if (!isCurrentChatSubmission(context) || !chatSubmissions.active()) return
         if (response.status===401) {
@@ -1616,7 +1620,14 @@
       syncChatBottomPadding()
     }
 
+    const voiceInput = window.ChatVoiceInput.mount({
+      input: document.getElementById('msg-input'), send: document.getElementById('send-btn'), owner: currentChatUser,
+      authenticated: isChatAuthenticated, login: openChatLoginModal, resized: syncChatBottomPadding,
+      request: (method, url, data) => request(method, url, data, chatSilentAuthOptions())
+    })
+
     function switchChatToVisitor(options = {}) {
+      voiceInput.reset()
       chatTimingReady=false
       clearDraft()
       chatSubmissions.detach()
@@ -1656,6 +1667,7 @@
       const promise = (async function () {
         initializeChatShell()
         chatAuthMode = 'authenticated'
+        void voiceInput.refresh()
         resetPrivateChatUi({ preserveInput: true })
         const epoch=chatUiEpoch
         loadDraft()
@@ -1733,6 +1745,7 @@
         await resumeAuthenticatedChat()
         return
       }
+      void voiceInput.refresh()
       loadChatFeedBadge();chatSubmissions.wake(true);refreshChatResendEligibility()
     }
 

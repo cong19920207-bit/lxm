@@ -665,9 +665,21 @@ async def abandon_send(request: Request, response: Response, request_id: str,
         db, user_id, key, apply=request.method == "POST", sessions=async_session_maker))
 
 
+def _playback(req, request):
+    if req.voice_capability:
+        from backend.services.chat_voice_capabilities import browser_terminal
+        terminal = browser_terminal(request.headers.get("user-agent", ""))
+        if terminal:
+            return {"playback": {"terminal": terminal, "can_play": req.voice_capability.can_play}}
+    if req.voice_client:
+        return {"playback": req.voice_client.model_dump()}
+    return {}
+
+
 @router.post("/send")
 async def chat_send(
     req: ChatSendRequest,
+    request: Request,
     user_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -675,8 +687,7 @@ async def chat_send(
     try:
         from backend.services.chat_voice_origin import H5Submission
         attribution = {"submission_origin": H5Submission(user_id,req.client_message_id)}
-        if req.voice_client:
-            attribution["playback"] = req.voice_client.model_dump()
+        attribution.update(_playback(req, request))
         if req.visitor_reference:
             attribution["visitor_reference"] = req.visitor_reference
         if req.voice_draft_id:
@@ -698,6 +709,7 @@ async def chat_send(
 
 @router.post("/resend")
 async def chat_resend(
+    request: Request,
     user_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     req: ChatResendRequest = ChatResendRequest(),
@@ -707,7 +719,7 @@ async def chat_resend(
     try:
         admission=await chat_service.submit(user_id,db,'resend',req.client_resend_id,_execute_llm_bundle,
                                             retry_target=(req.group_id,req.group_version),
-                                            **({"playback":req.voice_client.model_dump()} if req.voice_client else {}))
+                                            **_playback(req, request))
     except life.AdmissionError as exc:return ApiResponse.fail(exc.code,data=exc.status)
     generation_id=admission.generation_id
 
