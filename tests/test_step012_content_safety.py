@@ -1,84 +1,10 @@
-# -*- coding: utf-8 -*-
-# STEP-012：内容安全兼容新结构化输出 单元测试
-
+"""内容安全回归。与普通聊天测试共用受理、代际和终态事务。"""
 import json
-import uuid
-from contextlib import contextmanager
 from unittest.mock import AsyncMock, patch
-
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from backend.database import Base, get_db
-from backend.main import app
-from backend.services.multi_vector_retrieval_service import MultiVectorRetrievalResult
-from backend.services.query_rewrite_service import QueryRewriteResult
-
-TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
-
-engine_test = create_async_engine(TEST_DB_URL, echo=False)
-async_session_test = async_sessionmaker(
-    engine_test, class_=AsyncSession, expire_on_commit=False
-)
-
-
-async def override_get_db():
-    async with async_session_test() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-        finally:
-            await session.close()
-
-
-app.dependency_overrides[get_db] = override_get_db
-
-
-@contextmanager
-def _patch_retrieval_pipeline():
-    with (
-        patch(
-            "backend.routers.chat.execute_query_rewrite",
-            new_callable=AsyncMock,
-            return_value=QueryRewriteResult(success=False, fallback_embedding=[]),
-        ),
-        patch(
-            "backend.routers.chat.execute_multi_vector_retrieval",
-            new_callable=AsyncMock,
-            return_value=MultiVectorRetrievalResult(),
-        ),
-        patch(
-            "backend.routers.chat.PromptBuilder.build_chat_prompt",
-            new_callable=AsyncMock,
-            return_value="test prompt",
-        ),
-        patch("backend.routers.chat.execute_step6", new_callable=AsyncMock),
-    ):
-        yield
-
-
-@pytest.fixture(autouse=True)
-def mock_auth_redis():
-    mock_r = AsyncMock()
-    mock_r.get = AsyncMock(return_value=None)
-    with patch("backend.utils.auth_middleware.get_redis", return_value=mock_r):
-        yield
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def setup_db():
-    async with engine_test.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    with patch("backend.routers.chat.async_session_maker", async_session_test):
-        yield
-    async with engine_test.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+from tests.test_chat import setup_db, bundle, async_session_test, _admit_text
 
 
 def _make_step5_output(messages_content: list[str], inner_monologue: str = "正常独白"):
@@ -99,46 +25,11 @@ def _make_step5_output(messages_content: list[str], inner_monologue: str = "正�
     return parse_step5_output(raw)
 
 
-def _mock_redis_factory():
-    """构造可运行的 mock Redis 实例。"""
-    mock_redis = AsyncMock()
-    store: dict = {}
-
-    async def redis_get(k):
-        return store.get(k)
-
-    async def redis_set(k, v, ex=None, px=None):
-        store[k] = v
-        return True
-
-    mock_redis.get = AsyncMock(side_effect=redis_get)
-    mock_redis.set = AsyncMock(side_effect=redis_set)
-    mock_redis.incr = AsyncMock(return_value=1)
-    mock_redis.expire = AsyncMock(return_value=True)
-    return mock_redis
-
-
-async def _insert_user_row(user_id: int = 1, content: str = "测试输入"):
-    """插入一条 pending_llm 状态的 user 行。"""
-    from backend.constants import DELIVERY_STATUS_PENDING_LLM
+async def _insert_user_row():
     from backend.models.conversation_log import ConversationLog
-    from backend.services.timeline_seq_service import allocate_sort_seq
-
+    generation = await _admit_text("测试输入")
     async with async_session_test() as db:
-        seqs = await allocate_sort_seq(user_id, 1, db=db)
-        urow = ConversationLog(
-            user_id=user_id,
-            role="user",
-            content=content,
-            sort_seq=seqs[0],
-            delivery_status=DELIVERY_STATUS_PENDING_LLM,
-            skipped_in_prompt=False,
-            persona_risk_flag=False,
-        )
-        db.add(urow)
-        await db.commit()
-        await db.refresh(urow)
-        return urow
+        return generation, (await db.scalars(select(ConversationLog))).one()
 
 
 # ============ 测试场景 1：3 条 messages 全通过 → 正常流程 ============
@@ -148,29 +39,23 @@ class TestStep012AllPass:
     """3 条 messages 全部通过内容安全检测，流程正常闭环。"""
 
     @pytest.mark.asyncio
-    async def test_all_messages_pass_normal_flow(self):
+    async def test_all_messages_pass_normal_flow(self, bundle):
         from backend.constants import DELIVERY_STATUS_DELIVERED
         from backend.models.conversation_log import ConversationLog
         from backend.routers import chat as chat_mod
 
-        gen_fixed = "aaaa-bbbb-cccc-dddd-eeee00000001"
-        urow = await _insert_user_row()
-        mock_redis = _mock_redis_factory()
+        generation, urow = await _insert_user_row()
 
         step5_out = _make_step5_output(["你好呀", "今天开心吗", "我一直都在"])
 
         with (
-            patch("backend.routers.chat.redis_get_generation", new_callable=AsyncMock, return_value=gen_fixed),
-            _patch_retrieval_pipeline(),
-            patch("backend.routers.chat.llm_service.chat_with_step5_parse", new_callable=AsyncMock, return_value=step5_out),
             patch("backend.routers.chat.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
             patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
             patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=None),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
         ):
-            await chat_mod._execute_llm_bundle(1)
+            bundle.return_value = step5_out
+            await chat_mod._execute_llm_bundle(1, generation)
+            bundle.assert_awaited_once()
 
         async with async_session_test() as db:
             assistants = (
@@ -193,14 +78,12 @@ class TestStep012MessageBlocked:
     """messages 中第 2 条违规 → 整轮 Step5 失败，user 行标 failed_blocked。"""
 
     @pytest.mark.asyncio
-    async def test_second_message_blocked_whole_round_fails(self):
+    async def test_second_message_blocked_whole_round_fails(self, bundle):
         from backend.constants import DELIVERY_STATUS_FAILED_BLOCKED
         from backend.models.conversation_log import ConversationLog
         from backend.routers import chat as chat_mod
 
-        gen_fixed = "aaaa-bbbb-cccc-dddd-eeee00000002"
-        urow = await _insert_user_row()
-        mock_redis = _mock_redis_factory()
+        generation, urow = await _insert_user_row()
 
         step5_out = _make_step5_output(["正常内容", "包含暴力违规内容", "另一条正常"])
 
@@ -220,17 +103,13 @@ class TestStep012MessageBlocked:
             return {"is_safe": True, "reason": ""}
 
         with (
-            patch("backend.routers.chat.redis_get_generation", new_callable=AsyncMock, return_value=gen_fixed),
-            _patch_retrieval_pipeline(),
-            patch("backend.routers.chat.llm_service.chat_with_step5_parse", new_callable=AsyncMock, return_value=step5_out),
             patch("backend.routers.chat.check_content", side_effect=mock_check_content),
             patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
             patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=None) as mock_step5_5,
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
         ):
-            await chat_mod._execute_llm_bundle(1)
+            bundle.return_value = step5_out
+            await chat_mod._execute_llm_bundle(1, generation)
+            bundle.assert_awaited_once()
 
         # 验证：user 行标为 failed_blocked
         async with async_session_test() as db:
@@ -258,14 +137,12 @@ class TestStep012InnerMonologueBlocked:
     """inner_monologue 违规 → 仅日志 + 替换为空串，流程继续正常闭环。"""
 
     @pytest.mark.asyncio
-    async def test_inner_monologue_blocked_replaced_with_empty(self):
+    async def test_inner_monologue_blocked_replaced_with_empty(self, bundle):
         from backend.constants import DELIVERY_STATUS_DELIVERED
         from backend.models.conversation_log import ConversationLog
         from backend.routers import chat as chat_mod
 
-        gen_fixed = "aaaa-bbbb-cccc-dddd-eeee00000003"
-        urow = await _insert_user_row()
-        mock_redis = _mock_redis_factory()
+        generation, urow = await _insert_user_row()
 
         step5_out = _make_step5_output(
             ["安全回复内容"],
@@ -285,17 +162,13 @@ class TestStep012InnerMonologueBlocked:
             return None
 
         with (
-            patch("backend.routers.chat.redis_get_generation", new_callable=AsyncMock, return_value=gen_fixed),
-            _patch_retrieval_pipeline(),
-            patch("backend.routers.chat.llm_service.chat_with_step5_parse", new_callable=AsyncMock, return_value=step5_out),
             patch("backend.routers.chat.check_content", side_effect=mock_check_content),
             patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
             patch("backend.routers.chat.execute_step5_5", side_effect=capture_step5_5),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
         ):
-            await chat_mod._execute_llm_bundle(1)
+            bundle.return_value = step5_out
+            await chat_mod._execute_llm_bundle(1, generation)
+            bundle.assert_awaited_once()
 
         # 验证正常闭环：assistant 行写入
         async with async_session_test() as db:
@@ -322,15 +195,13 @@ class TestStep012Step55BlockedFallback:
     """Step5.5 输出违规 → 回退使用 Step5 原始 messages（已通过安全检测）。"""
 
     @pytest.mark.asyncio
-    async def test_step5_5_blocked_fallback_to_step5(self):
+    async def test_step5_5_blocked_fallback_to_step5(self, bundle):
         from backend.constants import DELIVERY_STATUS_DELIVERED
         from backend.models.conversation_log import ConversationLog
         from backend.routers import chat as chat_mod
         from backend.services.llm_service import MessageItem
 
-        gen_fixed = "aaaa-bbbb-cccc-dddd-eeee00000004"
-        urow = await _insert_user_row()
-        mock_redis = _mock_redis_factory()
+        generation, urow = await _insert_user_row()
 
         # Step5 输出 2 条安全 messages
         step5_out = _make_step5_output(["Step5安全回复A", "Step5安全回复B"])
@@ -354,17 +225,13 @@ class TestStep012Step55BlockedFallback:
             return {"is_safe": True, "reason": ""}
 
         with (
-            patch("backend.routers.chat.redis_get_generation", new_callable=AsyncMock, return_value=gen_fixed),
-            _patch_retrieval_pipeline(),
-            patch("backend.routers.chat.llm_service.chat_with_step5_parse", new_callable=AsyncMock, return_value=step5_out),
             patch("backend.routers.chat.check_content", side_effect=mock_check_content),
             patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
             patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=step5_5_messages),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
         ):
-            await chat_mod._execute_llm_bundle(1)
+            bundle.return_value = step5_out
+            await chat_mod._execute_llm_bundle(1, generation)
+            bundle.assert_awaited_once()
 
         # 验证正常闭环，使用 Step5 原始 messages
         async with async_session_test() as db:

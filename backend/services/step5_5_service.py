@@ -61,11 +61,16 @@ async def should_trigger_step5_5(
     Returns:
         是否触发 Step5.5
     """
-    # 总开关检查
+    return await text_gate(knowledge_expand, gate_a_override=gate_a_override,
+                           _rand_a=_rand_a, _rand_b=_rand_b) == "selected"
+
+
+async def text_gate(knowledge_expand, *, gate_a_override=None, _rand_a=None, _rand_b=None):
+    """普通聊天需要区分关闭和未命中，所有文字调用方只执行一次原抽样。"""
     switch_value = await admin_config_service.get_active_config(STEP5_5_SWITCH_CONFIG_KEY)
     if not _is_switch_on(switch_value):
         logger.debug("Step5.5 总开关关闭，跳过")
-        return False
+        return "switch_off"
 
     # 门闩 A：默认 12%，Step8 子链路可传入较低值
     gate_a_prob = gate_a_override if gate_a_override is not None else GATE_A_PROBABILITY
@@ -86,7 +91,7 @@ async def should_trigger_step5_5(
             gate_a, rand_a, gate_a_prob, gate_b, knowledge_expand,
         )
 
-    return triggered
+    return "selected" if triggered else "not_sampled"
 
 
 def _is_switch_on(value: Any) -> bool:

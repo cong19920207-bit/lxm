@@ -1,0 +1,119 @@
+"""普通聊天 Step5.5 的互斥分流和单次调用。Step8 沿用原执行入口。"""
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime
+
+import httpx
+
+from backend.models import ChatGroupAttempt
+from backend.services import chat_lifecycle as life, step5_5_service as text_service
+from backend.utils.llm_client import llm_client
+
+
+@dataclass(frozen=True)
+class Processing:
+    path: str
+    reason: str
+    calls: int = 0
+    raw: str | None = field(default=None, repr=False)
+
+    def record(self):
+        return {"path":self.path,"reason":self.reason,"calls":self.calls}
+
+
+async def branch(checked, permission):
+    if permission.route=="process":
+        return "voice", "requested"
+    if permission.route=="direct":
+        return "skip", "direct"
+    if permission.route!="text" or not checked.business:
+        return "skip", permission.reason
+    if checked.get("reply_mode")!="text" or checked.unsafe_structure:
+        return "skip", "use_original"
+    gate = await text_service.text_gate(checked.business.knowledge_expand)
+    return ("text","selected") if gate=="selected" else ("skip",gate)
+
+
+def remaining(path, deadline, now):
+    if path=="voice":
+        return min(30., (deadline-now).total_seconds()-5-12)
+    return text_service.STEP5_5_TIMEOUT_SEC
+
+
+async def dispatch(checked, permission, deadline, build, *, client=llm_client, clock=datetime.utcnow, reserve=None):
+    """预算覆盖构造和调用。失败只返回原因，不切换路径、补选或重试。"""
+    path, calls = "skip", 0
+    def sending():
+        nonlocal calls
+        calls += 1
+
+    try:
+        path, reason = await branch(checked,permission)
+        if path=="skip":
+            return Processing(path,reason)
+        seconds = remaining(path,deadline,clock())
+        if seconds<=0:
+            return Processing(path,"insufficient_time")
+        async with asyncio.timeout(seconds):
+            prompt = await build(path)
+            if not prompt:
+                return Processing(path,"unavailable")
+            if reserve:
+                await reserve(path)
+            seconds = remaining(path,deadline,clock())
+            if seconds<=0:
+                return Processing(path,"insufficient_time")
+            envelope = await client.chat_completion(prompt,single_attempt=True,timeout_sec=seconds,before_send=sending)
+            choices = envelope.get("choices")
+            if not isinstance(choices,list) or len(choices)!=1:
+                return Processing(path,"invalid_envelope",calls)
+            option = choices[0]
+            message = option.get("message") or {}
+            if (option.get("finish_reason") not in (None,"stop")
+                    or any(message.get(key) for key in ("tool_calls","function_call","audio","refusal"))):
+                return Processing(path,"invalid_envelope",calls)
+            content = message.get("content")
+            if not isinstance(content,str) or not content.strip():
+                return Processing(path,"empty",calls)
+            return Processing(path,"returned",calls,content)
+    except life.LostOwnership:
+        raise
+    except (TimeoutError,httpx.TimeoutException):
+        return Processing(path,"timeout",calls)
+    except httpx.HTTPStatusError:
+        return Processing(path,"http_error",calls)
+    except httpx.RequestError:
+        return Processing(path,"connection_error",calls)
+    except Exception:
+        return Processing(path,"invalid_envelope" if calls else "unavailable",calls)
+
+
+async def record(sessions, handle, permission, value, *, reserve=False):
+    """在提交核实或并发恢复前取得一次性发送资格。记录中不复制原稿和润色稿。"""
+    async with sessions.begin() as db:
+        us = await life.lock_user(db,handle.user_id)
+        gen = await life.locked_generation(db,handle.user_id,handle.generation_id)
+        if not life.owns(us,gen,handle,await life.db_now(db)) or gen.phase!="running":
+            raise life.LostOwnership()
+        attempt = await db.get(ChatGroupAttempt,handle.generation_id,with_for_update=True)
+        data = (attempt.delivery or {}) if attempt else {}
+        prior = data.get("processing")
+        if (not attempt or attempt.user_id!=handle.user_id or attempt.closed_by_generation_id
+                or data.get("permission",{}).get("route")!=permission.route
+                or prior and (reserve or prior.get("reason")!="reserved" or prior["path"]!=value["path"])):
+            raise life.LostOwnership()
+        attempt.delivery = {**data,"processing":value}
+
+
+async def run(sessions,handle,checked,permission,build):
+    async def reserve(path):
+        await record(sessions,handle,permission,{"path":path,"reason":"reserved","calls":None},reserve=True)
+    outcome = await dispatch(checked,permission,handle.deadline_at,build,reserve=reserve)
+    await record(sessions,handle,permission,outcome.record())
+    return outcome
+
+
+async def text_prompt(inputs):
+    fragments = await text_service.load_active_step5_5_fragments()
+    return text_service.build_step5_5_prompt(fragments=fragments,**{
+        key:value for key,value in inputs.items() if key!="step5_knowledge_expand"})

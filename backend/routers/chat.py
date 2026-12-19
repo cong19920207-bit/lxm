@@ -413,7 +413,7 @@ async def _run_owned_bundle(handle) -> None:
             # STEP-018：从 round_context 取关系等级名称，与 Step3/Step6 共用同一份
             _level_name = round_context.get("level_name", "")
 
-            step5_5_result = await execute_step5_5(
+            polish_inputs = dict(
                 step5_messages=step5_result.messages,
                 step5_inner_monologue=step5_result.inner_monologue,
                 step5_emotion_label=step5_result.emotion.label,
@@ -427,7 +427,23 @@ async def _run_owned_bundle(handle) -> None:
                 user_real_name=round_context.get("user_real_name"),
                 recent_conversations=recent_10,
             )
-
+            if decision:
+                from backend.services import chat_voice_processing as processing
+                async def build_polish(path):
+                    return await processing.text_prompt(polish_inputs) if path=="text" else None
+                processed = await processing.run(async_session_maker,handle,checked,decision.permission,build_polish)
+                step5_5_result = None
+                if processed.path=="text" and processed.raw:
+                    from backend.services.step5_5_service import parse_step5_5_output
+                    try:
+                        step5_5_result = parse_step5_5_output(processed.raw)
+                    except ValueError:
+                        pass
+                if decision.permission.voice:
+                    await life.fail(handle,"llm_failed")
+                    return
+            else:
+                step5_5_result = await execute_step5_5(**polish_inputs)
             if step5_5_result is not None:
                 # ── §9.1 内容安全：Step5.5 输出逐条检测（违规→回退 Step5）──
                 step5_5_safe, step5_5_reason = await _check_messages_safety(

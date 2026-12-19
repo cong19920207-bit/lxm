@@ -131,7 +131,7 @@ class LLMClient:
         return choices[0].get("message", {}).get("content", "") if choices else ""
 
     async def chat_completion(self, prompt: str, *, model=None, thinking=None, reasoning_effort='default',
-                              web_search_enabled=False, timeout_sec=None):
+                              web_search_enabled=False, timeout_sec=None, single_attempt=False, before_send=None):
         """Return the provider envelope. Shared callers keep their original request shape."""
         body = self._build_body(prompt, stream=False)
         if model is not None:
@@ -143,7 +143,7 @@ class LLMClient:
         last_error: Exception | None = None
 
         # A search may already have executed when the response times out.
-        for attempt in range(1 if web_search_enabled else 1 + LLM_MAX_RETRIES):
+        for attempt in range(1 if web_search_enabled or single_attempt else 1 + LLM_MAX_RETRIES):
             if attempt > 0:
                 delay = LLM_RETRY_BASE_DELAY * attempt
                 logger.warning(
@@ -156,9 +156,12 @@ class LLMClient:
             start_time = time.monotonic()
             try:
                 client = await self._get_client()
+                url, headers = f"{get_volc_endpoint()}/chat/completions", self._build_headers()
+                if before_send is not None:
+                    before_send()
                 response = await client.post(
-                    f"{get_volc_endpoint()}/chat/completions",
-                    headers=self._build_headers(),
+                    url,
+                    headers=headers,
                     json=body,
                     timeout=effective_timeout,
                 )
