@@ -631,7 +631,10 @@ async def chat_send(
 ):
     from backend.services import chat_lifecycle as life
     try:
-        attribution = {"visitor_reference": req.visitor_reference} if req.visitor_reference else {}
+        from backend.services.chat_voice_origin import H5Submission
+        attribution = {"submission_origin": H5Submission(user_id,req.client_message_id)}
+        if req.visitor_reference:
+            attribution["visitor_reference"] = req.visitor_reference
         if req.voice_draft_id:
             attribution["voice_draft_id"] = req.voice_draft_id
         admission=await chat_service.submit(user_id,db,'send',req.client_message_id,_execute_llm_bundle,content=req.content,**attribution)

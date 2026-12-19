@@ -25,7 +25,8 @@ from tests.chat_voice_support import isolated_db, seed_legacy, migrate
 from tests.test_chat_voice_storage import Bucket
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("CHAT_VOICE_MYSQL") != "1", reason="isolated MySQL opt in")]
-REVISIONS = ("v11b_chat_voice_001", "v11c_chat_listening_001", "v11d_chat_draft_001", "v11e_chat_intent_001", "v11f_chat_group_001")
+REVISIONS = ("v11b_chat_voice_001", "v11c_chat_listening_001", "v11d_chat_draft_001", "v11e_chat_intent_001",
+             "v11f_chat_group_001", "v11g_chat_origin_001")
 
 
 @pytest_asyncio.fixture
@@ -432,8 +433,10 @@ async def test_migration_keeps_current_group_and_window(case):
                                expires_at=datetime.utcnow()+timedelta(minutes=1),accepted_count=1))
     async with sessions() as db:
         conn=await db.connection()
-        await conn.run_sync(migrate,REVISIONS[-1],"downgrade")
-        await conn.run_sync(migrate,REVISIONS[-1])
+        for rev in reversed(REVISIONS[4:]):
+            await conn.run_sync(migrate,rev,"downgrade")
+        for rev in REVISIONS[4:]:
+            await conn.run_sync(migrate,rev)
         await db.commit()
     async with sessions() as db:
         _, schema = await MemoryResetService(sessions,"isolated:voice",b"v"*32)._schema(db)
@@ -556,3 +559,59 @@ async def test_retry_terminal_or_b_before_retry(case,order):
     assert (await send(case,"a",content="只发语音说晚安")).repeated
     await success(case,await running(case,b))
     assert not (await eligibility(case))["can_resend"]
+
+
+async def test_interaction_binding_and_mixed_origins(case,monkeypatch):
+    from backend.services.chat_voice_origin import H5Submission, admission_origin, author_reason, group_origins
+    from backend.models import ChatGroupAttempt
+    from backend.schemas.open_chat import OpenChatSendRequest
+    sessions, _, client = case
+    async def controlled_stream(*args):
+        yield "data: {}\n\n"
+    monkeypatch.setattr(chat,"_sse_chat_wait_bundle",controlled_stream)
+    body = "两小时别发语音"
+    for _ in range(2):
+        resp = await client.post("/api/chat/send",json={"content":body,"client_message_id":"h"})
+        assert resp.headers["content-type"].startswith("text/event-stream")
+    assert runtime.dispatch.call_count == 1
+    first = runtime.dispatch.call_args.args[1]
+    raw = OpenChatSendRequest.model_validate({"content":"恢复","is_owner":True,"origin":"h5_interactive"})
+    assert raw.model_dump()=={"content":"恢复"}
+    opened = await send(case,"o",content=raw.content,channel="open")
+    assert not opened.repeated
+    assert (await send(case,"o",content=raw.content,channel="h5")).repeated
+    assert (await client.post("/api/chat/send",json={"content":"x","is_owner":True})).status_code==422
+    quoted = "用语音读出『不要发语音』"
+    await client.post("/api/chat/send",json={"content":quoted,"client_message_id":"q"})
+    current = runtime.dispatch.call_args.args[1]
+    async with sessions() as db:
+        assert await group_origins(db,2,current) == {}
+        assert await group_origins(db,1,first) == {}
+        origins = list((await group_origins(db,1,current)).values())
+        assert [x.reason for x in origins] == ["verified","open_key_only","verified"]
+        assert [x.fresh for x in origins] == [False,False,True]
+        h,o,q = origins
+        assert (h.user_id,h.order,h.original_generation_id)==(1,1,first)
+        assert h.accepted_at == (await db.get(ChatGeneration,first)).accepted_at
+        verified, reason = h.evidence(body,0,len(body))
+        assert reason=="verified" and verified.order == 1 and verified.message_id==h.message_id
+        assert h.evidence(body+"x",0,2)==(None,"message_mismatch")
+        assert o.evidence("恢复",0,2)==(None,"open_key_only")
+        assert q.evidence(quoted,quoted.index("不"),len(quoted)-1)==(None,"quotation")
+        for kind in ("system","reported","automation","history","replay"):
+            assert h.evidence(body,0,2,kind=kind)==(None,kind)
+        assert (await db.get(ChatGroupAttempt,opened.generation_id)).origin=="open_key_only"
+    assert admission_origin(1,"send","open","o",H5Submission(1,"o"))=="open_key_only"
+    assert admission_origin(1,"send","internal","h",None)=="non_interactive"
+    assert admission_origin(1,"send","h5","h",H5Submission(2,"h"))=="unverified"
+    assert admission_origin(1,"send","h5","h",H5Submission(1,"other"))=="unverified"
+    # 受控正向样本仅验证独立来源判定，不为真实 v1 入口注入本人凭据。
+    assert author_reason("open","open_interactive")=="verified"
+    assert author_reason("open","h5_interactive")=="open_key_only"
+    await terminate(case,life.Admission(current,"q","send",False))
+    r=await retry(case,"again",await eligibility(case))
+    async with sessions() as db:
+        assert (await db.get(ChatGroupAttempt,r.generation_id)).origin=="retry_reference"
+        original=(await group_origins(db,1,r.generation_id)).values()
+        assert len(original)==3 and all(not item.fresh for item in original)
+        assert [x.accepted_at for x in original]==[x.accepted_at for x in origins]

@@ -129,7 +129,8 @@ async def _terminal(db,us,gen,state,reason,now):
     await _message_terminal(db,gen,us.state_revision,now,state,reason)
     return True
 
-async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None,recording=None,retry_target=None):
+async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,
+                channel='h5',visitor_reference=None,recording=None,retry_target=None,submission_origin=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
     from backend.services import chat_groups as groups
     from backend.services.timeline_seq_service import allocate_sort_seq
@@ -178,7 +179,9 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             state='pending',phase='admitted',state_revision=us.state_revision,dispatch_state='pending',
             next_dispatch_at=now+timedelta(milliseconds=max(1,get_chat_debounce_ms()) if operation=='send' else 0))
         db.add(gen);await db.flush();us.current_generation_id=generation_id
-        groups.record_attempt(db,gen,prior,rows,operation,channel,join=join_group)
+        from backend.services.chat_voice_origin import admission_origin
+        origin = admission_origin(user_id,operation,channel,request_id if client_key_present else None,submission_origin)
+        groups.record_attempt(db,gen,prior,rows,operation,channel,join=join_group,origin=origin)
         targets=[row] if operation=='send' else rows
         if operation == 'send':
             identity.bind(db, intent, draft, row, generation_id, now)

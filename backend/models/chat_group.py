@@ -19,6 +19,7 @@ class ChatGroupAttempt(Base):
     anchor_sort_seq: Mapped[int] = mapped_column(U64)
     operation: Mapped[str] = mapped_column(ascii_string(8))
     channel: Mapped[str] = mapped_column(ascii_string(12))
+    origin: Mapped[str] = mapped_column(ascii_string(32), server_default="unverified")
     trigger_message_id: Mapped[int | None]
     previous_generation_id: Mapped[str | None] = mapped_column(UUID)
     closed_by_generation_id: Mapped[str | None] = mapped_column(UUID)

@@ -261,7 +261,7 @@ async def _reset_proactive_times(user_id: int) -> None:
 
 
 async def submit(user_id, db, operation, request_id, run_bundle, *, content=None, channel='h5', visitor_reference=None,
-                 voice_draft_id=None, retry_target=None):
+                 voice_draft_id=None, retry_target=None, submission_origin=None):
     from backend.services import chat_lifecycle as life
     from backend.services import chat_send_identity
     if voice_draft_id and (not request_id or operation != "send" or content is not None or channel != "h5"):
@@ -294,6 +294,8 @@ async def submit(user_id, db, operation, request_id, run_bundle, *, content=None
         identity = {"recording": recording}
     safety = {}
     if operation == 'send':
+        if submission_origin is not None:
+            identity["submission_origin"] = submission_origin
         safety = await check_content_safety(content)
         if not safety['ok']:raise life.AdmissionError(safety['code'])
     admission = await life.admit(db,user_id,operation,request_id,content=safety.get('content'),
