@@ -54,11 +54,13 @@
       panel.hidden = false
       panel.classList.toggle('chat-cancel-zone', s.inside)
       const seconds = Math.floor(s.samples / RATE)
-      clock.textContent = s.started ? '00:' + String(seconds).padStart(2,'0') : '准备中'
+      const time = s.started ? '00:' + String(seconds).padStart(2,'0') : '准备中'
+      if (clock.textContent !== time) clock.textContent = time
       remaining.hidden = seconds < 50
       if (seconds >= 50) remaining.textContent = '还剩 ' + (60 - seconds) + ' 秒'
-      text.textContent = s.inside ? '松开取消，滑回可继续' :
-        s.started ? '松开发送，上滑后松手取消' : (s.stage || '正在检查录音权限') + '，松开取消'
+      const hint = s.inside ? '松开取消，滑回可继续' :
+        s.started ? '松开发送，上滑后松手取消' : '计时开始后说话，松开取消'
+      if (text.textContent !== hint) text.textContent = hint
       if (!block) return
       let peak = 0
       for (const n of block) peak = Math.max(peak, Math.abs(n))
@@ -326,8 +328,6 @@
         const audio = s.audio = audioContext()
         const enabled = await refresh(true)
         if (!waiting() || !enabled) { cancelled(s,'当前无法录音，仍可打字'); return }
-        s.stage = '正在启动麦克风'
-        panel.paint(s)
         const stream = await mic()
         if (!waiting()) { stop(stream); cancelled(s); return }
         s.stream = stream
@@ -345,8 +345,6 @@
           try {
             s.track.onunmute = null
             if (s.track.readyState!=='live') throw new Error('ended')
-            s.stage = '正在等待声音'
-            panel.paint(s)
             s.pcm = new Int16Array(LIMIT)
             s.source = audio.createMediaStreamSource(stream)
             s.node = new AudioWorkletNode(audio,'chat-voice-input',{numberOfInputs:1,numberOfOutputs:0})
@@ -401,6 +399,11 @@
       dismiss()
     }
     const rules = new AbortController(), options={signal:rules.signal}
+    // 只在按住说话按钮上接管单指手势。明确取消原生触摸动作，让浏览器及时处理
+    // 已返回的能力检查。录音仍只由 pointerdown 启动，避免一次触摸开两次麦。
+    hold.addEventListener('touchstart', event => {
+      if (event.cancelable && event.touches.length === 1) event.preventDefault()
+    }, {signal:rules.signal, passive:false})
     hold.addEventListener('pointerdown',begin,options)
     hold.addEventListener('pointermove',move,options)
     hold.addEventListener('pointerup',up,options)

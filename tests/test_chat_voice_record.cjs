@@ -9,6 +9,8 @@ function simulate(nativeAudio = false) {
   const sim = window.sim = {live:0, requests:0, sockets:[], nodes:0, contexts:0, inputRate:16000}
   const fetch = window.fetch.bind(window)
   window.fetch=async (url,options)=>{
+    if(sim.delayCheck && String(url).endsWith('/voice/capabilities'))
+      await new Promise(resolve=>sim.resumeCheck=resolve)
     if(sim.delayDraft && String(url).endsWith('/voice/drafts') && options?.method==='POST')
       await new Promise(resolve=>sim.createDraft=resolve)
     return fetch(url,options)
@@ -367,6 +369,13 @@ async function touch(entry,shared) {
 async function mobileStartup(entry,shared) {
   const {page,context}=await shared.open(entry,{touch:true,initialize:'('+simulate.toString()+')();\n'+processor})
   try {
+    await page.evaluate(()=>{
+      sim.touches=[]
+      document.addEventListener('touchstart',event=>{
+        if (event.target.closest('.chat-voice-hold,.chat-voice-mode'))
+          sim.touches.push([!!event.target.closest('.chat-voice-hold'),event.defaultPrevented])
+      },{passive:true})
+    })
     await page.locator('.chat-voice-mode').tap()
     await page.locator('.chat-mic-notice').getByText('继续',{exact:true}).tap()
     await page.locator('.chat-mic-notice').waitFor({state:'hidden'})
@@ -381,6 +390,8 @@ async function mobileStartup(entry,shared) {
     await page.evaluate(()=>sim.muted=true)
     await press(true)
     await page.waitForFunction(()=>!!sim.track.onunmute)
+    // Only the hold button consumes native touch gestures. No emulated click or scroll wait.
+    assert.deepEqual(await page.evaluate(()=>sim.touches),[[false,false],[true,true]])
     assert.deepEqual(await page.evaluate(()=>[sim.nodes,sim.sockets.length]),[0,0])
     await press(false)
     await page.waitForFunction(()=>!sim.live && !sim.contexts)
@@ -399,8 +410,21 @@ async function mobileStartup(entry,shared) {
     await page.locator('.chat-voice-mode').tap()
     await page.waitForFunction(()=>!sim.contexts && !sim.live)
     assert.equal(await page.locator('.chat-recording-local').count(),2)
-    console.log(entry,'muted startup, immediate release, reuse without live microphone and keyboard cleanup passed')
-  } finally {await context.close()}
+    // A fast gesture must still check the current server switch before acquiring the microphone.
+    await page.locator('.chat-voice-mode').tap()
+    const calls=await page.evaluate(()=>{sim.delayCheck=true;return sim.requests})
+    await press(true)
+    await page.waitForFunction(()=>!!sim.resumeCheck)
+    assert.equal(await page.locator('.chat-capture-clock b').innerText(),'准备中')
+    assert.equal(await page.evaluate(()=>sim.requests),calls)
+    shared.state.cap.can_record=false
+    await page.evaluate(()=>sim.resumeCheck())
+    await hold.waitFor({state:'hidden'})
+    await press(false)
+    await page.waitForFunction(()=>!sim.contexts && !sim.live)
+    assert.deepEqual(await page.evaluate(()=>[sim.requests,sim.nodes,sim.sockets.length]),[calls,2,2])
+    console.log(entry,'immediate touch handling, muted startup, release, mic-free reuse, keyboard cleanup and fresh permission gate passed')
+  } finally {shared.state.cap.can_record=true;await context.close()}
 }
 
 async function main() {
