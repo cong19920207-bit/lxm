@@ -9,7 +9,7 @@
   const labels = {
     waiting:'等待发送', uploading:'发送中', preparing:'发送中', submitted:'发送中',
     exhausted:'仍在确认发送结果', abandoning:'放弃处理中', abandoned:'已放弃发送',
-    failed:'发送失败', rerecord:'录音已失效，请重新录制', paused:'待本人确认'
+    failed:'发送失败', rejected:'请修改内容后重新发送', rerecord:'录音已失效，请重新录制', paused:'待本人确认'
   }
   const uncertain = '暂时无法确认是否已发送，请稍后再次核实'
   // 路由卸载后，已经松手的录音继续等待原连接。回到聊天页时由新页面接手。
@@ -22,7 +22,7 @@
   function mount({current, tracker, request, append, submit, scroll, ready, notify, verifyCapacity, timing}) {
     let owner=null, paused=false, entries=[], dialog=null
     const valid = item => owner && owner===current() && entries.includes(item)
-    const head = () => entries.find(i=>!['failed','rerecord','abandoned'].includes(i.state))
+    const head = () => entries.find(i=>!['failed','rejected','rerecord','abandoned'].includes(i.state))
     const byId = id => entries.find(i=>i.id===id)
     const persist = () => {
       if (!owner) return false
@@ -126,7 +126,7 @@
           if (Date.now()>=i.until) add('放弃本次发送',()=>confirmAbandon(i))
         }
         if (mode==='failed' && (i.duration || i.content)) add('重试发送',()=>retry(i))
-        if (['paused','waiting','rerecord','failed'].includes(mode)) add('取消',()=>cancel(i))
+        if (['paused','waiting','rerecord','rejected','failed'].includes(mode)) add('取消',()=>cancel(i))
         if (mode==='abandoned') add('移除',()=>cancel(i))
       }
     }
@@ -201,7 +201,9 @@
         if (Date.now()>=item.until) paused=true
         finishRecord(item)
       }
-      item.state=permanent?'rerecord':'failed'
+      item.state=permanent?(item.duration?'rerecord':'rejected'):'failed'
+      // 不可原样重试的文字仅在当前页展示错误，不把已经拒绝的正文保存成待发草稿。
+      if (item.state==='rejected') item.content=null
       item.detail=detail
       if (permanent) { item.clip?.discard?.();item.clip=null }
       pump()
@@ -422,7 +424,7 @@
           if (!record || record.exhausted || item.abandoning || Date.now()>=i.until) item.state='exhausted'
           if (!record) { item.detail=uncertain;item.abandoning=true }
           if (item.abandoning) void adjudicate(item,false)
-        } else if (!['abandoned','rerecord'].includes(item.state)) {
+        } else if (!['abandoned','rerecord','rejected'].includes(item.state)) {
           if (item.state!=='failed') item.state='waiting'
           paused=true
           if (item.duration) armExpiry(item)

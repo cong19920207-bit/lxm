@@ -111,7 +111,8 @@ cases.s01=async ({page,state,$,open,input,shot,list})=>{
   state.rows.at(-1).content='走过熟悉的街道，今天又有新的发现。'.repeat(6);
   await open();
   await input.fill('我还多加了两勺！');
-  assert.equal(await $('.input-area button').count(),1);
+  assert.deepEqual(await $('.input-area button:visible').evaluateAll(buttons=>buttons.map(b=>b.id)),['send-btn']);
+  assert.equal(await $('.input-area .chat-voice-mode[hidden],.input-area .chat-voice-hold[hidden]').count(),2);
   for (const [width,height] of [[390,844],[320,476],[844,390]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(compact=>{
@@ -427,8 +428,22 @@ cases.s07=async ({page,open,state,input,send,$})=>{
     if(next) await input.fill(next);
     const message=index%3===0?'请稍候':undefined;
     current.res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({code,message}));
-    await until(()=>seen.length===index+1);assert.equal(seen[index],message||'请求未被接受');
+    // v1.7 §7.2 keeps a local rejected bubble until cancellation or successful manual retry.
+    const local=$('.msg-row.user[data-request-id]:not([data-message-id])');
+    const status=local.locator('.chat-queue-state');
+    await status.getByRole('button',{name:'取消'}).waitFor();
+    assert.equal(await status.evaluate(el=>el.firstChild.textContent),message||'请求未被接受');
+    const permanent=[10100,10101,10109].includes(code);
+    assert.equal(await status.getByText('重试发送').count(),permanent?0:1);
+    assert.equal(await local.getAttribute('data-queue'),permanent?'rejected':'failed');
+    const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('chat_send_queue:v1')).items);
+    assert.equal(saved.length,1);
+    assert.equal(saved[0].id,current.body.client_message_id);
+    assert.equal(saved[0].content,permanent?null:'这一次');
+    assert.equal(await $('.thinking-bubble,.msg-bang').count(),0);
+    assert.equal(await $('.msg-row[data-message-id]').count(),1);
     assert.equal(await input.inputValue(),next);
+    await status.getByRole('button',{name:'取消'}).click();
     assert.equal(await $('.msg-row').count(),1);
     assert.equal(await $('.msg-row').getAttribute('data-message-id'),'1');
     state.checks.push({code,newInput:!!next,remaining:1,fallback:!message});
@@ -441,9 +456,12 @@ cases.s07=async ({page,open,state,input,send,$})=>{
       current.res.writeHead(200,{'Content-Type':'text/event-stream'});
       current.res.write(': connected\n\n',()=>current.res.destroy());
     }
-    else json(current.res,{admission_state:'accepted'},10100);
+    else json(current.res,{operation:'send',request_id:current.body.client_message_id,
+      admission_state:'accepted',processing_state:'unverified',state_revision:'5',
+      source_messages:[{source:'user',id:2,sort_seq:'2'}]},10100);
     await until(async()=>await $('.msg-sync-status').count()>0);
-    await wait(350);assert.equal(seen.length,6);
+    await wait(350);assert.equal(seen.length,0);
+    assert.equal(await $('.chat-queue-state button,.msg-bang').count(),0);
     assert.equal(await $('.msg-row.user').count(),kind==='lost'?3:2);
     state.checks.push({kind,rejections:0});
   }
@@ -512,7 +530,9 @@ cases.s09=async ({page,open,state,input,send,$,shot})=>{
       choices[id-1].click();choices[2-id].click();
     },id);
     await $('[data-message-id="4"]').waitFor();
-    assert.equal(resend.length,id);assert.deepEqual(Object.keys(resend.at(-1).body),['client_resend_id','group_id','group_version']);
+    assert.equal(resend.length,id);
+    assert.deepEqual(Object.keys(resend.at(-1).body).sort(),['client_resend_id','group_id','group_version','voice_capability']);
+    assert.deepEqual(resend.at(-1).body.voice_capability,{version:1,can_play:false});
     assert.equal(resend.at(-1).body.group_id,'group-a');assert.equal(resend.at(-1).body.group_version,'12');
     assert.equal(resend.at(-1).key,resend.at(-1).body.client_resend_id);
     assert.deepEqual(await ids(),before);assert.equal(await input.inputValue(),'新的草稿');
