@@ -8,6 +8,7 @@ from backend.services.chat_voice_arrangement import _confirm, Rejected
 from backend.services.chat_voice_history import still_readable
 from backend.services.chat_voice_reply import TECHNICAL
 from backend.services.chat_voice_targets import matches_positions
+from backend.services.chat_voice_timing import mark
 
 log = logging.getLogger(__name__)
 FALLBACK = TECHNICAL | {"provider_error","timeout_unknown","missing_end","invalid_response",
@@ -153,6 +154,8 @@ class Delivery:
         a = self.attempt
         details, linked = [], set()
         for position,(m,entry) in enumerate(zip(messages,rows,strict=True),1):
+            if m.reason:
+                mark(f"fallback_{position}")
             if m.type=="voice":
                 clip = m.clip
                 db.add(ChatVoiceMessage(user_id=row.user_id,conversation_id=entry.id,

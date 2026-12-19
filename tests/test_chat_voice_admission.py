@@ -27,7 +27,7 @@ from tests.test_chat_voice_storage import Bucket
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("CHAT_VOICE_MYSQL") != "1", reason="isolated MySQL opt in")]
 REVISIONS = ("v11b_chat_voice_001", "v11c_chat_listening_001", "v11d_chat_draft_001", "v11e_chat_intent_001",
              "v11f_chat_group_001", "v11g_chat_origin_001", "v11h_chat_playback_001",
-             "v11i_chat_delivery_001", "v11j_chat_view_001")
+             "v11i_chat_delivery_001", "v11j_chat_view_001", "v11k_chat_timing_001")
 
 
 @pytest_asyncio.fixture

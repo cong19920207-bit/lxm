@@ -691,6 +691,7 @@
   <script src="/static/js/voice-call-cards.js"></script>
   <script src="/static/js/chat-submissions.js"></script>
   <script src="/static/js/chat-send-queue.js"></script>
+  <script src="/static/js/chat-reply-timing.js"></script>
   <script src="/static/js/chat-voice-activity.js"></script>
   <script src="/static/js/chat-voice-messages.js"></script>
   <script src="/static/js/chat-voice-recorder.js"></script>
@@ -1063,6 +1064,7 @@
         row.dataset.messageSource === source && (row.dataset.messageId || row.dataset.callId) === String(id)) || null
     }
     function markChatUnverified(record) {
+      replyTiming.unknown(record)
       sendQueue.unknown(record)
       record.observationUnknown=true
       const rows = [...document.querySelectorAll('#chat-messages .msg-row.user')].filter(row =>
@@ -1078,6 +1080,7 @@
       })
     }
     function applyChatStatus(record, status) {
+      if (status.processing_state==='success') record.receivedAt=replyTiming.stamp()
       sendQueue.update(record,status)
       chatStatusEpoch++
       const revision = status.state_revision
@@ -1147,6 +1150,7 @@
         if (follow) scrollToBottom()
         if (status.result.emotion && status.result.emotion.label) updateChatBackgroundEmotion(status.result.emotion.label)
       }
+      replyTiming.observe(record,status)
     }
     const chatSubmissions = new ChatSubmissions.Reconciler({
       user:currentChatUser,
@@ -1232,9 +1236,12 @@
               })
             if (stale) continue
             if (data.type==='delta') {
+              const first=(!data.message_index && data.content?.trim())
+              if (first) replyTiming.text(record,effective)
               const list = document.getElementById('chat-messages')
               const follow = ChatUnreadView.atBottom(list)
               aiBubble.appendTextAt(Number.isInteger(data.message_index)?data.message_index:0,data.content || '',data.completed_message)
+              if (first) replyTiming.showedText(record)
               if (follow) scrollToBottom()
             } else if (data.type==='done') {
               terminal=chatSubmissions.apply(record,{...identity,...data,admission_state:'accepted',processing_state:'success',
@@ -1269,6 +1276,7 @@
         else alert('无法保存请求标识，请检查浏览器存储后再试')
         return
       }
+      replyTiming.start(record,item)
       if (userRow) userRow.dataset.requestId=id
       if (button) button.disabled=true
       const aiBubble=appendAIThinkingBubble();record.bubble=aiBubble;scrollToBottom()
@@ -1319,6 +1327,7 @@
       }
     }
     async function handleSend() {
+      const pressedAt=replyTiming.stamp()
       if (!isChatAuthenticated()) { openChatLoginModal();return }
       const input=document.getElementById('msg-input'),content=input.value.trim()
       if (!content) return
@@ -1334,7 +1343,7 @@
         alert('聊天连接准备中，请稍后再试')
         return
       }
-      if (!sendQueue.enqueue(content)) return
+      if (!sendQueue.enqueue(content,null,pressedAt)) return
       lastSendOrResendAt=now
       unreadView?.onSend()
       input.value='';input.style.height='auto';updateSendBtn();clearDraft()
@@ -1616,6 +1625,7 @@
     }
 
     function resetPrivateChatUi(options = {}) {
+      replyTiming.reset()
       voiceMessages.reset()
       chatUiEpoch++
       stopChatObservation()
@@ -1656,12 +1666,22 @@
       syncChatBottomPadding()
     }
 
+    const replyTiming = window.ChatReplyTiming.mount({
+      current:currentChatUser, findRow:findChatMessageRow,
+      post:async data=>{
+        const response=await fetch(API_BASE+'/api/chat/voice/timing',{
+          method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000),
+          headers:{Authorization:'Bearer '+localStorage.getItem('token'),'Content-Type':'application/json'},body:JSON.stringify(data)
+        })
+        if (response.ok && data.kind==='clock') return response.json()
+      }
+    })
     const chatAudio = window.ChatVoiceActivity.mount({
       audio:()=>window.BgmPage?.getCurrent(), current:currentChatUser,
       stopPlayback:()=>voiceMessages.stop(), stopRecording:()=>voiceInput.interrupt()
     })
     const voiceMessages = window.ChatVoiceMessages.mount({
-      activity:chatAudio.play,
+      activity:chatAudio.play, metric:replyTiming.metric,
       list:document.getElementById('chat-messages'), current:currentChatUser, refresh:refreshChatResendEligibility,
       request:(method,path)=>request(method,path,undefined,chatSilentAuthOptions()),
       download:(path,signal,ticket)=>fetch(API_BASE+path,{
@@ -1670,7 +1690,7 @@
       })
     })
     const sendQueue = window.ChatSendQueue.mount({
-      current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady,
+      current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady, timing:replyTiming,
       append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
       verifyCapacity:refreshChatResendEligibility,
       request:(method,path,body,signal)=>request(method,path,body,{...chatSilentAuthOptions(),signal}),

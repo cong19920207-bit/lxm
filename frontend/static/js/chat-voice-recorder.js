@@ -253,7 +253,8 @@
       capture = null
       panel.paint(null)
       const ready = new Promise(resolve => { s.complete = resolve })
-      s.item = {client_message_id:s.id, voice_draft_id:s.did || null, duration_ms:Math.ceil(count * 1000 / RATE), ready}
+      s.item = {client_message_id:s.id, voice_draft_id:s.did || null, duration_ms:Math.ceil(count * 1000 / RATE), ready,
+        releasedAt:s.releasedAt ?? Math.round(performance.now()), limit:!s.released}
       watch(s)
       intent(s.item)
       if (s.done) return
@@ -437,6 +438,7 @@
       if (s.done) return
       if (!s.node || !s.started || s.inside) { cancelled(s); return }
       s.released = true
+      s.releasedAt = Math.round(performance.now())
       clearTimeout(s.timer)
       s.timer = setTimeout(()=>cancelled(s,'录音不完整，请重新录制'),2000)
       s.node.port.postMessage('finish')

@@ -26,3 +26,4 @@ class ChatGroupAttempt(Base):
     requirement: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     playback: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     delivery: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    timing: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))

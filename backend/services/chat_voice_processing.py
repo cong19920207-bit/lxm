@@ -7,6 +7,7 @@ import httpx
 
 from backend.models import ChatGroupAttempt
 from backend.services import chat_lifecycle as life, step5_5_service as text_service
+from backend.services.chat_voice_timing import mark
 from backend.utils.llm_client import llm_client
 
 
@@ -45,6 +46,7 @@ async def dispatch(checked, permission, deadline, build, *, client=llm_client, c
     path, calls = "skip", 0
     def sending():
         nonlocal calls
+        mark("processing_start")
         calls += 1
 
     try:
@@ -111,6 +113,10 @@ async def run(sessions,handle,checked,permission,build):
     async def reserve(path):
         await record(sessions,handle,permission,{"path":path,"reason":"reserved","calls":None},reserve=True)
     outcome = await dispatch(checked,permission,handle.deadline_at,build,reserve=reserve)
+    if outcome.calls:
+        mark("processing_end")
+    else:
+        mark("processing_skipped", outcome.reason)
     await record(sessions,handle,permission,outcome.record())
     return outcome
 

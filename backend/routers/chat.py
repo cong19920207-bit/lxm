@@ -27,6 +27,7 @@ from backend.constants import (
 from backend.services import chat_service
 from backend.routers.chat_unread import inbox_router
 from backend.services.chat_client_timing import CLIENT_TIMING
+from backend.services import chat_voice_timing as wait_time
 from backend.services.timeline_read_service import get_timeline
 from backend.database import async_session_maker, get_db
 from backend.models.conversation_log import ConversationLog
@@ -297,6 +298,8 @@ async def _execute_llm_bundle(user_id: int, generation_id: str) -> None:
         scope = execution.set((handle.generation_id, handle.reply_version[1]))
         worker=asyncio.current_task()
         pulse=asyncio.create_task(heartbeat(handle,worker))
+        stages = {}
+        timing_token = wait_time.trace.set(stages)
         try:
             async with asyncio.timeout(max(0,(handle.deadline_at-datetime.utcnow()).total_seconds())):
                 await _run_owned_bundle(handle)
@@ -309,6 +312,8 @@ async def _execute_llm_bundle(user_id: int, generation_id: str) -> None:
             await life.reconcile(user_id,generation_id)
             logger.warning('chat generation failed user=%s generation=%s reason=%s',user_id,generation_id,reason)
         finally:
+            wait_time.trace.reset(timing_token)
+            wait_time.submit_server(async_session_maker, user_id, generation_id, stages)
             execution.reset(scope)
             pulse.cancel()
             with suppress(asyncio.CancelledError):await pulse
@@ -350,6 +355,7 @@ async def _run_owned_bundle(handle) -> None:
     from backend.models.chat_lifecycle import ChatGenerationMessage
     from backend.services.chat_memory_pipeline import build_main_prompt,call_main_model,check_chat_owner,read_main_context
     user_id=handle.user_id
+    wait_time.mark("pack_start")
     async with async_session_maker() as db:
             members = (await db.execute(select(ConversationLog, ChatGenerationMessage.ordinal, ChatGenerationMessage.in_prompt)
                 .join(ChatGenerationMessage, ChatGenerationMessage.conversation_id == ConversationLog.id)
@@ -365,19 +371,29 @@ async def _run_owned_bundle(handle) -> None:
             await db.commit()
             if not await life.renew(handle,remote=True):
                 raise life.LostOwnership()
+            wait_time.mark("pack_end")
+            wait_time.mark("context_start")
             raw_context = await read_main_context(handle,current_messages=current_messages,
                                                   current_message_ids=member_ids,current_refs=refs)
             round_context = raw_context.round_context
             _persona_text = raw_context.persona.text
+            wait_time.mark("context_end")
+            wait_time.mark("prompt_start")
             prepared = await build_main_prompt(handle,raw_context=raw_context)
+            wait_time.mark("prompt_end")
             await check_chat_owner(handle)
             from backend.services.chat_voice_reply import Checked
             from backend.services.chat_voice_decision import authorize
-            output = await call_main_model(prepared,handle.owner)
+            wait_time.mark("main_start")
+            try:
+                output = await call_main_model(prepared,handle.owner)
+            finally:
+                wait_time.mark("main_end")
             checked = output if isinstance(output,Checked) else None
             decision = None
             step5_result = checked.business if checked else output
             if step5_result is None:
+                wait_time.mark("validation", "invalid")
                 if checked:
                     await authorize(async_session_maker, handle, prepared[0].voice_plan, checked, safe=False)
                 await life.fail(handle,'llm_failed')
@@ -391,6 +407,8 @@ async def _run_owned_bundle(handle) -> None:
             step5_msgs_safe, step5_msgs_reason = await _check_messages_safety(
                 step5_result.messages
             )
+            wait_time.mark("validation", "passed" if step5_msgs_safe else "blocked")
+            wait_time.mark("validation_end")
             if checked:
                 decision = await authorize(async_session_maker, handle, prepared[0].voice_plan,
                                            checked, safe=step5_msgs_safe)
@@ -515,6 +533,7 @@ async def _run_owned_bundle(handle) -> None:
                 except Exception:
                     logger.exception("Step6 入队失败(不影响主链): user_id=%d", user_id)
 
+            wait_time.mark("all_ready")
             await life.commit_success(handle,str(uuid.uuid4()),messages=final_messages,
                 emotion=emotion_data,round_id=round_id,on_success=register_success_effects,delivery=delivery)
 
@@ -595,6 +614,8 @@ async def _sse_chat_wait_bundle(
     message_count = len(saved or messages_raw)
 
     # CP2：首包携带 message_count + generation_id
+    if admission is not None and not admission.repeated and result.get("round_id"):
+        wait_time.submit_server(async_session_maker, user_id, generation_id, {"dispatch": life.iso(datetime.utcnow())})
     meta = json.dumps(
         {"type": "meta", "generation_id": generation_id, "message_count": message_count, **identity},
         ensure_ascii=False,

@@ -14,6 +14,7 @@ from backend.services.chat_voice_history import still_readable
 from backend.services.chat_voice_listening import read_listening
 from backend.services.chat_voice_storage import StoredAudio, VoiceStorage
 from backend.services.chat_voice_tts import ChatTTS
+from backend.services.chat_voice_timing import mark
 
 _CAN_DOWNGRADE = frozenset({"enhancement_unavailable","style_unsupported","silent","undecodable",
                             "invalid_format","incomplete_audio"})
@@ -190,6 +191,7 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
                 await attempt.meter(position,index,dict(outcome="not_sent",reason=reason))
                 return Clip(position,reason)
             model = EXPRESSIVE if item.speech_style in allowed.styles else STANDARD
+            mark(f"tts_{position}_{index}_start")
             try:
                 async with asyncio.timeout(remaining):
                     result = await client.synthesize(allowed,script,item.speech_style,timeout=remaining)
@@ -197,6 +199,8 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
                 reason = "timeout_unknown" if isinstance(exc,TimeoutError) else "authorization_lost"
                 await attempt.meter(position,index,dict(outcome=reason,model=model))
                 return Clip(position,reason)
+            finally:
+                mark(f"tts_{position}_{index}_end")
             reason = verified(result)
             await attempt.meter(position,index,usage_record(result))
             if reason=="safety_rejected":
@@ -213,6 +217,7 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
                 return Clip(position,"misread")
             try:
                 store = storage or VoiceStorage.configured(allowed.tts.environment)
+                mark(f"save_{position}_start")
                 ref = store.reserve("assistant",result.audio)
                 await attempt.reserve(position,ref)
                 if left()<=0:
@@ -226,6 +231,7 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
             except Exception:
                 # 预留对象的定位已持久化。清理须先核实正式引用，取消不代表上传一定停止。
                 return Clip(position,"storage_failed")
+            mark(f"save_{position}_ready")
             return Clip(position,"success",result.duration_ms,ref,model)
         raise AssertionError("unreachable")
 
@@ -240,6 +246,9 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
         results = [t.result() if t in done else Clip(n,"timeout_unknown")
                    for n,t in enumerate(work,1)]
         clips = tuple(ordered_limits(results))
+        for clip in clips:
+            if clip.reason not in ("success", "text"):
+                mark(f"fallback_{clip.position}")
         await attempt.seal(clips)
         return clips
     finally:

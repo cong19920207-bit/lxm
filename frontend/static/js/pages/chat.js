@@ -7,7 +7,7 @@ export async function mount(pageContext) {
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
   await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-voice-activity','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-reply-timing','chat-voice-activity','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -398,6 +398,7 @@ export async function mount(pageContext) {
         row.dataset.messageSource === source && (row.dataset.messageId || row.dataset.callId) === String(id)) || null
     }
     function markChatUnverified(record) {
+      replyTiming.unknown(record)
       sendQueue.unknown(record)
       record.observationUnknown=true
       const rows = [...root.querySelectorAll('#chat-messages .msg-row.user')].filter(row =>
@@ -413,6 +414,7 @@ export async function mount(pageContext) {
       })
     }
     function applyChatStatus(record, status) {
+      if (status.processing_state==='success') record.receivedAt=replyTiming.stamp()
       sendQueue.update(record,status)
       chatStatusEpoch++
       const revision = status.state_revision
@@ -482,6 +484,7 @@ export async function mount(pageContext) {
         if (follow) scrollToBottom()
         if (status.result.emotion && status.result.emotion.label) updateChatBackgroundEmotion(status.result.emotion.label)
       }
+      replyTiming.observe(record,status)
     }
     const chatSubmissions = new ChatSubmissions.Reconciler({
       user:currentChatUser,
@@ -569,9 +572,12 @@ export async function mount(pageContext) {
               })
             if (stale) continue
             if (data.type==='delta') {
+              const first=(!data.message_index && data.content?.trim())
+              if (first) replyTiming.text(record,effective)
               const list = byId('chat-messages')
               const follow = ChatUnreadView.atBottom(list)
               aiBubble.appendTextAt(Number.isInteger(data.message_index)?data.message_index:0,data.content || '',data.completed_message)
+              if (first) replyTiming.showedText(record)
               if (follow) scrollToBottom()
             } else if (data.type==='done') {
               terminal=chatSubmissions.apply(record,{...identity,...data,admission_state:'accepted',processing_state:'success',
@@ -606,6 +612,7 @@ export async function mount(pageContext) {
         else alert('无法保存请求标识，请检查浏览器存储后再试')
         return
       }
+      replyTiming.start(record,item)
       if (userRow) userRow.dataset.requestId=id
       if (button) button.disabled=true
       const aiBubble=appendAIThinkingBubble();record.bubble=aiBubble;scrollToBottom()
@@ -657,6 +664,7 @@ export async function mount(pageContext) {
       }
     }
     async function handleSend() {
+      const pressedAt=replyTiming.stamp()
       if (!isChatAuthenticated()) { openChatLoginModal();return }
       const input=byId('msg-input'),content=input.value.trim()
       if (!content) return
@@ -672,7 +680,7 @@ export async function mount(pageContext) {
         alert('聊天连接准备中，请稍后再试')
         return
       }
-      if (!sendQueue.enqueue(content)) return
+      if (!sendQueue.enqueue(content,null,pressedAt)) return
       lastSendOrResendAt=now
       unreadView?.onSend()
       input.value='';input.style.height='auto';updateSendBtn();clearDraft()
@@ -946,6 +954,7 @@ export async function mount(pageContext) {
     }
 
     function resetPrivateChatUi(options = {}) {
+      replyTiming.reset()
       voiceMessages.reset()
       chatUiEpoch++
       stopChatObservation()
@@ -985,12 +994,22 @@ export async function mount(pageContext) {
       syncChatBottomPadding()
     }
 
+    const replyTiming = window.ChatReplyTiming.mount({
+      current:currentChatUser, findRow:findChatMessageRow,
+      post:async data=>{
+        const response=await fetch(API_BASE+'/api/chat/voice/timing',{
+          method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000),
+          headers:{Authorization:'Bearer '+services.auth.readToken(),'Content-Type':'application/json'},body:JSON.stringify(data)
+        })
+        if (response.ok && data.kind==='clock') return response.json()
+      }
+    })
     const chatAudio = window.ChatVoiceActivity.mount({
       audio:()=>audioPage, current:currentChatUser,
       stopPlayback:()=>voiceMessages.stop(), stopRecording:()=>voiceInput.interrupt()
     })
     const voiceMessages = window.ChatVoiceMessages.mount({
-      activity:chatAudio.play,
+      activity:chatAudio.play, metric:replyTiming.metric,
       list:byId('chat-messages'), current:currentChatUser, refresh:refreshChatResendEligibility,
       request:(method,path)=>request(method,path,undefined,chatSilentAuthOptions()),
       download:(path,signal,ticket)=>fetch(API_BASE+path,{
@@ -999,7 +1018,7 @@ export async function mount(pageContext) {
       })
     })
     const sendQueue = window.ChatSendQueue.mount({
-      current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady,
+      current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady, timing:replyTiming,
       append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
       verifyCapacity:refreshChatResendEligibility,
       request:(method,path,body,signal)=>request(method,path,body,{...chatSilentAuthOptions(),signal}),
@@ -1191,7 +1210,7 @@ export async function mount(pageContext) {
         await response.body?.cancel()
       }
     })
-    chatAudio.destroy();voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
+    replyTiming.destroy();chatAudio.destroy();voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
     callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()
   },{priority:100});
   const audioPage=services.audio.attachPage(pageContext,'content');

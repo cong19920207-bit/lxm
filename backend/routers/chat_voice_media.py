@@ -14,6 +14,7 @@ from backend.services.chat_voice_capabilities import (
     ChatContext, browser_terminal, decide, load_published,
 )
 from backend.services.memory_business_guard import guard_business_write
+from backend.services import chat_lifecycle as life, chat_voice_timing as timing
 from backend.services.chat_voice_storage import (
     AccessDenied, AudioRevoked, InvalidRange, PRIVATE_HEADERS, StorageError, TicketExpired,
     VoiceAccess, VoiceStorage, authorized_message,
@@ -88,6 +89,24 @@ async def capabilities(request: Request, user_id: int = Depends(get_current_user
             return ApiResponse.ok(result)
         result.update(can_record=scope.can_record, can_reply=scope.can_reply)
     return ApiResponse.ok(result)
+
+
+@router.post("/timing")
+async def observe(event: timing.Observation | timing.Play | timing.Calibrate, request: Request,
+                  user_id: int = Depends(get_current_user)):
+    """与受理、用量和读听状态独立。响应中不返回任何聊天数据。"""
+    async with async_session_maker.begin() as db:
+        if isinstance(event, timing.Calibrate):
+            return ApiResponse.ok({"sampled_at": life.iso(await life.db_now(db))})
+        await guard_business_write(db)
+        if isinstance(event, timing.Play):
+            saved = await timing.save_play(db, user_id, event)
+        else:
+            terminal = browser_terminal(request.headers.get("user-agent", ""))
+            saved = await timing.save_reply(db, user_id, event, terminal)
+        if not saved:
+            raise HTTPException(404, "未找到匹配的消息")
+    return ApiResponse.ok({"observed": True})
 
 
 @router.get("/{audio_id}/play")

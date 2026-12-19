@@ -19,7 +19,7 @@
     try { sessionStorage.removeItem(storageKey) } catch (_) {}
   }
 
-  function mount({current, tracker, request, append, submit, scroll, ready, notify, verifyCapacity}) {
+  function mount({current, tracker, request, append, submit, scroll, ready, notify, verifyCapacity, timing}) {
     let owner=null, paused=false, entries=[], dialog=null
     const valid = item => owner && owner===current() && entries.includes(item)
     const head = () => entries.find(i=>!['failed','rerecord','abandoned'].includes(i.state))
@@ -61,6 +61,7 @@
     }
     function cancel(item) {
       if (!valid(item) || item.sent) return
+      timing?.queue(item,'cancel')
       if (item.did && item.state!=='abandoned') void request('DELETE',draftPath(item.did)).catch(()=>{})
       forget(item)
       if (!head()) paused=false
@@ -98,6 +99,7 @@
           node.append(state)
         }
         const mode=paused && i.state==='waiting' ? 'paused' : i.state
+        if (mode==='paused') timing?.queue(i,'pause')
         i.row.dataset.queue=mode
         const add=(text,fn)=>{
           const button=document.createElement('button')
@@ -113,6 +115,7 @@
         if (mode==='paused') {
           if (i===first) add('继续发送',()=>{
             if (head()!==i || !paused || !tracker.active()) return
+            entries.forEach(item=>timing?.queue(item,'resume'))
             paused=false
             pump()
           })
@@ -193,6 +196,7 @@
     }
     function failed(item,detail,permanent=false) {
       if (!valid(item)) return
+      timing?.queue(item,'failed')
       if (item.sent) {
         if (Date.now()>=item.until) paused=true
         finishRecord(item)
@@ -238,6 +242,7 @@
     }
     function retry(item) {
       if (item.state!=='failed' || !tracker.active()) return
+      timing?.action(item,'retry_send')
       entries=entries.filter(i=>i!==item)
       entries.push(item)
       ChatTimeRows.remove(item.row)
@@ -322,7 +327,7 @@
       item.timer=setTimeout(()=>completed(null),Math.max(0,item.at+10000-Date.now()))
       clip.ready.then(completed,()=>completed(null))
     }
-    function enqueue(content,clip) {
+    function enqueue(content,clip,pressedAt) {
       if (!ready() || owner!==current() || !owner) {
         clip?.discard?.()
         notify('聊天连接准备中，请稍后再试')
@@ -330,6 +335,7 @@
       }
       const item=create({id:clip?.client_message_id || identifier(),at:Date.now(),content,
         state:'waiting',clip,duration:clip?.duration_ms,did:clip?.voice_draft_id,pending:Boolean(clip)})
+      timing?.action(item,clip ? (clip.limit?'limit':'release') : 'text',clip?.releasedAt ?? pressedAt)
       if (!tracker.active()) paused=true
       if (clip) watchClip(item,clip)
       pump()
