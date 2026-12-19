@@ -2,7 +2,12 @@
 # 对话模块的 Pydantic 请求/响应模型
 
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class PrepareSendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    voice_draft_id: str | None = Field(None, pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
 
 
 class ChatVisitorReference(BaseModel):
@@ -11,15 +16,23 @@ class ChatVisitorReference(BaseModel):
     visitor_id: UUID
 
 
-class ChatSendRequest(BaseModel):
+class ChatSendRequest(PrepareSendRequest):
     """发送消息请求体"""
-    content: str = Field(..., min_length=1, max_length=2000, description="用户消息内容")
+    content: str | None = Field(None, min_length=1, max_length=2000, description="用户消息内容")
     visitor_reference: ChatVisitorReference | None = None
     client_message_id: str | None = Field(
         default=None,
         max_length=64,
         description="客户端幂等键（UUID 等）；可选，后续与 Idempotency-Key 对齐",
     )
+
+    @model_validator(mode="after")
+    def validate_input(self):
+        if (self.content is None) == (self.voice_draft_id is None):
+            raise ValueError("文字与录音草稿须二选一")
+        if self.voice_draft_id and not (self.client_message_id or "").strip():
+            raise ValueError("录音须提供原请求标识")
+        return self
 
 
 class ChatResendRequest(BaseModel):

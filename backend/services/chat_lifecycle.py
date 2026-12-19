@@ -100,11 +100,14 @@ async def effective_generation(db,sub,*,current=False):
     effective=(await db.execute(query)).scalar_one_or_none()
     return effective or sub.accepted_generation_id
 
-async def duplicate(db,user_id,operation,request_id,content=None,*,current=False):
+async def duplicate(db,user_id,operation,request_id,content=None,*,current=False,voice_draft_id=None):
+    from backend.services import chat_send_identity as identity
+    intent = await identity.find(db,user_id,request_id,current=current) if operation=='send' else None
     sub=await find_submission(db,user_id,operation,request_id,current=current)
+    if operation=='send':
+        identity.check_duplicate(intent,sub,voice_draft_id,content)
     if sub is None:return None
     if sub.record_state!='active':raise AdmissionError(10110)
-    if operation=='send' and sub.fingerprint!=send_fingerprint(content):raise AdmissionError(10109)
     return Admission(await effective_generation(db,sub,current=current),request_id,operation,True)
 
 async def _message_terminal(db,gen,revision,now,state,reason):
@@ -126,15 +129,17 @@ async def _terminal(db,us,gen,state,reason,now):
     await _message_terminal(db,gen,us.state_revision,now,state,reason)
     return True
 
-async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None):
+async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None,recording=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
     from backend.services.chat_service import fetch_open_window_user_rows, _should_block_new_send, open_window_has_bang
     from backend.services.timeline_seq_service import allocate_sort_seq
+    from backend.services import chat_send_identity as identity
+    draft_id = recording.draft_id if recording else None
     client_key_present=request_id is not None
     request_id=request_id if client_key_present else str(uuid.uuid4())
     try:
         us=await lock_user(db,user_id)
-        repeated=await duplicate(db,user_id,operation,request_id,content,current=True)
+        repeated=await duplicate(db,user_id,operation,request_id,content,current=True,voice_draft_id=draft_id)
         if repeated:
             await db.rollback()
             return repeated
@@ -147,7 +152,9 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         now=await db_now(db)
         if operation=='send':
             if _should_block_new_send(rows):raise AdmissionError(10104)
+            intent, draft = await identity.lock_input(db,user_id,request_id,channel,recording,content)
             row=ConversationLog(user_id=user_id,role='user',content=content.strip(),memory_injected=None,
+                message_type='voice' if draft else 'text',
                 persona_risk_flag=persona_risk_flag,persona_risk_type=persona_risk_type,
                 delivery_status='pending_llm',skipped_in_prompt=False)
             rows.append(row)
@@ -175,10 +182,14 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             next_dispatch_at=now+timedelta(milliseconds=max(1,get_chat_debounce_ms()) if operation=='send' else 0))
         db.add(gen);await db.flush();us.current_generation_id=generation_id
         targets=[row] if operation=='send' else rows
+        if operation == 'send':
+            identity.bind(db, intent, draft, row, generation_id, now)
+            digest = identity.voice_fingerprint(draft_id, recording.media.sha256) if recording else send_fingerprint(content)
+        else:
+            digest = fingerprint({'operation':'resend','targets':[r.id for r in targets]})
         sub=ChatSubmission(user_id=user_id,operation=operation,request_id=request_id.encode(),
             client_key_present=client_key_present,channel=channel,
-            fingerprint=send_fingerprint(content) if operation=='send' else fingerprint({'operation':'resend','targets':[r.id for r in targets]}),
-            fingerprint_version=1,accepted_generation_id=generation_id,accepted_at=now,
+            fingerprint=digest, fingerprint_version=2 if recording else 1,accepted_generation_id=generation_id,accepted_at=now,
             expires_at=now+timedelta(seconds=TIMING.retention_seconds),tombstone_until=now+timedelta(seconds=TIMING.tombstone_seconds),record_state='active')
         db.add(sub);await db.flush()
         if channel == 'h5' and operation == 'send' and visitor_reference is not None:
@@ -204,7 +215,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             async with async_session_maker() as probe:
                 async with asyncio.timeout(TIMING.probe_timeout_ms/1000):
                     await lock_user(probe,user_id)
-                    found=await duplicate(probe,user_id,operation,request_id,content,current=True)
+                    found=await duplicate(probe,user_id,operation,request_id,content,current=True,voice_draft_id=draft_id)
                     if found:return found
         except Exception:pass
         raise AdmissionError(10110,unknown_status(operation,request_id)) from None

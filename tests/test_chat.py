@@ -3,7 +3,11 @@
 
 import json
 import uuid
-from contextlib import contextmanager
+from types import SimpleNamespace
+import asyncio
+from datetime import datetime
+from sqlalchemy import event
+from backend.services import chat_lifecycle as life
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -13,8 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from backend.database import Base, get_db
 from backend.main import app
-from backend.services.multi_vector_retrieval_service import MultiVectorRetrievalResult
-from backend.services.query_rewrite_service import QueryRewriteResult
 
 # 使用 SQLite 内存数据库进行测试
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
@@ -37,31 +39,57 @@ async def override_get_db():
             await session.close()
 
 
-app.dependency_overrides[get_db] = override_get_db
+
+@event.listens_for(engine_test.sync_engine, "before_cursor_execute", retval=True)
+def _sqlite_dialect(conn, cursor, statement, parameters, context, many):
+    # SQLite 自增仅支持 INTEGER。保留终态条件，仅转换时间函数。
+    if "CREATE TABLE chat_submission (" in statement or "CREATE TABLE chat_lifecycle_effect (" in statement:
+        statement = statement.replace("id BIGINT NOT NULL,", "id INTEGER NOT NULL,")
+    return statement.replace("UTC_TIMESTAMP(6)", "STRFTIME('%Y-%m-%d %H:%M:%f', 'now')"), parameters
 
 
-@contextmanager
-def _patch_retrieval_pipeline():
-    """Isolate bundle orchestration from Step1.5/Step2 and tokenization IO."""
-    with (
-        patch(
-            "backend.routers.chat.execute_query_rewrite",
-            new_callable=AsyncMock,
-            return_value=QueryRewriteResult(success=False, fallback_embedding=[]),
-        ),
-        patch(
-            "backend.routers.chat.execute_multi_vector_retrieval",
-            new_callable=AsyncMock,
-            return_value=MultiVectorRetrievalResult(),
-        ),
-        patch(
-            "backend.routers.chat.PromptBuilder.build_chat_prompt",
-            new_callable=AsyncMock,
-            return_value="test prompt",
-        ),
-        patch("backend.routers.chat.execute_step6", new_callable=AsyncMock),
-    ):
-        yield
+async def _lock_sqlite_user(db, user_id):
+    from backend.models.chat_lifecycle import ChatUserState
+    state = await db.get(ChatUserState, user_id)
+    if state is None:
+        state = ChatUserState(user_id=user_id)
+        db.add(state)
+        await db.flush()
+    return state
+
+
+async def _admit_text(content):
+    async with async_session_test() as db:
+        admission = await life.admit(db, 1, "send", str(uuid.uuid4()), content=content)
+    await asyncio.sleep(.005)
+    return admission.generation_id
+
+
+async def _commit_text(generation_id, *, emotion_data, messages, round_id):
+    handle = await life.claim(1, generation_id)
+    assert handle
+    await life.commit_success(handle, str(uuid.uuid4()), messages=messages,
+                              emotion=emotion_data, round_id=round_id)
+
+
+@pytest.fixture
+def bundle(monkeypatch):
+    from backend.routers import chat
+    from backend.services import chat_memory_pipeline as pipeline, chat_service
+    model = AsyncMock()
+    mock_context = SimpleNamespace(round_context={}, persona=SimpleNamespace(text="test"))
+    monkeypatch.setattr(pipeline, "read_main_context", AsyncMock(return_value=mock_context))
+    monkeypatch.setattr(pipeline, "build_main_prompt", AsyncMock(return_value="test prompt"))
+    monkeypatch.setattr(pipeline, "call_main_model", model)
+    monkeypatch.setattr(chat, "execute_step5_5", AsyncMock(return_value=None))
+    monkeypatch.setattr(chat, "_post_bundle_success_tasks", AsyncMock())
+    monkeypatch.setattr(chat, "execute_step6", AsyncMock())
+    async def run_effect(handle, kind, coro):
+        await coro
+    monkeypatch.setattr(chat, "_run_chat_effect", run_effect)
+    for module in (chat, chat_service):
+        monkeypatch.setattr(module, "check_content", AsyncMock(return_value={"is_safe": True, "reason": ""}))
+    return model
 
 
 @pytest.fixture(autouse=True)
@@ -74,12 +102,20 @@ def mock_auth_redis():
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def setup_db():
+async def setup_db(monkeypatch):
     """每个测试前创建表；对话路由内 async_session_maker 指向内存库，避免与 gather 并行读走生产库。"""
     async with engine_test.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    with patch("backend.routers.chat.async_session_maker", async_session_test):
-        yield
+    from backend.routers import chat
+    from backend.services import chat_service, chat_memory_pipeline, chat_lifecycle_runtime
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    monkeypatch.setenv("MEMORY_RUNTIME_ENVIRONMENT_ID", "")
+    monkeypatch.setattr("backend.config.get_chat_debounce_ms", lambda: 1)
+    for module in (chat, chat_service, life, chat_memory_pipeline, chat_lifecycle_runtime):
+        monkeypatch.setattr(module, "async_session_maker", async_session_test)
+    monkeypatch.setattr(life, "lock_user", _lock_sqlite_user)
+    monkeypatch.setattr(life, "db_now", AsyncMock(side_effect=lambda db: datetime.utcnow()))
+    yield
     async with engine_test.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
@@ -312,36 +348,19 @@ class TestStep008RoundId:
         """场景2：透传的 round_id 与 conversation_log / emotion_log 中一致。"""
         from sqlalchemy import select
 
-        from backend.constants import DELIVERY_STATUS_DELIVERED, DELIVERY_STATUS_PENDING_LLM
+        from backend.constants import DELIVERY_STATUS_DELIVERED
         from backend.models.conversation_log import ConversationLog
         from backend.models.emotion_log import EmotionLog
-        from backend.routers.chat import _persist_bundle_success
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
         fixed_rid = "aaaaaaaa-bbbb-4ccc-bddd-eeeeeeeeeeee"
 
-        async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="单测用户行",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-            await db.refresh(urow)
+        generation = await _admit_text("单测用户行")
 
         from backend.services.llm_service import MessageItem
-        await _persist_bundle_success(
-            user_id=1,
-            pack_rows=[urow],
+        await _commit_text(
+            generation,
             emotion_data={"label": "平静", "confidence": 1.0},
             messages=[MessageItem(type="text", content="助手回复")],
-            memory_injected=None,
             round_id=fixed_rid,
         )
 
@@ -361,62 +380,19 @@ class TestStep008RoundId:
             assert elogs[0].round_id == fixed_rid
 
     @pytest.mark.asyncio
-    async def test_execute_llm_bundle_step5_success_round_id_valid_and_unified(self, auth_token: str):
+    async def test_execute_llm_bundle_step5_success_round_id_valid_and_unified(self, bundle, auth_token: str):
         """场景1：Step5 成功后 round_id 为合法 UUID，且 user/assistant/emotion_log 一致。"""
         from sqlalchemy import select
 
-        from backend.constants import DELIVERY_STATUS_DELIVERED, DELIVERY_STATUS_PENDING_LLM
+        from backend.constants import DELIVERY_STATUS_DELIVERED
         from backend.models.conversation_log import ConversationLog
         from backend.models.emotion_log import EmotionLog
         from backend.routers import chat as chat_mod
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
-        gen_fixed = "00000000-0000-4000-8000-000000000099"
-
-        async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="打包测试输入",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-
-        mock_redis = AsyncMock()
-        store: dict = {}
-
-        async def redis_get(k):
-            return store.get(k)
-
-        async def redis_set(k, v, ex=None, px=None):
-            store[k] = v
-            return True
-
-        mock_redis.get = AsyncMock(side_effect=redis_get)
-        mock_redis.set = AsyncMock(side_effect=redis_set)
-
-        step5_out = _step5_output_for_tests()
-
-        with (
-            patch("backend.routers.chat.redis_get_generation", new_callable=AsyncMock, return_value=gen_fixed),
-            _patch_retrieval_pipeline(),
-            patch(
-                "backend.routers.chat.llm_service.chat_with_step5_parse",
-                new_callable=AsyncMock,
-                return_value=step5_out,
-            ),
-            patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
-            patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=None),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
-        ):
-            await chat_mod._execute_llm_bundle(1)
+        generation = await _admit_text("打包测试输入")
+        bundle.return_value = _step5_output_for_tests()
+        await chat_mod._execute_llm_bundle(1, generation)
+        bundle.assert_awaited_once()
 
         async with async_session_test() as db:
             conv_rows = (
@@ -436,59 +412,26 @@ class TestStep008RoundId:
             assert elogs[0].round_id == rid
 
     @pytest.mark.asyncio
-    async def test_execute_llm_bundle_step5_failure_no_assistant_round(self, auth_token: str):
+    async def test_execute_llm_bundle_step5_failure_no_assistant_round(self, bundle, auth_token: str):
         """边界：Step5 解析失败时不闭环，无 assistant，user 行 round_id 仍为 NULL。"""
         from sqlalchemy import select
 
-        from backend.constants import (
-            DELIVERY_STATUS_FAILED_TIMEOUT,
-            DELIVERY_STATUS_PENDING_LLM,
-        )
+        from backend.constants import DELIVERY_STATUS_FAILED_ERROR
         from backend.models.conversation_log import ConversationLog
         from backend.routers import chat as chat_mod
         from backend.services.llm_service import Step5ParseError
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
-        gen_fixed = "00000000-0000-4000-8000-000000000088"
-
+        generation = await _admit_text("将触发 Step5 失败")
         async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="将触发 Step5 失败",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-            await db.refresh(urow)
-            uid = urow.id
-
-        mock_redis = AsyncMock()
-        mock_redis.get = AsyncMock(return_value=None)
-        mock_redis.set = AsyncMock(return_value=True)
-
-        with (
-            patch("backend.routers.chat.redis_get_generation", new_callable=AsyncMock, return_value=gen_fixed),
-            _patch_retrieval_pipeline(),
-            patch(
-                "backend.routers.chat.llm_service.chat_with_step5_parse",
-                new_callable=AsyncMock,
-                side_effect=Step5ParseError("U2 模拟失败"),
-            ),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
-        ):
-            await chat_mod._execute_llm_bundle(1)
+            uid = (await db.scalars(select(ConversationLog.id))).one()
+        bundle.side_effect = Step5ParseError("U2 模拟失败")
+        await chat_mod._execute_llm_bundle(1, generation)
+        bundle.assert_awaited_once()
 
         async with async_session_test() as db:
             u = await db.get(ConversationLog, uid)
             assert u is not None
-            assert u.delivery_status == DELIVERY_STATUS_FAILED_TIMEOUT
+            assert u.delivery_status == DELIVERY_STATUS_FAILED_ERROR
             assert u.round_id is None
 
             assistants = (
@@ -508,28 +451,12 @@ class TestStep011MultiBubblePersist:
         """场景1：3 条 messages → 写入 3 行 assistant，sort_seq 连续递增。"""
         from sqlalchemy import select
 
-        from backend.constants import DELIVERY_STATUS_DELIVERED, DELIVERY_STATUS_PENDING_LLM
         from backend.models.conversation_log import ConversationLog
-        from backend.routers.chat import _persist_bundle_success
         from backend.services.llm_service import MessageItem
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
         fixed_rid = "11111111-2222-4333-8444-555555555555"
 
-        async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="用户问话",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-            await db.refresh(urow)
+        generation = await _admit_text("用户问话")
 
         messages = [
             MessageItem(type="text", content="第一条气泡"),
@@ -537,12 +464,10 @@ class TestStep011MultiBubblePersist:
             MessageItem(type="text", content="第三条气泡"),
         ]
 
-        await _persist_bundle_success(
-            user_id=1,
-            pack_rows=[urow],
+        await _commit_text(
+            generation,
             emotion_data={"label": "开心", "confidence": 0.9},
             messages=messages,
-            memory_injected=None,
             round_id=fixed_rid,
         )
 
@@ -571,28 +496,12 @@ class TestStep011MultiBubblePersist:
     @pytest.mark.asyncio
     async def test_timeline_query_three_assistant_in_order(self, client: AsyncClient, auth_token: str):
         """场景2：timeline 查询 → 3 条 assistant 按 sort_seq 升序展示。"""
-        from backend.constants import DELIVERY_STATUS_DELIVERED, DELIVERY_STATUS_PENDING_LLM
         from backend.models.conversation_log import ConversationLog
-        from backend.routers.chat import _persist_bundle_success
         from backend.services.llm_service import MessageItem
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
         fixed_rid = "22222222-3333-4444-8555-666666666666"
 
-        async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="时间线测试",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-            await db.refresh(urow)
+        generation = await _admit_text("时间线测试")
 
         messages = [
             MessageItem(type="text", content="时间线A"),
@@ -600,12 +509,10 @@ class TestStep011MultiBubblePersist:
             MessageItem(type="text", content="时间线C"),
         ]
 
-        await _persist_bundle_success(
-            user_id=1,
-            pack_rows=[urow],
+        await _commit_text(
+            generation,
             emotion_data={"label": "平静", "confidence": 1.0},
             messages=messages,
-            memory_injected=None,
             round_id=fixed_rid,
         )
 
@@ -631,28 +538,13 @@ class TestStep011MultiBubblePersist:
         """场景3：同一 round_id 下 user 行 + 3 条 assistant 行。"""
         from sqlalchemy import select
 
-        from backend.constants import DELIVERY_STATUS_DELIVERED, DELIVERY_STATUS_PENDING_LLM
+        from backend.constants import DELIVERY_STATUS_DELIVERED
         from backend.models.conversation_log import ConversationLog
-        from backend.routers.chat import _persist_bundle_success
         from backend.services.llm_service import MessageItem
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
         fixed_rid = "33333333-4444-4555-8666-777777777777"
 
-        async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="共享round测试",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-            await db.refresh(urow)
+        generation = await _admit_text("共享round测试")
 
         messages = [
             MessageItem(type="text", content="回复1"),
@@ -660,12 +552,10 @@ class TestStep011MultiBubblePersist:
             MessageItem(type="text", content="回复3"),
         ]
 
-        await _persist_bundle_success(
-            user_id=1,
-            pack_rows=[urow],
+        await _commit_text(
+            generation,
             emotion_data={"label": "平静", "confidence": 1.0},
             messages=messages,
-            memory_injected=None,
             round_id=fixed_rid,
         )
 
@@ -691,37 +581,19 @@ class TestStep011MultiBubblePersist:
         """边界测试：1 条 message → 兼容现有逻辑，写入 1 行 assistant。"""
         from sqlalchemy import select
 
-        from backend.constants import DELIVERY_STATUS_DELIVERED, DELIVERY_STATUS_PENDING_LLM
         from backend.models.conversation_log import ConversationLog
-        from backend.routers.chat import _persist_bundle_success
         from backend.services.llm_service import MessageItem
-        from backend.services.timeline_seq_service import allocate_sort_seq
 
         fixed_rid = "44444444-5555-4666-8777-888888888888"
 
-        async with async_session_test() as db:
-            seqs = await allocate_sort_seq(1, 1, db=db)
-            urow = ConversationLog(
-                user_id=1,
-                role="user",
-                content="单条兼容测试",
-                sort_seq=seqs[0],
-                delivery_status=DELIVERY_STATUS_PENDING_LLM,
-                skipped_in_prompt=False,
-                persona_risk_flag=False,
-            )
-            db.add(urow)
-            await db.commit()
-            await db.refresh(urow)
+        generation = await _admit_text("单条兼容测试")
 
         messages = [MessageItem(type="text", content="唯一回复")]
 
-        await _persist_bundle_success(
-            user_id=1,
-            pack_rows=[urow],
+        await _commit_text(
+            generation,
             emotion_data={"label": "平静", "confidence": 1.0},
             messages=messages,
-            memory_injected=None,
             round_id=fixed_rid,
         )
 
@@ -762,7 +634,7 @@ class TestChatSendAPI:
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_chat_send_stream_response(self, client: AsyncClient, auth_token: str):
+    async def test_chat_send_stream_response(self, bundle, client: AsyncClient, auth_token: str):
         """正常发送消息，验证 SSE 流式响应格式（含 meta.generation_id）"""
         from backend.services.llm_service import parse_step5_output
 
@@ -779,66 +651,31 @@ class TestChatSendAPI:
         )
         step5_out = parse_step5_output(step5_raw)
 
-        mock_redis = AsyncMock()
-        store: dict = {}
-
-        async def redis_get(k):
-            return store.get(k)
-
-        async def redis_set(k, v, ex=None, px=None):
-            store[k] = v
-            return True
-
-        mock_redis.get = AsyncMock(side_effect=redis_get)
-        mock_redis.set = AsyncMock(side_effect=redis_set)
-
-        async def instant_debounce(user_id, coro):
-            await coro()
-
-        with (
-            _patch_retrieval_pipeline(),
-            patch(
-                "backend.routers.chat.llm_service.chat_with_step5_parse",
-                new_callable=AsyncMock,
-                return_value=step5_out,
-            ),
-            patch("backend.routers.chat.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
-            patch("backend.services.chat_service.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_service.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_service.schedule_debounced", side_effect=instant_debounce),
-            patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
-            patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=None),
-        ):
-            resp = await client.post(
-                "/api/chat/send",
-                json={"content": "你好"},
-                headers={"Authorization": f"Bearer {auth_token}"},
-            )
-
-            assert resp.status_code == 200
-            assert resp.headers.get("content-type", "").startswith("text/event-stream")
-
-            # 解析 SSE 事件
-            body = resp.text
-            events = []
-            for line in body.strip().split("\n"):
-                line = line.strip()
-                if line.startswith("data: "):
-                    events.append(json.loads(line[6:]))
-
-            assert len(events) >= 3
-            assert events[0]["type"] == "meta"
-            assert "generation_id" in events[0]
-            assert events[0].get("message_count") == 1
-            done_event = events[-1]
-            assert done_event["type"] == "done"
-            assert "emotion" in done_event
-            assert isinstance(done_event.get("messages"), list)
-            assert len(done_event["messages"]) == 1
-            assert done_event["messages"][0].get("content") == "你好呀！"
+        bundle.return_value = step5_out
+        resp = await client.post(
+            "/api/chat/send",
+            json={"content": "你好"},
+            headers={"Authorization": f"Bearer {auth_token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.headers.get("content-type", "").startswith("text/event-stream")
+        # 解析 SSE 事件
+        body = resp.text
+        events = []
+        for line in body.strip().split("\n"):
+            line = line.strip()
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+        assert len(events) >= 3
+        assert events[0]["type"] == "meta"
+        assert "generation_id" in events[0]
+        assert events[0].get("message_count") == 1
+        done_event = events[-1]
+        assert done_event["type"] == "done"
+        assert "emotion" in done_event
+        assert isinstance(done_event.get("messages"), list)
+        assert len(done_event["messages"]) == 1
+        assert done_event["messages"][0].get("content") == "你好呀！"
 
     @pytest.mark.asyncio
     async def test_chat_send_content_unsafe(self, client: AsyncClient, auth_token: str):
@@ -884,7 +721,7 @@ class TestStep010SseMultiBubble:
     """STEP-010：多气泡 SSE 协议（§2.9.4 / §2.7.5）——集成 + H5 填槽语义镜像测试。"""
 
     @pytest.mark.asyncio
-    async def test_sse_three_messages_meta_delta_done(self, client: AsyncClient, auth_token: str):
+    async def test_sse_three_messages_meta_delta_done(self, bundle, client: AsyncClient, auth_token: str):
         """场景1：3 条 messages → meta message_count=3；delta 均带 message_index；done.messages 含 3 条。"""
         from backend.services.llm_service import parse_step5_output
 
@@ -905,44 +742,12 @@ class TestStep010SseMultiBubble:
         )
         step5_out = parse_step5_output(step5_raw)
 
-        mock_redis = AsyncMock()
-        store: dict = {}
-
-        async def redis_get(k):
-            return store.get(k)
-
-        async def redis_set(k, v, ex=None, px=None):
-            store[k] = v
-            return True
-
-        mock_redis.get = AsyncMock(side_effect=redis_get)
-        mock_redis.set = AsyncMock(side_effect=redis_set)
-
-        async def instant_debounce(user_id, coro):
-            await coro()
-
-        with (
-            _patch_retrieval_pipeline(),
-            patch(
-                "backend.routers.chat.llm_service.chat_with_step5_parse",
-                new_callable=AsyncMock,
-                return_value=step5_out,
-            ),
-            patch("backend.routers.chat.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
-            patch("backend.services.chat_service.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_service.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_service.schedule_debounced", side_effect=instant_debounce),
-            patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
-            patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=None),
-        ):
-            resp = await client.post(
-                "/api/chat/send",
-                json={"content": "触发三条"},
-                headers={"Authorization": f"Bearer {auth_token}"},
-            )
+        bundle.return_value = step5_out
+        resp = await client.post(
+            "/api/chat/send",
+            json={"content": "触发三条"},
+            headers={"Authorization": f"Bearer {auth_token}"},
+        )
 
         assert resp.status_code == 200
         events = _parse_sse_data_events(resp.text)
@@ -967,7 +772,7 @@ class TestStep010SseMultiBubble:
         assert done_event["emotion"]["label"] == "开心"
 
     @pytest.mark.asyncio
-    async def test_sse_single_message_message_count_one(self, client: AsyncClient, auth_token: str):
+    async def test_sse_single_message_message_count_one(self, bundle, client: AsyncClient, auth_token: str):
         """边界：仅 1 条 message → message_count=1；delta 仅 message_index=0；done.messages 长度 1。"""
         from backend.services.llm_service import parse_step5_output
 
@@ -984,44 +789,12 @@ class TestStep010SseMultiBubble:
         )
         step5_out = parse_step5_output(step5_raw)
 
-        mock_redis = AsyncMock()
-        store: dict = {}
-
-        async def redis_get(k):
-            return store.get(k)
-
-        async def redis_set(k, v, ex=None, px=None):
-            store[k] = v
-            return True
-
-        mock_redis.get = AsyncMock(side_effect=redis_get)
-        mock_redis.set = AsyncMock(side_effect=redis_set)
-
-        async def instant_debounce(user_id, coro):
-            await coro()
-
-        with (
-            _patch_retrieval_pipeline(),
-            patch(
-                "backend.routers.chat.llm_service.chat_with_step5_parse",
-                new_callable=AsyncMock,
-                return_value=step5_out,
-            ),
-            patch("backend.routers.chat.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
-            patch("backend.services.chat_service.check_content", new_callable=AsyncMock, return_value={"is_safe": True, "reason": ""}),
-            patch("backend.services.prompt_builder.get_redis", return_value=mock_redis),
-            patch("backend.routers.chat.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_service.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_queue_service.get_redis", return_value=mock_redis),
-            patch("backend.services.chat_service.schedule_debounced", side_effect=instant_debounce),
-            patch("backend.routers.chat._post_bundle_success_tasks", new_callable=AsyncMock),
-            patch("backend.routers.chat.execute_step5_5", new_callable=AsyncMock, return_value=None),
-        ):
-            resp = await client.post(
-                "/api/chat/send",
-                json={"content": "单条边界"},
-                headers={"Authorization": f"Bearer {auth_token}"},
-            )
+        bundle.return_value = step5_out
+        resp = await client.post(
+            "/api/chat/send",
+            json={"content": "单条边界"},
+            headers={"Authorization": f"Bearer {auth_token}"},
+        )
 
         assert resp.status_code == 200
         events = _parse_sse_data_events(resp.text)

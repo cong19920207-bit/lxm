@@ -5,7 +5,7 @@ PRESERVE=('admin_config admin_users ai_diary feed_comment feed_like feed_post li
     'relationship_growth_log relationship_level_history user_api_keys user_timeline_seq users voice_capability_evidence '
     'voice_metric_daily voice_quota_account voice_usage_ledger world_state worldview_event worldview_snapshot '
     'memory_runtime_fence memory_reset_run memory_reset_item memory_use_item chat_resend_quota memory_config_head memory_config_publish').split()
-DELETE=('agent_aware_queue agent_message emotion_log chat_voice_draft chat_voice_message chat_voice_listening conversation_log memory user_short_term_emotion '
+DELETE=('agent_aware_queue agent_message emotion_log chat_send_intent chat_voice_draft chat_voice_message chat_voice_listening conversation_log memory user_short_term_emotion '
     'voice_call_create_idempotency voice_memory_trace chat_submission_message chat_message_state chat_generation_message').split()
 NULLS={
  'relationship':RELATIONSHIP_FIELDS,
@@ -50,7 +50,7 @@ POLICIES.update({name:{'action':'update','changed':tuple(cols)+EXTRA.get(name,()
 POLICIES['relationship_change_history']={'action':'selective_delete','changed':()}
 AUDIT_MODULES={'user_memory','private_setting','character_knowledge'}
 ORDER=['chat_submission_message','chat_message_state','chat_generation_message','future_consumption','voice_followup_job',
- 'agent_aware_queue','agent_message','emotion_log','chat_voice_draft','chat_voice_message','chat_voice_listening','conversation_log','relationship_change_history','relationship']
+ 'agent_aware_queue','agent_message','emotion_log','chat_send_intent','chat_voice_draft','chat_voice_message','chat_voice_listening','conversation_log','relationship_change_history','relationship']
 ORDER+=sorted(set(POLICIES)-set(ORDER))
 # Concrete strict shapes only. Statistical/authorization/configuration families
 # are preserved by default even when they share an English prefix.

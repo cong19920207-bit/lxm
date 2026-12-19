@@ -33,7 +33,7 @@ from backend.models.conversation_log import ConversationLog
 from backend.models.emotion_log import EmotionLog
 from backend.models.relationship import Relationship
 from backend.redis_client import get_redis
-from backend.schemas.chat import ChatResendRequest, ChatSendRequest
+from backend.schemas.chat import ChatResendRequest, ChatSendRequest, PrepareSendRequest
 from backend.schemas.common import ApiResponse
 from backend.services.chat_queue_service import (
     cancel_local_debounce_task,
@@ -595,6 +595,19 @@ async def chat_client_timing(user_id: int = Depends(get_current_user)):
     return ApiResponse.ok(data=dict(CLIENT_TIMING))
 
 
+@router.post("/submissions/send/{request_id}/prepare")
+async def prepare_send(request_id: str, body: PrepareSendRequest, user_id: int = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)):
+    from backend.services import chat_lifecycle as life, chat_send_identity
+    try:
+        key = life.decode_request_id("send", request_id)
+        return ApiResponse.ok(data=await chat_send_identity.prepare(db, user_id, key, body.voice_draft_id))
+    except ValueError:
+        raise HTTPException(422, "invalid_submission_identity") from None
+    except life.AdmissionError as exc:
+        return ApiResponse.fail(exc.code, data=exc.status)
+
+
 @router.post("/send")
 async def chat_send(
     req: ChatSendRequest,
@@ -604,6 +617,8 @@ async def chat_send(
     from backend.services import chat_lifecycle as life
     try:
         attribution = {"visitor_reference": req.visitor_reference} if req.visitor_reference else {}
+        if req.voice_draft_id:
+            attribution["voice_draft_id"] = req.voice_draft_id
         admission=await chat_service.submit(user_id,db,'send',req.client_message_id,_execute_llm_bundle,content=req.content,**attribution)
     except life.AdmissionError as exc:return ApiResponse.fail(exc.code,data=exc.status)
     generation_id=admission.generation_id

@@ -236,12 +236,29 @@ async def _reset_proactive_times(user_id: int) -> None:
         logger.exception("proactive_times 清零失败: user_id=%d", user_id)
 
 
-async def submit(user_id, db, operation, request_id, run_bundle, *, content=None, channel='h5', visitor_reference=None):
+async def submit(user_id, db, operation, request_id, run_bundle, *, content=None, channel='h5', visitor_reference=None,
+                 voice_draft_id=None):
     from backend.services import chat_lifecycle as life
+    from backend.services import chat_send_identity
+    if voice_draft_id and (not request_id or operation != "send" or content is not None or channel != "h5"):
+        raise life.AdmissionError(10109)
+    identity = {"voice_draft_id": voice_draft_id} if voice_draft_id else {}
     if request_id is not None:
-        repeated = await life.duplicate(db,user_id,operation,request_id,content)
+        repeated = await life.duplicate(db,user_id,operation,request_id,content,**identity)
         await db.commit()  # release the read snapshot before slow input safety
         if repeated:return repeated
+    if voice_draft_id:
+        try:
+            recording = await chat_send_identity.verify(db, user_id, request_id, voice_draft_id)
+        except life.AdmissionError:
+            # A racing sender may have consumed or cleared this draft since the pre-read.
+            await db.rollback()
+            repeated = await life.duplicate(db, user_id, operation, request_id, **identity)
+            if repeated:
+                return repeated
+            raise
+        content = recording.transcript
+        identity = {"recording": recording}
     safety = {}
     if operation == 'send':
         safety = await check_content_safety(content)
@@ -249,7 +266,7 @@ async def submit(user_id, db, operation, request_id, run_bundle, *, content=None
     admission = await life.admit(db,user_id,operation,request_id,content=safety.get('content'),
         persona_risk_flag=safety.get('persona_risk_flag',False),
         persona_risk_type=safety.get('persona_risk_type'),channel=channel,
-        **({"visitor_reference": visitor_reference} if visitor_reference else {}))
+        **identity, **({"visitor_reference": visitor_reference} if visitor_reference else {}))
     if not admission.repeated:
         from backend.services.chat_lifecycle_runtime import dispatch, admission_confirmed
         from backend.config import get_chat_debounce_ms
