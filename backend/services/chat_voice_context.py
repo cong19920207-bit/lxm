@@ -130,6 +130,7 @@ class TurnVoice:
     usage: VoiceUsage
     listening: ListeningState
     capability: Capabilities
+    templates: dict = field(default_factory=dict, repr=False)
 
     def constraints(self):
         parts = []

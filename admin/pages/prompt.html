@@ -24,6 +24,7 @@
     .timeline-dot { position: absolute; left: -20px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: #1890ff; transform: translateX(-50%); }
     #prompt-history-collapse-body.collapsed { display: none; }
   </style>
+  <link rel="stylesheet" href="/admin/static/css/chat-prompt-lab.css?v=17">
 </head>
 <body class="prompt-admin">
 
@@ -42,8 +43,8 @@
       <button type="button" id="tab-step55" class="tab-item" data-target="pane-main-step55" role="tab" aria-controls="pane-main-step55" aria-selected="false" tabindex="-1">Step5.5 润色</button>
     </div>
     <div class="prompt-tools">
-      <a class="btn btn-default btn-sm" href="/admin/pages/step5-5-switch.html">Step5.5 总开关</a>
-      <button type="button" class="btn btn-default" id="btn-test-open" data-write-action>在线测试（模拟记忆）</button>
+      <a class="btn btn-default btn-sm" href="/admin/pages/step5-5-switch.html">文字润色开关</a>
+      <button type="button" class="btn btn-default" id="btn-test-open" data-write-action>主对话在线测试（可能计费）</button>
     </div>
     <section id="pane-router" role="tabpanel" aria-labelledby="tab-router" style="display:none">
       <section class="router-card router-overview" aria-labelledby="router-overview-title">
@@ -139,6 +140,7 @@
       <p class="hint-mini">文字主回复和到期预约消息共用以上设置。启用联网的草稿需用公开资料问题测出实际搜索次数后发布。</p>
       <p class="hint-mini" id="step5-edit-state" role="status"></p>
       <aside class="hint-mini" id="step5-protocol" aria-live="polite"></aside>
+      <section data-chat-lab="step5" data-title="语音选择与加工判断"></section>
       <label for="ta-step5">系统正文</label>
       <textarea id="ta-step5" data-write-action class="form-control" rows="22" style="font-family:monospace;font-size:13px"></textarea>
       <div class="form-actions" style="margin-top:12px">
@@ -153,13 +155,16 @@
         <span id="st55-left">加载中…</span>
         <span id="st55-right"></span>
       </div>
+      <section data-chat-lab="voice"></section>
+      <h3>文字润色 · 六段模板</h3>
       <div class="sub-tabs" id="f55-tabs"></div>
       <div id="f55-pane-mount"></div>
       <div class="form-actions" style="margin-top:12px">
         <button type="button" class="btn btn-default" id="btn-save-f55" data-write-action>保存当前片段草稿</button>
         <button type="button" class="btn btn-default" id="btn-discard-f55" data-write-action>丢弃 Step5.5 草稿</button>
-        <button type="button" class="btn btn-primary btn-publish-green" id="btn-pub-f55" data-write-action disabled>发布 Step5.5</button>
+        <button type="button" class="btn btn-primary btn-publish-green" id="btn-pub-f55" data-write-action disabled>发布文字模板</button>
       </div>
+      <section data-chat-lab="text"></section>
     </div>
   </div>
 
@@ -231,7 +236,7 @@
             <label>测试输入</label>
             <textarea id="prompt-test-input" data-write-action class="form-control" rows="4" placeholder="必填"></textarea>
           </div>
-          <button type="button" class="btn btn-primary" id="btn-run-test" data-write-action style="width:100%">开始测试</button>
+          <button type="button" class="btn btn-primary" id="btn-run-test" data-write-action style="width:100%">真实模型测试 · 可能计费</button>
         </div>
         <div class="prompt-test-col prompt-test-col-right">
           <div id="prompt-test-placeholder">等待测试…</div>
@@ -283,6 +288,18 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function unsaved(module) {
+    if (module === 'step5') {
+      var edits = edit5();
+      return saved5 && Object.keys(edits).some(k => edits[k] !== saved5[k]) ||
+        document.querySelector('[data-chat-lab="step5"]')?.dataset.dirty === 'true';
+    }
+    return module === 'text' && F55_KEYS.some(k => snap55[k] !== frag55[k]);
+  }
+  document.addEventListener('lab-check-saved', function(e) {
+    if (unsaved(e.detail.module)) e.preventDefault();
+  });
+
   function setTestPassed(v) {
     testPassed = !!v;
     document.getElementById('btn-pub-f55').disabled = !testPassed;
@@ -321,7 +338,7 @@
       ta.id = 'ta-f55-' + k;
       ta.setAttribute('data-write-action', '');
       ta.value = frag55[k] != null ? String(frag55[k]) : '';
-      ta.addEventListener('input', function () { setTestPassed(false); });
+      ta.addEventListener('input', function () { frag55[k]=ta.value; setTestPassed(false); });
       m.appendChild(wrap);
       wrap.appendChild(ta);
     });
@@ -343,7 +360,7 @@
       b.textContent = '丢弃';
       b.onclick = function () {
         showConfirm('丢弃 Step5 草稿？', function () {
-          adminRequest('DELETE', '/api/admin/prompt/step5/draft').then(function (r) {
+          adminRequest('DELETE', '/api/admin/prompt/step5/draft', {active_version:meta5.version,revision:meta5.draft?.revision || null}).then(function (r) {
             if (r && r.code === 0) { showToast('已丢弃', 'success'); location.reload(); }
           });
         });
@@ -369,7 +386,7 @@
       b.textContent = '丢弃';
       b.onclick = function () {
         showConfirm('丢弃 Step5.5 草稿？', function () {
-          adminRequest('DELETE', '/api/admin/prompt/step5-5/draft').then(function (r) {
+          adminRequest('DELETE', '/api/admin/prompt/step5-5/draft', {active_version:meta55.version,revision:meta55.revision}).then(function (r) {
             if (r && r.code === 0) { showToast('已丢弃', 'success'); location.reload(); }
           });
         });
@@ -393,8 +410,7 @@
   }
 
   function refreshPublish5() {
-    var edits = edit5();
-    var changed = saved5 && Object.keys(edits).some(k => edits[k] !== saved5[k]);
+    var changed = unsaved('step5');
     var writable = getAdminRole() !== 'observer';
     document.getElementById('btn-pub-step5').disabled = !writable || !canPublish5 || !!changed;
     document.getElementById('step5-edit-state').textContent = changed ? '有未保存的修改' :
@@ -424,7 +440,7 @@
     refreshPublish5();
   }
 
-  async function loadStep55() {
+  async function loadStep55(keep={}) {
     var r = await adminRequest('GET', '/api/admin/prompt/step5-5/fragments');
     var d = r && r.data;
     if (!d) return;
@@ -436,13 +452,20 @@
     renderF55Panes();
     bar55();
     var dr = await adminRequest('GET', '/api/admin/prompt/step5-5/draft');
+    meta55.revision = dr?.data?.revision || null;
+    setTestPassed(!!dr?.data?.tested);
     if (dr && dr.code === 0 && dr.data && dr.data.config_value && typeof dr.data.config_value === 'object') {
       frag55 = Object.assign(frag55, dr.data.config_value);
       snap55 = JSON.parse(JSON.stringify(frag55));
-      renderF55Panes();
     }
+    if (Object.keys(keep).length) {
+      Object.assign(frag55,keep);
+      setTestPassed(false);
+    }
+    renderF55Panes();
   }
 
+  document.querySelector('[data-chat-lab="step5"]').addEventListener('input',refreshPublish5);
   ['ta-step5','step5-model','step5-thinking','step5-search'].forEach(id => {
     document.getElementById(id).addEventListener('input', refreshPublish5);
     document.getElementById(id).addEventListener('change', refreshPublish5);
@@ -451,10 +474,22 @@
   document.getElementById('btn-save-step5').onclick = async function () {
     var c = document.getElementById('ta-step5').value.trim();
     if (!c) { showToast('内容不能为空', 'error'); return; }
+    var lab = document.querySelector('[data-chat-lab="step5"]');
+    var guide = lab.querySelector('[data-field="guide"]');
+    var example = lab.querySelector('[data-field="example"]');
+    if (!guide || !example || lab.dataset.revision !== (meta5.draft?.revision||'') ||
+        Number(lab.dataset.active) !== meta5.version) {
+      showToast('两个编辑区版本不一致，请重新读取并比较。', 'error'); return;
+    }
     var r = await adminRequest('PUT', '/api/admin/prompt/step5/draft', Object.assign(edit5(), {
-      active_version: meta5.version, revision: meta5.draft ? meta5.draft.revision : null, include_voice_rules: true
+      active_version: meta5.version, revision: meta5.draft ? meta5.draft.revision : null, include_voice_rules: true,
+      guidance: {guide:guide.value.trim(),example:example.value.trim()}
     }));
-    if (r && r.code === 0) { showToast('Step5 草稿已保存。需先完成顶部「在线测试」后，发布按钮才会启用', 'success'); await loadStep5(); }
+    if (r && r.code === 0) {
+      showToast('已保存，请先测试当前草稿', 'success');
+      await loadStep5();
+      document.dispatchEvent(new CustomEvent('lab-source-changed',{detail:{module:'step5'}}));
+    }
   };
 
   document.getElementById('btn-save-f55').onclick = async function () {
@@ -462,18 +497,20 @@
     if (!ta) return;
     var c = ta.value.trim();
     if (!c) { showToast('内容不能为空', 'error'); return; }
-    var r = await adminRequest('PUT', '/api/admin/prompt/step5-5/draft/' + activeF55, { content: c });
+    var r = await adminRequest('PUT', '/api/admin/prompt/step5-5/draft/' + activeF55, { content: c, revision:meta55.revision, active_version:meta55.version });
     if (r && r.code === 0) {
-      showToast('片段草稿已保存。需先完成顶部「在线测试」后，发布按钮才会启用', 'success');
+      showToast('已保存，请在文字润色区测试同一份草稿', 'success');
       frag55[activeF55] = c;
       snap55[activeF55] = c;
-      await loadStep55();
+      var keep = Object.fromEntries(F55_KEYS.filter(k=>frag55[k]!==snap55[k]).map(k=>[k,frag55[k]]));
+      await loadStep55(keep);
+      document.dispatchEvent(new CustomEvent('lab-source-changed',{detail:{module:'text'}}));
     }
   };
 
   document.getElementById('btn-discard-step5').onclick = function () {
     showConfirm('丢弃 Step5 草稿？', function () {
-      adminRequest('DELETE', '/api/admin/prompt/step5/draft').then(function (r) {
+      adminRequest('DELETE', '/api/admin/prompt/step5/draft', {active_version:meta5.version,revision:meta5.draft?.revision || null}).then(function (r) {
         if (r && r.code === 0) { showToast('已丢弃', 'success'); location.reload(); }
       });
     });
@@ -481,7 +518,7 @@
 
   document.getElementById('btn-discard-f55').onclick = function () {
     showConfirm('丢弃 Step5.5 草稿？', function () {
-      adminRequest('DELETE', '/api/admin/prompt/step5-5/draft').then(function (r) {
+      adminRequest('DELETE', '/api/admin/prompt/step5-5/draft', {active_version:meta55.version,revision:meta55.revision}).then(function (r) {
         if (r && r.code === 0) { showToast('已丢弃', 'success'); location.reload(); }
       });
     });
@@ -497,7 +534,7 @@
 
   function publishStep55() {
     showConfirmInput('发布 Step5.5', '将立即影响 Step5.5 润色 Prompt', '确认发布', async function () {
-      var r = await adminRequest('POST', '/api/admin/prompt/step5-5/publish', { confirm_text: 'CONFIRM', test_passed: true });
+      var r = await adminRequest('POST', '/api/admin/prompt/step5-5/publish', { confirm_text: 'CONFIRM', test_passed: true, active_version:meta55.version, revision:meta55.revision });
       if (r && r.code === 0) { showToast('发布成功', 'success'); location.reload(); }
     });
   }
@@ -517,12 +554,12 @@
       html += '<div style="font-weight:bold">V' + row.version + (row.is_active ? ' <span class="tag tag-blue">生效</span>' : '') + '</div>';
       html += '<div style="font-size:13px;color:#888">' + escapeHtml(row.updated_by || '-') + ' · ' + formatDateTime(row.updated_at) + '</div>';
       html += '<button type="button" class="btn btn-link btn-sm" data-view="' + row.version + '">查看</button> ';
-      if (prefix === '5') {
+      if (prefix === '5' && getAdminRole()!=='observer') {
         html += '<button type="button" class="btn btn-link btn-sm" data-write-action data-restore="' + row.version + '">恢复为草稿</button>';
       }
-      if (prefix === '5' && row.rollback_error) {
+      if (row.rollback_error) {
         html += '<p class="hint-mini">' + escapeHtml(row.rollback_error) + '</p>';
-      } else html += '<button type="button" class="btn btn-link btn-sm" data-write-action data-rollback="' + row.version + '">回滚</button>';
+      } else if (prefix === '5' && !row.is_active && getAdminRole()!=='observer') html += '<button type="button" class="btn btn-link btn-sm" data-write-action data-rollback="' + row.version + '">回滚</button>';
       html += '</div></div>';
     });
     html += '</div>';
@@ -539,6 +576,7 @@
           });
           if (result && result.code === 0) {
             await loadStep5();
+            document.dispatchEvent(new CustomEvent('lab-source-changed',{detail:{module:'step5'}}));
             showToast('已恢复到草稿。请补齐规则并重新测试', 'success');
           }
         });
@@ -569,6 +607,7 @@
         : '/api/admin/prompt/step5-5/rollback';
       var body = {version: ver, confirm_text: 'CONFIRM'};
       if (prefix === '5') Object.assign(body,{active_version:meta5.version, revision:meta5.draft ? meta5.draft.revision : null});
+      else Object.assign(body,{active_version:meta55.version,revision:meta55.revision});
       var r = await adminRequest('POST', path, body);
       if (r && r.code === 0) { showToast('回滚成功', 'success'); location.reload(); }
     });
@@ -614,7 +653,7 @@
       (info.reasoning_tokens == null ? '' : ' · 思考用量 ' + info.reasoning_tokens + ' token');
     canPublish5 = !!(info.publish_ready && meta5.draft && meta5.draft.revision === info.revision);
     refreshPublish5();
-    setTestPassed(info.success === true && !info.error);
+    document.dispatchEvent(new CustomEvent('lab-source-changed',{detail:{module:'step5'}}));
     if (!info.success) {
       box.textContent = label + ' · ' + (info.error || '测试未通过');
       return;
@@ -662,7 +701,7 @@
       use_draft: document.querySelector('input[name="prompt-use-draft"]:checked').value === '1'
     });
     btn.disabled = false;
-    btn.textContent = '开始测试';
+    btn.textContent = '真实模型测试 · 可能计费';
     if (!r || r.code !== 0) {
       document.getElementById('prompt-test-placeholder').style.display = 'none';
       document.getElementById('prompt-test-result').style.display = 'block';
@@ -744,6 +783,11 @@
     this.textContent = on ? '展开' : '收起';
   };
 
+  document.addEventListener('lab-updated',async function(e) {
+    if (unsaved(e.detail.module)) return;
+    if (e.detail.module==='step5') { await loadStep5(); await loadHist5(); }
+    if (e.detail.module==='text') { await loadStep55(); await loadHist55(); }
+  });
   document.addEventListener('DOMContentLoaded', async function () {
     if (!checkAdminLogin()) return;
     if (ROLES.indexOf(getAdminRole()) < 0) {
@@ -767,5 +811,6 @@
 </script>
 <script src="/admin/static/js/memory-admin-common.js"></script>
 <script src="/admin/static/js/memory-router-config.js?v=20261130-1"></script>
+<script src="/admin/static/js/chat-prompt-lab.js?v=17"></script>
 </body>
 </html>

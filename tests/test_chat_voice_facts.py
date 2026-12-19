@@ -43,6 +43,15 @@ def test_date_resolved_at_first_acceptance_and_single_joint_correction():
     assert check(old, "取消了", original)[0].UserSettings == "无"
 
 
+def test_negative_correction_excludes_old_value_without_hiding_unrelated_facts():
+    result, proofs, skipped = check("我喜欢花茶，也养了一只猫", "我不喜欢花茶了",
+        TEA+"用户喜欢花茶", CAT+"用户养了一只猫", TEA+"用户不喜欢花茶了")
+    assert result.UserSettings.splitlines() == [CAT+"用户养了一只猫", TEA+"用户不喜欢花茶了"]
+    assert len(proofs)==2 and [s["reason"] for s in skipped]==["unproven"]
+    assert check("我喜欢花茶", "我不喜欢花茶了", TEA+"用户喜欢花茶")[0].UserSettings == "无"
+    assert check("我喜欢花茶", "我不喜欢咖啡", TEA+"用户喜欢花茶")[0].UserSettings == TEA+"用户喜欢花茶"
+
+
 @pytest.mark.parametrize("old,bad",[
     ("我不喜欢茉莉茶", "用户喜欢茉莉茶"),
     ("我没有养猫", "用户养猫"),
@@ -185,6 +194,17 @@ async def test_correction_uses_completed_reference_without_reextracting_history(
     assert remote.calls[0]["fields"]["content"] == edited
     adopted = next(i for i in (await audit(case,turn))["facts"] if i.get("receipt"))
     assert adopted["origin"] == "current" and adopted["sources"] == [item.message_id,turn[1].current[0].message_id]
+
+
+@mysql
+@pytest.mark.asyncio
+async def test_delayed_preference_cannot_override_later_negative_statement(case,monkeypatch):
+    writer, remote = await runtime(case,monkeypatch)
+    earlier = await completed(case,"我喜欢花茶")
+    await completed(case,"我不喜欢花茶了",voice=True)
+    result = await run(monkeypatch,writer,snapshot(earlier),TEA+"用户喜欢花茶")
+    assert result["counts"]["user"] == 0 and not remote.calls
+    assert (await audit(case,earlier))["facts"][0]["reason"] == "chat_later_correction"
 
 
 @mysql

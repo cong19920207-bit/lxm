@@ -433,7 +433,7 @@ var CHAT_PROMPT_MENU = {
     { key: 'cp-step5',  label: '💬 Step5 主对话', href: 'prompt.html?tab=step5' },
     { key: 'cp-memory-router', label: '🧭 记忆查询路由', href: 'prompt.html?tab=router' },
     { key: 'cp-step55', label: '✨ Step5.5 润色', href: 'prompt.html?tab=step55' },
-    { key: 'cp-step55-switch', label: '⚡ Step5.5 开关', href: 'step5-5-switch.html' },
+    { key: 'cp-step55-switch', label: '⚡ 文字润色开关', href: 'step5-5-switch.html' },
     { key: 'cp-step6',  label: '🧠 Step6 记忆拆解', href: 'memory-rules.html?nav=cp-step6' },
     { key: 'cp-step8',  label: '⏰ Step8 Future主动', href: 'chat-prompt-step8.html' },
     { key: 'cp-agent',  label: '📣 Agent主动 P0～P4', href: 'chat-prompt-agent.html' }
@@ -444,7 +444,7 @@ var CHAT_PROMPT_MENU = {
     { key: 'cp-step5',  label: '💬 Step5 主对话', href: 'prompt.html?tab=step5' },
     { key: 'cp-memory-router', label: '🧭 记忆查询路由', href: 'prompt.html?tab=router' },
     { key: 'cp-step55', label: '✨ Step5.5 润色', href: 'prompt.html?tab=step55' },
-    { key: 'cp-step55-switch', label: '⚡ Step5.5 开关', href: 'step5-5-switch.html' },
+    { key: 'cp-step55-switch', label: '⚡ 文字润色开关', href: 'step5-5-switch.html' },
     { key: 'cp-step6',  label: '🧠 Step6 记忆拆解', href: 'memory-rules.html?nav=cp-step6' },
     { key: 'cp-step8',  label: '⏰ Step8 Future主动', href: 'chat-prompt-step8.html' },
     { key: 'cp-agent',  label: '📣 Agent主动 P0～P4', href: 'chat-prompt-agent.html' }

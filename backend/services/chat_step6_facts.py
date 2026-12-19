@@ -91,6 +91,19 @@ def _correction(text, prior, at):
     return (_date(match,base),event,True), evidence
 
 
+def _preference(value):
+    """只比较同一对象的显式肯定、否定。不从片段推断用户偏好。"""
+    value = re.sub(r"^(?:用户|本人|我)(?!们)", "", _clean(value))
+    matched = re.fullmatch(r"(不)?(喜欢|爱)(.+?)了?", value)
+    if matched:
+        return (matched[2],matched[3]), bool(matched[1])
+
+
+def _opposite(previous, current):
+    a,b = _preference(previous), _preference(current)
+    return a and b and a[0]==b[0] and a[1]!=b[1]
+
+
 def _facts(material):
     claims, context = {}, {}
     for earlier in material.antecedents:
@@ -102,17 +115,17 @@ def _facts(material):
         if _QUOTED.search(item.body):
             continue
         try:
-            changed = _correction(item.body, claims, item.accepted_at)
+            change_clause = re.split(r"[,，](?!不是)|[。；;]", item.body, maxsplit=1)[0]
+            changed = _correction(change_clause, claims, item.accepted_at)
             if not changed and item in material.current and not any(k[2] for k in claims):
-                changed = _correction(item.body, context, item.accepted_at)
+                changed = _correction(change_clause, context, item.accepted_at)
         except (ValueError, OverflowError):
             changed = None
         if changed:
             atom, antecedent = changed
             claims = {k:v for k,v in claims.items() if k[1] != atom[1]}
             claims[atom] = (*antecedent,item)
-            continue
-        if _RETRACT.search(item.body):
+        elif _RETRACT.search(item.body):
             # 不猜测省略的指代。取消或改期只能使原有计划失效，不能产生肯定事实。
             claims = {k:v for k,v in claims.items() if not k[2] and k[0] is None
                       and not any(word in item.body for word in _topics(k[1]))}
@@ -124,6 +137,8 @@ def _facts(material):
                 continue
             if atom[0] and atom[2]:
                 claims = {k:v for k,v in claims.items() if k == atom or k[1] != atom[1]}
+            elif not atom[0] and _preference(atom[1]):
+                claims = {k:v for k,v in claims.items() if k[0] or not _opposite(k[1],atom[1])}
             claims[atom] = tuple(dict.fromkeys((*claims.get(atom,()), item)))
     return claims
 
@@ -214,6 +229,8 @@ class Proof:
         for body in later:
             if _QUOTED.search(body):
                 continue
+            if any(_opposite(self.value,part) for part in statements(body)):
+                _fail("chat_later_correction")
             if _RETRACT.search(body) and (_DAY.search(self.value) or any(t in body for t in _topics(self.value))):
                 _fail("chat_later_correction")
 

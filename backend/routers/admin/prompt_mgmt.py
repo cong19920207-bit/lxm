@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database import get_db
+from backend.routers.admin import chat_prompt_lab as lab
 from backend.services import step5_reply_config as replies, chat_prompt_governance as governance
 from backend.utils.ark_reply_options import search_count, search_sources
 from backend.utils.llm_client import llm_client
@@ -48,6 +49,7 @@ from backend.utils.admin_auth import get_current_admin, require_role
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+router.include_router(lab.router)
 
 _READ_ROLES = ("super_admin", "ai_trainer", "observer")
 _WRITE_ROLES = ("super_admin", "ai_trainer")
@@ -65,6 +67,7 @@ class Step5DraftBody(BaseModel):
     revision: str | None = None
     active_version: int = Field(ge=0)
     include_voice_rules: StrictBool = False
+    guidance: dict[str,str] | None = None
     content: str | None = Field(None, min_length=1)
     model_id: str | None = None
     thinking_enabled: StrictBool | None = None
@@ -88,8 +91,13 @@ class Step5DraftBody(BaseModel):
         return self
 
 
-class Step55FragmentDraftBody(BaseModel):
+class Step55FragmentDraftBody(lab.Cursor):
     content: str = Field(..., min_length=1)
+
+
+class FragmentPublish(lab.Cursor):
+    confirm_text: str
+    test_passed: StrictBool
 
 
 class Step55SwitchDraftBody(BaseModel):
@@ -119,6 +127,7 @@ class Step5HistoryRequest(BaseModel):
 
 
 class PromptTestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     test_input: str = Field(..., min_length=1)
     relationship_level: int = Field(1, ge=0, le=3)
     emotion_label: str = Field("平静")
@@ -148,21 +157,28 @@ def _empty_retrieval_for_test(mem_rows: list[dict]) -> dict:
 # ═══════════════════ Step5 System ═══════════════════
 
 
-@router.get("/prompt/step5", dependencies=[require_role(*_READ_ROLES)])
-async def get_step5_prompt(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
-    active = await replies.active(db)
+async def _editable_draft(db, admin_user):
+    if admin_user.role not in _WRITE_ROLES:
+        return None
     found = await replies.row(db, draft=True)
     draft = replies.draft_view(found)
     if draft and draft["tested"]:
         draft["tested"] = not governance.rejection(replies.unpack(found.config_value),
                                                    await governance.dependencies(db, replies.KEY))
+    return draft
+
+
+@router.get("/prompt/step5", dependencies=[require_role(*_READ_ROLES)])
+async def get_step5_prompt(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
+    active = await replies.active(db)
+    draft = await _editable_draft(db, admin_user)
     return ApiResponse.ok(data={**active.fields(), "version": active.version, "has_draft": draft is not None,
                                "draft": draft, "models": replies.MODELS, "baseline_is_builtin": active.version == 0})
 
 
 @router.get("/prompt/step5/draft", dependencies=[require_role(*_READ_ROLES)])
 async def get_step5_draft(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
-    return ApiResponse.ok(data=replies.draft_view(await replies.row(db, draft=True)))
+    return ApiResponse.ok(data=await _editable_draft(db, admin_user))
 
 
 @router.put("/prompt/step5/draft", dependencies=[require_role(*_WRITE_ROLES)])
@@ -180,16 +196,21 @@ async def put_step5_draft(
         return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message=str(exc))
 
 
-@router.delete("/prompt/step5/draft", dependencies=[require_role(*_WRITE_ROLES)])
-async def delete_step5_draft(
-    db: AsyncSession = Depends(get_db),
-    admin_user: AdminUser = Depends(get_current_admin),
-):
-    await replies.lock_edits(db)
-    ok = await admin_config_service.discard_draft(db, _CONFIG_STEP5)
+async def _discard(db, key, body):
+    current,draft,_ = await governance.versions(db,key,lock=True)
+    try:
+        governance.verify_cursor(current,draft,body.active_version,body.revision)
+    except governance.Invalid as exc:
+        return lab.reject(exc)
+    ok = await admin_config_service.discard_draft(db,key)
     if not ok:
         return ApiResponse.fail(ADMIN_ERR_CONFIG_NO_DRAFT_DISCARD)
     return ApiResponse.ok(message="草稿已丢弃")
+
+
+@router.delete("/prompt/step5/draft", dependencies=[require_role(*_WRITE_ROLES)])
+async def delete_step5_draft(body: lab.Cursor, db: AsyncSession = Depends(get_db)):
+    return await _discard(db, _CONFIG_STEP5, body)
 
 
 @router.post("/prompt/step5/publish", dependencies=[require_role(*_WRITE_ROLES)])
@@ -309,31 +330,24 @@ async def step5_restore(body: Step5HistoryRequest, db: AsyncSession = Depends(ge
 
 
 @router.get("/prompt/step5-5/fragments", dependencies=[require_role(*_READ_ROLES)])
-async def get_step5_5_fragments(admin_user: AdminUser = Depends(get_current_admin)):
-    detail = await admin_config_service.get_active_config_detail(_CONFIG_STEP5_5)
-    draft = await admin_config_service.get_draft(_CONFIG_STEP5_5)
-
-    defaults = get_default_step5_5_fragments()
-    merged = dict(defaults)
-    version = 0
-
-    if detail and detail.get("content") is not None:
-        raw = detail["content"]
-        if isinstance(raw, dict):
-            merged = merge_step5_5_fragments(raw)
-        version = int(detail.get("version") or 0)
-
-    return ApiResponse.ok(data={
-        "version": version,
-        "has_draft": draft is not None,
-        "fragments": merged,
-        "fragment_keys": list(STEP5_5_FRAGMENT_KEYS),
-    })
+async def get_step5_5_fragments(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
+    active,draft,_ = await governance.versions(db,governance.TEXT)
+    return ApiResponse.ok(data={"version": active.version if active else 0,
+        "has_draft": draft is not None and admin_user.role in _WRITE_ROLES,
+        "fragments": governance.fields(governance.TEXT,governance.payload(active)),
+        "fragment_keys":list(STEP5_5_FRAGMENT_KEYS)})
 
 
 @router.get("/prompt/step5-5/draft", dependencies=[require_role(*_READ_ROLES)])
-async def get_step5_5_draft(admin_user: AdminUser = Depends(get_current_admin)):
-    return ApiResponse.ok(data=await admin_config_service.get_draft(_CONFIG_STEP5_5))
+async def get_step5_5_draft(db: AsyncSession = Depends(get_db), admin_user: AdminUser = Depends(get_current_admin)):
+    if admin_user.role not in _WRITE_ROLES:
+        return ApiResponse.ok(data=None)
+    active,draft,deps = await governance.versions(db,governance.TEXT)
+    if not draft:
+        return ApiResponse.ok(data=None)
+    value=governance.payload(draft)
+    return ApiResponse.ok(data=dict(config_value=governance.fields(governance.TEXT,value),
+        revision=value.get("_revision"),tested=not governance.problem(governance.TEXT,value,deps)))
 
 
 @router.put("/prompt/step5-5/draft/{fragment_key}", dependencies=[require_role(*_WRITE_ROLES)])
@@ -344,91 +358,36 @@ async def put_step5_5_fragment_draft(
     admin_user: AdminUser = Depends(get_current_admin),
 ):
     if fragment_key not in STEP5_5_FRAGMENT_KEYS:
-        return ApiResponse.fail(ADMIN_ERR_PROMPT_PLACEHOLDER_MISSING, message=f"未知片段 key：{fragment_key}")
+        return lab.reject("未知片段")
+    try:
+        return ApiResponse.ok(data=await governance.save(db, governance.TEXT, admin_user, body.active_version,
+                               body.revision, {fragment_key:body.content}))
+    except governance.Invalid as exc:
+        return lab.reject(exc)
 
-    draft = await admin_config_service.get_draft(_CONFIG_STEP5_5)
-    if draft and draft.get("config_value"):
-        current = draft["config_value"]
-        if isinstance(current, str):
-            try:
-                current = json.loads(current)
-            except (json.JSONDecodeError, TypeError):
-                current = {}
-        if not isinstance(current, dict):
-            current = {}
-    else:
-        active = await admin_config_service.get_active_config(_CONFIG_STEP5_5)
-        if isinstance(active, dict):
-            current = dict(active)
-        else:
-            current = {}
-
-    base = merge_step5_5_fragments(current)
-    base[fragment_key] = body.content
-    payload = json.dumps(base, ensure_ascii=False)
-
-    result = await admin_config_service.save_draft(
-        db, _CONFIG_STEP5_5, payload, admin_user.username,
-    )
-    return ApiResponse.ok(data=result)
 
 
 @router.delete("/prompt/step5-5/draft", dependencies=[require_role(*_WRITE_ROLES)])
-async def delete_step5_5_draft(
-    db: AsyncSession = Depends(get_db),
-    admin_user: AdminUser = Depends(get_current_admin),
-):
-    ok = await admin_config_service.discard_draft(db, _CONFIG_STEP5_5)
-    if not ok:
-        return ApiResponse.fail(ADMIN_ERR_CONFIG_NO_DRAFT_DISCARD)
-    return ApiResponse.ok(message="草稿已丢弃")
+async def delete_step5_5_draft(body: lab.Cursor, db: AsyncSession = Depends(get_db)):
+    return await _discard(db, _CONFIG_STEP5_5, body)
 
 
 @router.post("/prompt/step5-5/publish", dependencies=[require_role(*_WRITE_ROLES)])
 async def publish_step5_5(
-    body: PromptPublishRequest,
+    body: FragmentPublish,
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
 ):
-    if body.confirm_text != "CONFIRM":
-        return ApiResponse.fail(ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID, message="请输入CONFIRM确认发布")
     if not body.test_passed:
-        return ApiResponse.fail(ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED, message="请先测试通过后再发布")
+        return lab.reject(governance.STALE)
+    try:
+        result = await governance.activate(db, governance.TEXT, admin_user, request, body.active_version,
+                                           body.revision, body.confirm_text)
+        return ApiResponse.ok(data=result)
+    except governance.Invalid as exc:
+        return lab.reject(exc)
 
-    draft = await admin_config_service.get_draft(_CONFIG_STEP5_5)
-    if not draft:
-        return ApiResponse.fail(ADMIN_ERR_PROMPT_NO_DRAFT_TO_PUBLISH)
-
-    draft_val = draft.get("config_value")
-    if not isinstance(draft_val, dict):
-        return ApiResponse.fail(ADMIN_ERR_PROMPT_PLACEHOLDER_MISSING, message="Step5.5 草稿格式无效")
-
-    err = validate_step5_5_fragments_dict(draft_val)
-    if err:
-        return ApiResponse.fail(ADMIN_ERR_PROMPT_PLACEHOLDER_MISSING, message=err)
-
-    config_value = json.dumps(draft_val, ensure_ascii=False)
-
-    stmt = select(AdminConfig).where(
-        AdminConfig.config_key == _CONFIG_STEP5_5,
-        AdminConfig.is_active == True,   # noqa: E712
-        AdminConfig.is_draft == False,    # noqa: E712
-    )
-    active_result = await db.execute(stmt)
-    active_config = active_result.scalars().first()
-    before_value = active_config.config_value if active_config else None
-
-    result = await admin_config_service.publish_config(
-        db=db,
-        config_key=_CONFIG_STEP5_5,
-        config_value=config_value,
-        admin_user=admin_user,
-        before_value=before_value,
-        request=request,
-        target_description="发布 Step5.5 六段模板（step5_5_prompt_fragments）",
-    )
-    return ApiResponse.ok(data=result)
 
 
 @router.get("/prompt/step5-5/history", dependencies=[require_role(*_READ_ROLES)])
@@ -466,33 +425,24 @@ async def step5_5_history_detail(
         "is_active": row.is_active,
         "updated_by": row.updated_by,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-        "content": content,
+        "content": merge_step5_5_fragments(content) if isinstance(content,dict) else content,
     })
 
 
 @router.post("/prompt/step5-5/rollback", dependencies=[require_role(*_WRITE_ROLES)])
 async def step5_5_rollback(
-    body: PromptRollbackRequest,
+    body: Step5HistoryRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
 ):
-    if body.confirm_text != "CONFIRM":
-        return ApiResponse.fail(ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID, message="请输入CONFIRM确认回滚")
     try:
-        result = await admin_config_service.rollback_config(
-            db=db,
-            config_key=_CONFIG_STEP5_5,
-            version=body.version,
-            admin_user=admin_user,
-            request=request,
-        )
-    except ValueError as e:
-        return ApiResponse.fail(ADMIN_ERR_CONFIG_ROLLBACK_VERSION_NOT_FOUND, message=str(e))
-    return ApiResponse.ok(data=result)
+        result = await governance.activate(db, governance.TEXT, admin_user, request, body.active_version,
+                                           body.revision, body.confirm_text, rollback=body.version)
+        return ApiResponse.ok(data=result)
+    except governance.Invalid as exc:
+        return lab.reject(exc)
 
-
-# ═══════════════════ Step5.5 总开关 ═══════════════════
 
 
 @router.get("/prompt/step5-5-switch", dependencies=[require_role(*_READ_ROLES)])
@@ -628,7 +578,7 @@ async def step5_5_switch_rollback(
 
 @router.post("/prompt/test", dependencies=[require_role(*_WRITE_ROLES)])
 async def test_prompt(
-    body: PromptTestRequest,
+    body: lab.Test | PromptTestRequest,
     db: AsyncSession = Depends(get_db),
     admin_user: AdminUser = Depends(get_current_admin),
 ):
@@ -636,6 +586,8 @@ async def test_prompt(
     使用 PromptBuilder.build_chat_prompt 拼装与线上一致的 Step5 主链 Prompt，
     再调用 LLM（Step5 JSON 解析）。
     """
+    if isinstance(body,lab.Test):
+        return await lab.run_test(db,admin_user,body)
     relationship_info = SimpleNamespace(
         level=body.relationship_level,
         growth_value=0,
@@ -674,11 +626,12 @@ async def test_prompt(
         emotion_context={"label": body.emotion_label, "confidence": 0.85},
         round_context=round_ctx,
         retrieval_results=_empty_retrieval_for_test(memories),
-        system_prompt_override=governance.protocol.derive(selected.content, selected.version).text,
+        system_prompt_override=governance.protocol.derive(selected.content, selected.version).text.replace(
+            governance.protocol.HEADER,governance.extra(selected.templates.get(replies.KEY))+"\n"+governance.protocol.HEADER,1),
     )
 
     await db.commit()  # Finish all snapshot reads before the provider call.
-    info = dict(source="draft" if body.use_draft else "active", version=selected.version if not body.use_draft else None,
+    info = dict(mode="真实模型，可能计费", scope="admin_prompt_test", source="draft" if body.use_draft else "active", version=selected.version if not body.use_draft else None,
                 revision=revision, request_model=selected.model_id, thinking_enabled=selected.thinking_enabled,
                 reasoning_effort=selected.reasoning_effort, web_search_enabled=selected.web_search_enabled,
                 web_search_count=None, search_sources=[],
@@ -703,8 +656,18 @@ async def test_prompt(
         elif body.use_draft and selected.web_search_enabled and not info['web_search_count']:
             info['error'] = '草稿需要实际搜索回执。请用明确要求查询公开资料的问题测试，并核对豆包搜索 Custom 开通状态。'
         elif body.use_draft:
-            info['publish_ready'] = await replies.finish_test(db, revision, test_run, info['provider_model'],
-                                                              search_count=info['web_search_count'])
+            try:
+                from backend.services.chat_prompt_preview import verify_suite, prompt_effective
+                from dataclasses import replace
+                plan = await governance.bundle(db)
+                checked_config = replace(selected,templates={**plan,**selected.templates})
+                budget_row = await governance.find(db,"prompt_token_config")
+                budget = prompt_effective(governance.payload(budget_row) if budget_row else None)
+                info["verified"] = await verify_suite(checked_config,budget)
+            except (governance.Invalid,lab.PromptBudgetExceeded,lab.BudgetUnverified):
+                return lab.reject("当前版本未通过普通聊天分支与最终预算校验")
+            info['publish_ready'] = await replies.finish_test(db,revision,test_run,info['provider_model'],
+                verified=info["verified"],reviewer=admin_user.id,search_count=info['web_search_count'])
             if not info['publish_ready']:
                 info['error'] = '草稿已变化或有更新的测试，请重新测试'
     except httpx.HTTPStatusError as exc:

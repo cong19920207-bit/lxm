@@ -112,6 +112,7 @@
       font-size: 14px;
     }
   </style>
+  <link rel="stylesheet" href="/admin/static/css/chat-prompt-lab.css?v=17">
 </head>
 <body>
 
@@ -130,6 +131,9 @@
 
     <!-- Tab 1：Step6 记忆 Prompt（保存即发布） -->
     <div id="pane-step6-prompt" class="tab-pane active">
+      <section data-chat-lab="memory" data-title="普通聊天 · Step6 记忆增补"></section>
+      <h3>原共享记忆模板</h3>
+      <p>下方保存即生效。普通聊天使用上方独立版本。</p>
       <div class="page-card memory-disable-while-load">
         <div class="form-item">
           <div class="step6-block-title">系统指令 system_instruction</div>
@@ -685,5 +689,6 @@
 
 })();
 </script>
+<script src="/admin/static/js/chat-prompt-lab.js?v=17"></script>
 </body>
 </html>

@@ -39,6 +39,8 @@ class Material:
     previous: tuple[Input, ...] = ()
     antecedents: tuple[Input, ...] = ()  # 只可解指当前明确改期，不进入候选区
 
+    guidance: dict = field(default_factory=dict, repr=False)
+
     def render(self, reply):
         # 服务器在模型外保留来源引用；正文中的换行、分区标题都按数据编码。
         blocks = {"当前有效组": [item.body for item in self.current], "小梦 Step5 合并原稿": reply}
@@ -68,7 +70,9 @@ def freeze(generation_id, pack, plan, *, history=()):
                             plan.turn.group_id if plan else generation_id, row.content))
     antecedents = tuple(Input(m.id, m.sort_seq, m.created_at, m.round_id, m.content)
                         for m in history if m.role == "user" and m.round_id and m.created_at)
-    return Material(generation_id, tuple(inputs), antecedents=antecedents)
+    from backend.services.chat_prompt_governance import MEMORY
+    guidance = plan.turn.templates.get(MEMORY,{}) if plan else {}
+    return Material(generation_id, tuple(inputs), antecedents=antecedents, guidance=guidance)
 
 
 def defaults():

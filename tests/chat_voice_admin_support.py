@@ -16,6 +16,7 @@ from backend.database import Base, get_db
 from backend.models import User, ConversationLog, ChatVoiceMessage
 from backend.models.admin_operation_log import AdminOperationLog
 from backend.models.admin_user import AdminUser
+from backend.models.memory_config import MemoryConfigHead
 from backend.models.agent_message import AgentMessage
 from backend.models.chat_lifecycle import ChatGeneration, ChatMessageState
 from backend.routers.admin import chat_voice, users, prompt_mgmt
@@ -32,7 +33,7 @@ async def admin_app(*, mysql=False, auth=False):
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
                 x.__table__ for x in (User, ConversationLog, ChatVoiceMessage, svc.AdminConfig, AdminOperationLog,
-                                      AgentMessage, ChatGeneration, ChatMessageState, AdminUser)]))
+                                      AgentMessage, ChatGeneration, ChatMessageState, AdminUser, MemoryConfigHead)]))
         maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         voice = get_default_voice_call_config(dict(config_key="persona", version=2, content_sha256=PERSONA_HASH))
         voice["voice"].update(voice_id="S_synthetic", voice_version="test", speech_rate=10)
@@ -73,17 +74,27 @@ async def provide_proofs(maker, *, terminals=svc.TERMINALS):
 
 
 async def bridge():
+    from backend.services import admin_config_service as cfg
+    from unittest.mock import AsyncMock
+    cache = AsyncMock()
+    cache.get.return_value = None
+    cfg.get_redis = AsyncMock(return_value=cache)
+    cfg.log_operation = AsyncMock()
     os.environ.update(MEMORY_RUNTIME_ENVIRONMENT_ID="", CHAT_VOICE_ENV="test")
     for name in ("ASR", "TTS"):
         os.environ["DOUBAO_CHAT_"+name+"_APP_ID"] = "test"
         os.environ["DOUBAO_CHAT_"+name+"_ACCESS_KEY"] = "test-credential"
     async with admin_app() as (client, maker):
         await provide_proofs(maker, terminals=["desktop_chrome"])
+        if os.environ.get("CHAT_PROMPT_BRIDGE")=="1":
+            from backend.services.prompt_builder import SYSTEM_PROMPT_TEXT
+            async with maker.begin() as db:
+                db.add(row("step5_system_prompt",1,{"content":SYSTEM_PROMPT_TEXT}))
         for line in sys.stdin:
             req = json.loads(line)
             if req["path"].startswith("/admin/"):
                 base = Path("admin").resolve()
-                path = (base / req["path"][7:]).resolve()
+                path = (base / req["path"].split("?")[0][7:]).resolve()
                 assert path.is_relative_to(base) and path.suffix in (".js", ".html", ".css")
                 response = dict(status=200, body=path.read_text())
             else:

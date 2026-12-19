@@ -65,6 +65,12 @@ def derive(text, source_version):
 def bind(raw, turn):
     """只改该次主对话的渲染副本。不改变原发布版、检索人设或 Step8。"""
     template = derive(raw.modules["system"], raw.config.reply_settings.version)
+    from backend.services.chat_prompt_governance import extra, STEP5
+    templates = raw.config.reply_settings.templates
+    turn = replace(turn, templates=templates)
+    addition = extra(templates.get(STEP5))
+    if addition:
+        template = replace(template, text=template.text.replace(HEADER,addition+"\n"+HEADER,1))
     modules = {**raw.modules, "system":template.text, "persona":raw.modules["persona"].replace(
         "只能通过文字与人交流。", "通过聊天与人交流。")}
     return replace(raw, voice=turn, voice_template=template, modules=MappingProxyType(modules))

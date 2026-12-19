@@ -57,7 +57,8 @@ def voice_prompt(plan, decision, inputs):
                        max_items=5, max_seconds=30, total_seconds=60,
                        estimated_seconds=round(sum(len(m["content"]) for m in messages)*8/30, 1))
     sections = (("只读语境", context), ("只读约束 VOICE_PLAN_JSON", constraints), ("待发原稿 MESSAGES_JSON", messages))
-    return VOICE_RULES + "".join("\n"+name+" "+json.dumps(value,ensure_ascii=False) for name,value in sections)
+    from backend.services.chat_prompt_governance import VOICE, extra
+    return VOICE_RULES + extra(getattr(plan.turn, "templates", {}).get(VOICE)) + "".join("\n"+name+" "+json.dumps(value,ensure_ascii=False) for name,value in sections)
 
 
 _ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]|"
@@ -77,6 +78,11 @@ _PROMISE = re.compile(r"(?:语音|录音).{0,6}(?:发给你了|发出去了|已�
 
 def _readable(body):
     return not NOT_SPOKEN.search(body) and not _STAGE.search(body)
+
+
+def valid_script(body, voice):
+    return (isinstance(body,str) and bool(body.strip()) and len(body)<=MAX_SINGLE_MESSAGE_LENGTH
+            and not _ILLEGAL.search(body) and (not voice or _readable(body)))
 
 
 def _style(plan, style):
@@ -118,7 +124,7 @@ def _parse(raw, voice, plan, decision):
         if not isinstance(m,dict):
             raise Rejected("structure")
         kind, body = m.get("type"), m.get("content")
-        if not isinstance(body,str) or not body.strip() or len(body)>MAX_SINGLE_MESSAGE_LENGTH or _ILLEGAL.search(body):
+        if not valid_script(body,False):
             raise Rejected("structure")
         if kind=="text" and m.keys()=={"type","content"} and decision.permission.text_allowed:
             items.append(Item(kind,body))
@@ -269,7 +275,9 @@ async def review(plan, checked, decision, outcome, safety):
 async def prepare_delivery(sessions,handle,plan,checked,decision,inputs,safety):
     async def build(path):
         if path=="text":
-            return await processing.text_prompt(dict(inputs,recent_conversations=read_only_history(plan,decision.targets)))
+            from backend.services.chat_prompt_governance import TEXT
+            params = dict(inputs,recent_conversations=read_only_history(plan,decision.targets))
+            return await processing.text_prompt(params, fragments=plan.turn.templates.get(TEXT))
         return voice_prompt(plan,decision,inputs)
     outcome = await processing.run(sessions,handle,checked,decision.permission,build)
     selected = await review(plan,checked,decision,outcome,safety)

@@ -1,0 +1,21 @@
+[data-chat-lab] {margin:18px 0 22px; padding:20px; border:1px solid #d8e2ef; border-radius:12px; background:#f8fafd; color:#223451; font-size:14px; line-height:1.6; min-width:0; overflow-wrap:anywhere}
+[data-chat-lab] h3 {font-size:17px; margin:0; font-weight:650; color:#1b3254}
+[data-chat-lab] .lab-top,[data-chat-lab] .lab-actions {display:flex;align-items:center; flex-wrap:wrap; gap:10px; margin:10px 0}
+[data-chat-lab] .lab-top {margin-top:0; justify-content:space-between}
+[data-chat-lab] .lab-tag {font-size:12px; color:#235a90; padding:3px 9px; border-radius:5px; background:#e5efff}
+[data-chat-lab] .lab-actions select {width:auto;max-width:100%; min-width:122px}
+[data-chat-lab] .lab-hint {font-size:13px;color:#536783; margin:5px 0}
+[data-chat-lab] .lab-error {color:#a22a1b; font-weight:550}
+[data-chat-lab] label {display:block; margin:10px 0 5px; font-weight:550}
+[data-chat-lab] textarea {display:block;width:100%;resize:vertical;margin-top:4px; font-family:inherit; font-size:14px; line-height:1.65; background:white}
+[data-chat-lab] details {border-top:1px solid #dfe6f0; padding:9px 0; margin:6px 0}
+[data-chat-lab] summary {font-weight:550; cursor:pointer; color:#315880}
+[data-chat-lab] .lab-compare {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
+[data-chat-lab] .lab-preview {min-width:0; background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:15px}
+[data-chat-lab] .lab-preview h4 {margin:0 0 8px; font-size:14px}
+[data-chat-lab] .lab-bubble {background:#eff5fb; padding:9px 12px; margin:8px 0; border-radius:0 10px 10px 10px}
+[data-chat-lab] .lab-voice {background:#e3f6ef;color:#13594a}
+[data-chat-lab] pre {white-space:pre-wrap; word-break:break-word; max-height:300px; overflow:auto; background:white; font:12px/1.6 ui-monospace,monospace; padding:8px; margin:6px 0}
+[data-chat-lab] button:disabled {opacity:.54; cursor:not-allowed}
+[data-chat-lab] .lab-delta {padding:8px 10px; background:#fff6de; color:#815005; border-radius:6px}
+@media(max-width:640px){[data-chat-lab]{padding:12px}[data-chat-lab] .lab-actions select {width:100%}}

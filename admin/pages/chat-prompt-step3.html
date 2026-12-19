@@ -12,6 +12,7 @@
     .src-meta { font-size: 12px; color: #888; margin: 8px 0 16px; }
     .mod-table td, .mod-table th { font-size: 13px; }
   </style>
+  <link rel="stylesheet" href="/admin/static/css/chat-prompt-lab.css?v=17">
 </head>
 <body>
 <div id="sidebar-mount"></div>
@@ -19,6 +20,7 @@
   <div id="header-mount"></div>
   <div class="page-card">
     <div class="hint-ro">只读展示 · System / Persona 请分别在 Step5 / 人格管理配置 · 本页仅为拼装规则与硬编码注入文案。</div>
+    <section data-chat-lab="step5" data-title="普通聊天专用样例 · 只读" data-preview-only></section>
     <p class="src-meta" id="src-meta">加载中…</p>
 
     <div class="block-title">模块拼装顺序</div>
@@ -91,5 +93,6 @@
   });
 })();
 </script>
+<script src="/admin/static/js/chat-prompt-lab.js?v=17"></script>
 </body>
 </html>

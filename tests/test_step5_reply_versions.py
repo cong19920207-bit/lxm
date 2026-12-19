@@ -133,7 +133,8 @@ async def test_draft_tests_publication_rollback_and_concurrent_edit(sessions, mo
         recreated = await save(content=published['content'])
         assert recreated['config_value']['model_id'] == CHARACTER and recreated['config_value']['thinking_enabled']
         await test(True)
-        await client.delete(base+'/draft')
+        assert (await client.request('DELETE',base+'/draft',json=await last())).json()['code']==0
+        assert not (await current())["has_draft"]
         await save(content=published['content'])
         assert await publish() != 0
         assert (await client.put(base+'/draft',json={'model_id':'invalid'})).status_code==422

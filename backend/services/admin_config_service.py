@@ -296,6 +296,13 @@ class AdminConfigService:
                         == AdminConfig.version,
                     ).correlate(AdminConfig).exists()
                     del_stmt = del_stmt.where(~pinned)
+                if config_key in ("step5_5_prompt_fragments", "chat_step55_voice", "chat_step6_supplement"):
+                    from backend.models.chat_lifecycle import ChatGeneration
+                    pinned = select(ChatGeneration.generation_id).where(
+                        ChatGeneration.state == "pending", ChatGeneration.deadline_at > now,
+                        ChatGeneration.memory_router_trace["step5_at_claim"]["templates"][config_key].as_integer()
+                        == AdminConfig.version).correlate(AdminConfig).exists()
+                    del_stmt = del_stmt.where(~pinned)
                 await db.execute(del_stmt)
                 await db.flush()
 

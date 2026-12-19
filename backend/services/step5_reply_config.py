@@ -1,5 +1,6 @@
 """The Step 5 body, model and thinking mode form a single published version."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 import json
 from uuid import uuid4
 
@@ -31,6 +32,7 @@ class ReplyConfig:
     version: int
     reasoning_effort: str = 'default'
     web_search_enabled: bool = False
+    templates: dict = field(default_factory=dict, repr=False)
 
     def model_settings(self):
         return dict(model_id=self.model_id, thinking_enabled=self.thinking_enabled,
@@ -65,7 +67,8 @@ def resolve(value, version=0):
     if model not in MODELS or type(thinking) is not bool or effort not in EFFORTS or type(search) is not bool:
         raise InvalidReplyConfig('Step 5 回复型号、思考档位或联网设置无效')
     return ReplyConfig(content if content and content.strip() else SYSTEM_PROMPT_TEXT, model, thinking, version,
-                       effort if thinking else 'default', search)
+                       effort if thinking else 'default', search,
+                       {**raw.get("_chat_templates", {}), KEY:governance.fields(KEY,raw)})
 
 
 async def lock_edits(db):
@@ -96,7 +99,9 @@ async def chat_version(db, generation):
     reference = trace.get('step5_at_claim')
     if reference is None:
         value, version = await published_version(db)
-        reference = {'version': version, 'environment_model': config.get_volc_model()}
+        templates = await governance.bundle(db)
+        reference = {'version': version, 'environment_model': config.get_volc_model(),
+                     'templates':templates['versions']}
         generation.memory_router_trace = {**trace, 'step5_at_claim': reference}
     else:
         version = reference['version']
@@ -104,9 +109,13 @@ async def chat_version(db, generation):
         if version and saved is None:
             raise InvalidReplyConfig('已领取的 Step 5 历史版本已不可用')
         value = saved.config_value if saved is not None else None
+        try:
+            templates = await governance.bundle(db,reference.get("templates",{}))
+        except governance.Invalid as exc:
+            raise InvalidReplyConfig(str(exc)) from exc
     fields = unpack(value)
     if isinstance(fields, dict):
-        fields = {'model_id': reference['environment_model'], **fields}
+        fields = {'model_id': reference['environment_model'], **fields, '_chat_templates':templates}
     return fields, version
 
 
@@ -139,14 +148,19 @@ async def save(db, edits, username, *, restore=None):
         raise InvalidReplyConfig(governance.CONFLICT)
     apply_rules = edits.pop("include_voice_rules", False)
     base = resolve(prior) if draft is not None else current
+    guidance = governance.fields(KEY,restore) if restore is not None else edits.pop("guidance",base.templates[KEY])
+    try:
+        governance.validate_fields(KEY,guidance)
+    except governance.Invalid as exc:
+        raise InvalidReplyConfig(str(exc)) from exc
     fields = resolve({**base.fields(), **edits}).fields()
     linked = governance.schema() if apply_rules else prior.get("_ordinary")
     if restore is not None:
         linked = restore.get("_ordinary")
     if (restore is None and draft is not None and fields == base.fields() and prior.get("_revision")
-            and linked == prior.get("_ordinary")):
+            and linked == prior.get("_ordinary") and guidance == prior.get("_guidance")):
         return draft_view(draft)
-    value = {**fields, '_revision': uuid4().hex, '_ordinary': linked}
+    value = {**fields, '_revision': uuid4().hex, '_ordinary': linked, '_guidance': guidance}
     if draft is None:
         draft = AdminConfig(config_key=KEY, version=0, is_draft=True, is_active=False)
         db.add(draft)
@@ -172,7 +186,7 @@ async def start_test(db):
     return selected, revision, run
 
 
-async def finish_test(db, revision, run, provider_model, *, search_count=None):
+async def finish_test(db, revision, run, provider_model, *, verified, reviewer, search_count=None):
     await lock_edits(db)
     draft = await row(db, draft=True, lock=True)
     if draft is None:
@@ -185,9 +199,11 @@ async def finish_test(db, revision, run, provider_model, *, search_count=None):
                                                (type(search_count) is not int or search_count <= 0)):
         return False
     deps = await governance.dependencies(db, KEY, lock=True)
-    if governance.compatible(raw) or deps != raw["_test"].get("dependencies"):
+    if (governance.compatible(raw) or deps != raw["_test"].get("dependencies")
+            or deps["environment"]=="unconfigured" or not verified or not reviewer):
         return False
     raw['_test'] = dict(run=run, passed=True, model=provider_model, search_count=search_count,
+                        verified=verified, reviewer=reviewer, checked_at=datetime.utcnow().isoformat()+"Z", mode="model",
                         dependencies=deps, certificate=governance.certificate(raw,deps))
     draft.config_value = json.dumps(raw, ensure_ascii=False)
     await db.flush()

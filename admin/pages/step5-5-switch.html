@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Step5.5 总开关 - 林小梦管理后台</title>
+  <title>文字润色开关 - 林小梦管理后台</title>
   <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
 </head>
 <body>
@@ -12,7 +12,7 @@
   <div id="header-mount"></div>
   <div class="page-card" id="sw-wrap">
     <p style="color:#666;font-size:14px;margin-bottom:16px">
-      控制是否执行 Step5.5 润色（<code>admin_config</code> 键 <code>step5_5_enabled</code>）。与主链门闩配合使用。
+      仅影响普通聊天的文字润色抽样。语音加工由主对话逐轮判断，开关不影响语音加工及其他入口。<code>step5_5_enabled</code>
     </p>
     <div class="status-bar-inner" style="margin-bottom:12px">
       <span id="st-left">加载中…</span>
@@ -20,7 +20,7 @@
     </div>
     <div class="form-item">
       <label>
-        <input type="checkbox" id="sw-enabled" data-write-action> 启用 Step5.5 润色
+        <input type="checkbox" id="sw-enabled" data-write-action> 启用普通聊天文字润色
       </label>
     </div>
     <div class="form-actions" style="margin-top:16px">
@@ -132,7 +132,7 @@
       return;
     }
     document.getElementById('sidebar-mount').innerHTML = renderSidebar('cp-step55-switch');
-    document.getElementById('header-mount').innerHTML = renderHeader('Step5.5 总开关');
+    document.getElementById('header-mount').innerHTML = renderHeader('文字润色开关');
     await load();
     await loadHist();
   });

@@ -481,6 +481,8 @@ async def build_step6_prompt(
     if chat_material is not None:
         from backend.services.chat_step6 import defaults
         config = defaults()
+        from backend.services.chat_prompt_governance import extra
+        config["merge_rules"] += extra(chat_material.guidance)
     else:
         try:
             config = await admin_config_service.get_active_config(STEP6_PROMPT_CONFIG_KEY)
