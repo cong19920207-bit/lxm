@@ -1,5 +1,5 @@
 """Read completed logical turns in business order without modifying historical rows."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
 from zoneinfo import ZoneInfo
@@ -29,6 +29,8 @@ class HistoryMessage:
     content: str
     created_at: datetime | None
     sort_seq: int
+    message_type: str = field(default="text", compare=False)
+    round_id: str | None = field(default=None, compare=False)
 
     def render(self):
         local = local_time(self.created_at)
@@ -64,7 +66,8 @@ def _turn(key, source, rows):
     if any(role != "assistant" for role in roles[roles.index("assistant"):]):
         return None
     return CompletedRound(key, source, tuple(
-        HistoryMessage(r.id, r.role, r.content, r.created_at, r.sort_seq) for r in rows))
+        HistoryMessage(r.id, r.role, r.content, r.created_at, r.sort_seq,
+                       r.message_type, r.round_id) for r in rows))
 
 
 def _eligible(row, excluded):

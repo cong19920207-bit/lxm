@@ -14,6 +14,7 @@ from backend.services.chat_voice_reply import (
     Permission, Requirement, Targets, permit, save_permission, valid_span, verify_requirement,
 )
 from backend.services.chat_voice_targets import match_targets
+from backend.services.chat_voice_history import revalidate
 
 
 @dataclass(frozen=True)
@@ -254,7 +255,7 @@ async def authorize(sessions, handle, plan, checked, *, safe, account_zone=None,
             evidence = {"action":"not_checked","time":"none","outcome":"unconfirmed"}
         listening = await read_listening(db,uid,now=now)
         request = verify_requirement(plan,checked)
-        targets = match_targets(plan,checked)
+        targets = await revalidate(db,uid,plan,match_targets(plan,checked))
         permission = permit(checked,request,targets,capability=turn.capability,
             restricted=listening.restricted,safe=safe,budget_closed=plan.budget_closed,
             action_failed=evidence["outcome"]=="unconfirmed")
