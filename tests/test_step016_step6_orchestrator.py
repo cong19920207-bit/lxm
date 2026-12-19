@@ -15,6 +15,20 @@ from backend.services.step6_orchestrator import (
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_writer(monkeypatch):
+    """本组只验证编排，保留写入器传递和事务门调用，不依赖本机记忆环境。"""
+    from types import SimpleNamespace
+    from backend.services import memory_business_guard as guard, memory_llm_service as memory
+    writer = SimpleNamespace(config=SimpleNamespace(target_epoch=2,target_fingerprint="ba"*32),
+                             mutations=SimpleNamespace(environment_id="test",allow_isolated=True))
+    fence = AsyncMock()
+    monkeypatch.setattr(memory, "get_memory_writer", AsyncMock(return_value=writer))
+    monkeypatch.setattr(memory.admin_config_service, "get_active_config", AsyncMock(return_value=None))
+    monkeypatch.setattr(guard, "require_active_fence", fence)
+    return writer,fence
+
+
 def _make_snapshot(msg_count: int = 3, **overrides) -> Step6Snapshot:
     """构建测试用 Step6Snapshot。"""
     messages = [MessageItem(type="text", content=f"第{i+1}条") for i in range(msg_count)]
@@ -53,7 +67,7 @@ class TestStep6AsyncNonBlocking:
         snapshot = _make_snapshot()
         call_log = []
 
-        async def mock_pipeline(s):
+        async def mock_pipeline(s, *, writer):
             await asyncio.sleep(0.1)
             call_log.append("step6_done")
 
@@ -80,7 +94,7 @@ class TestStep6RetrySuccess:
         """首次调用失败后等待 500ms 重试一次，重试成功。"""
         call_count = {"n": 0}
 
-        async def mock_pipeline(s):
+        async def mock_pipeline(s, *, writer):
             call_count["n"] += 1
             if call_count["n"] == 1:
                 raise RuntimeError("模拟首次失败")
@@ -108,7 +122,7 @@ class TestStep6BothFail:
     @pytest.mark.asyncio
     async def test_both_attempts_fail_logs_error(self, caplog):
         """两次都失败 → 写 ERROR 日志，任务正常结束不抛异常。"""
-        async def mock_pipeline(s):
+        async def mock_pipeline(s, *, writer):
             raise RuntimeError("模拟持续失败")
 
         snapshot = _make_snapshot()
@@ -151,7 +165,7 @@ class TestStep6MessagesMerged:
         # 验证 Step6 管线接收到正确的 messages 数量
         received_msgs = []
 
-        async def mock_pipeline(s):
+        async def mock_pipeline(s, *, writer):
             received_msgs.extend(s.step6_messages)
 
         with patch(
@@ -209,7 +223,7 @@ class TestStep6NotEnqueuedOnStep5Fail:
 class TestStep6PipelineIntegration:
 
     @pytest.mark.asyncio
-    async def test_full_pipeline_success(self):
+    async def test_full_pipeline_success(self, isolated_writer):
         """完整管线：LLM → 解析 → 向量写入 → 标量更新，全部成功。"""
         snapshot = _make_snapshot()
 
@@ -261,4 +275,8 @@ class TestStep6PipelineIntegration:
 
             mock_llm.chat_sync.assert_called_once()
             mock_vectors.assert_called_once()
+            writer, fence = isolated_writer
+            assert mock_vectors.await_args.kwargs["writer"] is writer
+            assert mock_vectors.await_args.kwargs["round_id"] == snapshot.round_id
+            fence.assert_awaited_once_with(mock_db,"test",2,bytes.fromhex("ba"*32),True)
             mock_svc_instance.update_relationship_from_step6.assert_called_once()

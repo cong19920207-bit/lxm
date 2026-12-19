@@ -126,12 +126,14 @@ async def _message_terminal(db,gen,revision,now,state,reason):
             VoiceDraft.bound_message_id.in_([r.conversation_id for r in rows]),
             VoiceDraft.cues.is_not(None)).values(cues=None))
 
-async def _terminal(db,us,gen,state,reason,now):
+async def _terminal(db,us,gen,state,reason,now,*,detail=None):
     if gen.state!='pending':return False
     us.state_revision+=1
     gen.state,gen.reason,gen.phase=state,reason,'terminal'
     gen.state_revision,gen.terminal_at=us.state_revision,now
     gen.dispatch_state='done';gen.lease_owner=None;gen.lease_until=None
+    from backend.services.chat_voice_delivery import reject
+    await reject(db,gen,detail)
     await _message_terminal(db,gen,us.state_revision,now,state,reason)
     return True
 
@@ -263,7 +265,7 @@ def owns(us,gen,handle,now):
         and gen.lease_owner==handle.owner and gen.lease_epoch==handle.epoch and gen.lease_until is not None
         and gen.lease_until>now and gen.deadline_at>now)
 
-async def fail(handle,reason,*,sessions=None):
+async def fail(handle,reason,*,sessions=None,detail=None):
     if reason not in REASONS:raise ValueError('invalid_chat_reason')
     sessions=sessions or async_session_maker
     async with sessions() as db:
@@ -271,20 +273,23 @@ async def fail(handle,reason,*,sessions=None):
         if (gen is None or gen.state!='pending' or us.current_generation_id!=handle.generation_id
             or gen.lease_epoch!=handle.epoch or gen.lease_owner!=handle.owner):return False
         if gen.phase in ('commit_prepared','commit_unknown','reconcile_exhausted'):return False
-        await _terminal(db,us,gen,'failed','deadline_exceeded' if now>=gen.deadline_at else reason,now)
+        await _terminal(db,us,gen,'failed','deadline_exceeded' if now>=gen.deadline_at else reason,now,detail=detail)
         await db.commit();return True
 
-async def prepare_commit(handle,marker,*,sessions=None):
+async def prepare_commit(handle,marker,*,sessions=None,read_repeat=False):
     sessions=sessions or async_session_maker
     async with sessions() as db:
         us=await lock_user(db,handle.user_id);gen=await locked_generation(db,handle.user_id,handle.generation_id);now=await db_now(db)
-        if not owns(us,gen,handle,now):raise LostOwnership()
+        if read_repeat and gen and (gen.state=='success' or gen.phase in ('commit_prepared','commit_unknown','reconcile_exhausted')):
+            log.warning("chat_duplicate_commit_ignored")
+            return 'success' if gen.state=='success' else 'unverified'
+        if not owns(us,gen,handle,now) or gen.phase!='running':raise LostOwnership()
         gen.phase='commit_prepared';gen.commit_marker=marker
         us.state_revision+=1;gen.state_revision=us.state_revision
         await _message_terminal(db,gen,us.state_revision,now,'pending',None)
         await db.commit()
 
-async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None,before_cas=None,after_cas=None,on_success=None):
+async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None,before_cas=None,after_cas=None,on_success=None,delivery=None):
     """Atomic result/CAS; only an unknown ACK requires current-read verification.
 
     on_success is a synchronous, per-call once notification for the original
@@ -301,8 +306,11 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
         nonlocal notified
         if not notified:
             notified=True
-            if on_success is not None:on_success()
-    await prepare_commit(handle,marker,sessions=sessions)
+            if on_success is not None:
+                try:on_success()
+                except Exception:log.warning("chat_success_callback_failed")
+    repeat=await prepare_commit(handle,marker,sessions=sessions,read_repeat=delivery is not None)
+    if repeat:return repeat
     async with sessions() as db:
         try:
             us=await lock_user(db,handle.user_id);gen=await locked_generation(db,handle.user_id,handle.generation_id)
@@ -310,11 +318,30 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
             gm=list((await db.execute(select(ChatGenerationMessage).where(ChatGenerationMessage.user_id==handle.user_id,
                 ChatGenerationMessage.generation_id==handle.generation_id).order_by(ChatGenerationMessage.ordinal))).scalars())
             if not gm:raise LostOwnership()
+            if delivery is not None:
+                from backend.services.chat_voice_delivery import Refused
+                try:
+                    attempt,messages=await delivery.resolve(db,handle,messages)
+                except Refused as exc:
+                    now=await db_now(db)
+                    reason='content_blocked' if str(exc)=='content_blocked' else 'llm_failed'
+                    await _terminal(db,us,gen,'failed','deadline_exceeded' if now>=gen.deadline_at else reason,
+                                    now,detail=str(exc))
+                    await db.commit()
+                    return 'failed'
+            elif any((msg.get("type","text") if isinstance(msg,dict) else msg.type)!="text" for msg in messages):
+                raise ValueError("unverified_media")
             seqs=await allocate_sort_seq(handle.user_id,len(messages),db)
+            replies=[]
             for seq,msg in zip(seqs,messages):
-                db.add(ConversationLog(user_id=handle.user_id,role='assistant',content=msg.content if hasattr(msg,'content') else msg['content'],
+                replies.append(ConversationLog(user_id=handle.user_id,role='assistant',content=msg.content if hasattr(msg,'content') else msg['content'],
+                    message_type=msg.type if delivery is not None else 'text',
                     sort_seq=seq,round_id=round_id,delivery_status=None,skipped_in_prompt=False,
                     reply_is_read=False))
+            db.add_all(replies)
+            if delivery is not None:
+                await db.flush()
+                delivery.link(db,attempt,messages,replies)
             db.add(EmotionLog(user_id=handle.user_id,conversation_id=gm[0].conversation_id,round_id=round_id,
                 emotion_label=emotion.get('label','平静'),confidence=emotion.get('confidence',1.0)))
             # Effect anchors prevent duplicate post-success dispatch after a lost receipt.

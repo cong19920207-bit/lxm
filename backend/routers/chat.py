@@ -399,7 +399,7 @@ async def _run_owned_bundle(handle) -> None:
                 await life.fail(handle,'content_blocked')
                 return
             if decision and decision.permission.route in ("status","failed"):
-                await life.fail(handle,"llm_failed")
+                await life.fail(handle,"llm_failed",detail=decision.permission.reason)
                 return
 
             # §2.9.3：Step5 解析成功即生成 round_id，后续落库和 Step6 入队复用同一值
@@ -427,13 +427,17 @@ async def _run_owned_bundle(handle) -> None:
                 user_real_name=round_context.get("user_real_name"),
                 recent_conversations=recent_10,
             )
+            delivery = None
             if decision:
                 from backend.services.chat_voice_arrangement import prepare_delivery
+                from backend.services.chat_voice_delivery import prepare
                 staged = await prepare_delivery(async_session_maker,handle,prepared[0].voice_plan,
                     checked,decision,polish_inputs,_check_messages_safety)
-                if not staged.items or any(m.type=="voice" for m in staged.items):
-                    await life.fail(handle,"llm_failed")
+                if not staged.items:
+                    await life.fail(handle,"content_blocked" if staged.reason=="unsafe" else "llm_failed",detail=staged.reason)
                     return
+                delivery = await prepare(async_session_maker,handle,prepared[0].voice_plan,checked,
+                                         decision,staged,_check_messages_safety)
                 final_messages = list(staged.items)
             else:
                 step5_5_result = await execute_step5_5(**polish_inputs)
@@ -504,7 +508,7 @@ async def _run_owned_bundle(handle) -> None:
                     logger.exception("Step6 入队失败(不影响主链): user_id=%d", user_id)
 
             await life.commit_success(handle,str(uuid.uuid4()),messages=final_messages,
-                emotion=emotion_data,round_id=round_id,on_success=register_success_effects)
+                emotion=emotion_data,round_id=round_id,on_success=register_success_effects,delivery=delivery)
 
 async def _run_chat_effect(handle,kind,coro):
     from backend.services import chat_lifecycle as life
