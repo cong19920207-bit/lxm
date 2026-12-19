@@ -71,6 +71,15 @@ async function exerciseChatComposer(server, {rows, message, token}) {
       assert.equal(rows.at(-1).is_read,false,entry+' typing in history leaves an offscreen reply unread');
       await input.blur();
       await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      const formalIds=new Map()
+      await page.route('**/api/chat/submissions/send/*', async route => {
+        const encoded=new URL(route.request().url()).pathname.split('/').at(-1)
+        const id=Buffer.from(encoded.slice(4),'base64url').toString()
+        if(!formalIds.has(id)) formalIds.set(id,300+formalIds.size)
+        const seq=formalIds.get(id)
+        await route.fulfill({json:{code:0,data:{operation:'send',request_id:id,admission_state:'accepted',
+          processing_state:'pending',state_revision:'1',source_messages:[{source:'user',id:seq,sort_seq:String(seq)}]}}})
+      })
       await page.route('**/api/chat/send', async route => {
         await held;
         await route.abort().catch(() => {});

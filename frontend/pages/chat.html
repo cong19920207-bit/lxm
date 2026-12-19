@@ -690,6 +690,7 @@
   <script src="/static/js/chat-time.js"></script>
   <script src="/static/js/voice-call-cards.js"></script>
   <script src="/static/js/chat-submissions.js"></script>
+  <script src="/static/js/chat-send-queue.js"></script>
   <script src="/static/js/chat-voice-recorder.js"></script>
   <script src="/static/js/chat-voice-input.js"></script>
   <script src="/static/js/chat-unread.js"></script>
@@ -830,7 +831,15 @@
 
     /* ====== 居中时间戳 DOM 辅助 ====== */
     function insertTimelineBatch(container, items, options) {
-      ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, options)
+      ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, {
+        ...options,
+        updateExisting(row,item) {
+          if (item.source==='user' && row.dataset.awaitingContent && typeof item.content==='string') {
+            row.querySelector('.msg-bubble').textContent=item.content
+            delete row.dataset.awaitingContent
+          }
+        }
+      })
     }
 
     /* ====== 消息渲染 ====== */
@@ -1050,6 +1059,7 @@
         row.dataset.messageSource === source && (row.dataset.messageId || row.dataset.callId) === String(id)) || null
     }
     function markChatUnverified(record) {
+      sendQueue.unknown(record)
       record.observationUnknown=true
       const rows = [...document.querySelectorAll('#chat-messages .msg-row.user')].filter(row =>
         row.dataset.requestId === record.request_id || (record.source_messages || []).some(m => String(m.id) === row.dataset.messageId))
@@ -1064,6 +1074,7 @@
       })
     }
     function applyChatStatus(record, status) {
+      sendQueue.update(record,status)
       chatStatusEpoch++
       const revision = status.state_revision
       const state = status.processing_state || 'unverified'
@@ -1144,6 +1155,7 @@
       }
     })
     function stopChatObservation() {
+      sendQueue.interrupt()
       chatSubmissions.pause();if(chatEligibilityAbort)chatEligibilityAbort.abort();chatEligibilityAbort=null;clearTimeout(chatTransportTimer);chatTransportTimer=null
       if (chatSendAbort) { chatSendSession++;chatSendAbort.abort();chatSendAbort=null }
       removeAiInFlightRows()
@@ -1234,17 +1246,19 @@
       }
     }
 
-    async function submitChatRequest(operation, content, userRow, button) {
+    async function submitChatRequest(operation, content, userRow, button, item, prepared) {
       if (!chatTimingReady || !currentChatUser()) { ChatTimeRows.remove(userRow); alert('聊天连接准备中，请稍后再试');return }
       if (chatSubmissions.user!==currentChatUser()) chatSubmissions.restore(currentChatUser())
       if (chatSendAbort) chatSendAbort.abort()
       const sessionAtStart=++chatSendSession
       removeAiInFlightRows()
       const controller=new AbortController();chatSendAbort=controller
-      const id=(crypto.randomUUID && crypto.randomUUID()) || ('chat-'+Date.now()+'-'+Math.random().toString(36).slice(2))
+      const id=item?.id || (crypto.randomUUID && crypto.randomUUID()) || ('chat-'+Date.now()+'-'+Math.random().toString(36).slice(2))
       let record
-      try { record=chatSubmissions.start(operation,id) } catch (_) {
-        ChatTimeRows.remove(userRow);alert('无法保存请求标识，请检查浏览器存储后再试');return
+      try { record=chatSubmissions.start(operation,id,prepared) } catch (_) {
+        if (item) sendQueue.reject(id,'无法保存请求标识，请检查浏览器存储')
+        else alert('无法保存请求标识，请检查浏览器存储后再试')
+        return
       }
       if (userRow) userRow.dataset.requestId=id
       if (button) button.disabled=true
@@ -1255,7 +1269,7 @@
         const response=await fetch(API_BASE+'/api/chat/'+operation,{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localStorage.getItem('token'),'Idempotency-Key':id},
           body:JSON.stringify({...voiceInput.declaration(), ...(operation==='send'
-            ? {content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}
+            ? {...(item?.did ? {voice_draft_id:item.did} : {content}),client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}
             : {client_resend_id:id,group_id:button.dataset.groupId,group_version:button.dataset.groupVersion})}),signal:controller.signal
         })
         if (!isCurrentChatSubmission(context) || !chatSubmissions.active()) return
@@ -1270,14 +1284,18 @@
           if (body.data && body.data.operation) chatSubmissions.apply(record,body.data)
           if ([10100,10101,10104,10105,10107,10109].includes(body.code) && !(body.data && body.data.admission_state==='accepted')) {
             record.terminal=true;chatSubmissions.save()
-            ChatTimeRows.remove(userRow)
+            if (item) {
+              sendQueue.reject(id,body.message || '请求未被接受',[10100,10101,10109].includes(body.code))
+              return
+            }
             if (operation==='resend' && (body.code===10107 || body.code===10105)) {
               await refreshChatResendEligibility()
               return
             }
             alert(body.message || '请求未被接受');return
           }
-          markChatUnverified(record);return
+          if (body.data?.admission_state!=='accepted') markChatUnverified(record)
+          return
         }
         await consumeChatSse(response,aiBubble,context)
       } catch (_) {
@@ -1299,14 +1317,18 @@
         const owner=currentChatUser(),epoch=chatUiEpoch
         await refreshChatResendEligibility()
         if (owner!==currentChatUser() || epoch!==chatUiEpoch || input.value.trim()!==content) return
-        if (countOpenPendingUsers()>=5) { alert('有 5 条消息正在处理，请稍后再发');return }
+        if (countOpenPendingUsers()>=5) { alert('待处理消息过多，已有 5 条消息正在处理，请稍后再发');return }
       }
       const now=Date.now();if (now-lastSendOrResendAt<CHAT_SEND_DEBOUNCE_MS) return
+      if (!chatTimingReady) {
+        input.value='';input.style.height='auto';updateSendBtn();clearDraft()
+        alert('聊天连接准备中，请稍后再试')
+        return
+      }
+      if (!sendQueue.enqueue(content)) return
       lastSendOrResendAt=now
       unreadView?.onSend()
-      const row=appendUserBubble(content,'pending_llm')
       input.value='';input.style.height='auto';updateSendBtn();clearDraft()
-      await submitChatRequest('send',content,row,null)
     }
     document.getElementById('chat-messages').addEventListener('click',async e=>{
       const button=e.target.closest('.msg-bang')
@@ -1621,23 +1643,15 @@
       syncChatBottomPadding()
     }
 
-    // 正常松手或录满后只交一份本地发送意图。草稿就绪并不代表已经受理。
+    const sendQueue = window.ChatSendQueue.mount({
+      current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady,
+      append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
+      verifyCapacity:refreshChatResendEligibility,
+      request:(method,path,body,signal)=>request(method,path,body,{...chatSilentAuthOptions(),signal}),
+      submit:(item,prepared)=>submitChatRequest('send',item.content,item.row,null,item,prepared)
+    })
     function acceptRecording(item) {
-      const account=currentChatUser(), epoch=chatUiEpoch
-      const row=appendUserBubble('[语音] '+Math.ceil(item.duration_ms/1000)+'秒','uploading')
-      row.dataset.requestId=item.client_message_id
-      row.classList.add('chat-recording-local')
-      const state=document.createElement('span')
-      state.className='chat-recording-state'
-      state.setAttribute('role','status')
-      state.textContent='发送中'
-      row.querySelector('.msg-body').append(state)
-      scrollToBottom()
-      item.ready.then(result=>{
-        if (account!==currentChatUser() || epoch!==chatUiEpoch || !row.isConnected) return
-        state.textContent=result?.state==='ready' ? '语音已就绪，尚未提交' :
-          result?.state==='rerecord' ? '没听清，重新录一条吧' : '录音未提交，请重新录制'
-      })
+      if (sendQueue.enqueue(null,item)) unreadView?.onSend()
     }
 
     const voiceInput = window.ChatVoiceInput.mount({
@@ -1648,6 +1662,7 @@
     })
 
     function switchChatToVisitor(options = {}) {
+      sendQueue.stop(true)
       voiceInput.reset()
       chatTimingReady=false
       clearDraft()
@@ -1701,6 +1716,7 @@
         chatTiming=Object.freeze(timingResponse.data);chatTimingReady=true
         chatSubmissions.configure(chatTiming)
         chatSubmissions.restore(currentChatUser())
+        sendQueue.restore(user)
 
         if (restore && /^[1-9]\d*$/.test(saved.cursor)) timelineCursor = saved.cursor
         void loadChatFeedBadge()

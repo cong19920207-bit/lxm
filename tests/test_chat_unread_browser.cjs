@@ -22,6 +22,7 @@ const unread = () => rows.filter(m=>m.is_read===false);
 const json = (res,data) => res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({code:0,data}));
 (async()=>{
  const s=await setup({minimalRoutes:false,async api(req,res,url){
+  if(require('./chat_prepare_response.cjs')(req,res,url))return;
   const p=url.pathname;
   if(p==='/api/chat/send'){
     let body='';for await(const b of req)body+=b;

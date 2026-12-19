@@ -44,6 +44,7 @@ async function exerciseInitialTimeline(server, {rows, message, token, receipts})
         await route.continue().catch(() => {});
       });
       await page.route('**/api/chat/submissions/**', async route => {
+        if (route.request().url().endsWith('/prepare')) return route.continue()
         if (historyFirst) await held;
         await route.fulfill({json:{code:0,data:status}});
       });

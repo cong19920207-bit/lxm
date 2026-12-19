@@ -132,4 +132,36 @@
 .chat-capture-icon svg { width: 32px; }
 .chat-cancel-zone .chat-capture-icon svg { display: none; }
 .chat-cancel-zone .chat-capture-icon::after { content: '×'; font-size: 36px; }
-.chat-recording-state { display: block; color: white; font-size: 12px; text-align: right; margin-top: 4px; }
+.chat-queue-state {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 5px;
+  color: #fff;
+  text-shadow: 0 1px 4px #24144180;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: right;
+}
+.chat-queue-state button {
+  color: #523896;
+  font: inherit;
+  font-weight: 600;
+  background: #faf8ff;
+  border: none;
+  padding: 7px 12px;
+  border-radius: 16px;
+  cursor: pointer;
+}
+.msg-row[data-queue=failed] .chat-queue-state::before,
+.msg-row[data-queue=rerecord] .chat-queue-state::before {
+  content: '!';
+  color: white;
+  font-weight: 700;
+  background: #d03752;
+  border-radius: 50%;
+  width: 18px;
+  text-align: center;
+}

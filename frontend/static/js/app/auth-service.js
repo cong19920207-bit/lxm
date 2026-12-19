@@ -55,6 +55,7 @@ export class AuthService {
       // chat_draft has no account namespace; indexed submissions keep their original whitelist/deadline/retention.
       this.storage('removeItem', 'chat_draft'); this.storage('removeItem', 'relationship_level');
       try { this.win.sessionStorage.removeItem('chat_draft'); } catch (_) {}
+      try { this.win.sessionStorage.removeItem('chat_send_queue:v1'); } catch (_) {}
       try { this.clearPrivate({ previous, next, reason }); } catch (error) { console.error(error); }
     }
     const change = Object.freeze({ previous, next, principalChanged, reason });

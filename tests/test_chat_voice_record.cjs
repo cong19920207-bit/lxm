@@ -124,7 +124,7 @@ async function run(entry,fixture) {
   state.cap.can_record=true
   const {page,context}=await open(entry,{initialize:'('+simulate.toString()+')();\n'+processor})
   const hold=page.locator('.chat-voice-hold'), mode=page.locator('.chat-voice-mode')
-  const local=page.locator('.chat-recording-local')
+  const local=page.locator('.msg-row.user[data-request-id]')
   const last=()=>page.evaluate(()=>sim.sockets.at(-1))
   const free=async()=>{
     await page.waitForFunction(()=>sim.live===0 && sim.contexts===0)
@@ -149,7 +149,14 @@ async function run(entry,fixture) {
     await dialog.waitFor({state:'hidden'})
   }
   try {
-    const base=state.drafts.length
+    const base=state.drafts.length, priorPosts=state.posts.length
+    async function submitted(indices) {
+      await page.waitForFunction(n=>document.querySelectorAll('.msg-row.user[data-message-id]').length===n,indices.length)
+      const posts=state.posts.slice(priorPosts)
+      assert.deepEqual(posts.map(p=>p.client_message_id),indices.map(i=>state.drafts[base+i].client_message_id))
+      assert.deepEqual(posts.map(p=>p.voice_draft_id),indices.map(i=>'test-'+(base+i+1)))
+      assert(posts.every(p=>!Object.hasOwn(p,'content')))
+    }
     await page.evaluate(()=>sim.deny=true)
     await choose()
     await free()
@@ -248,7 +255,7 @@ async function run(entry,fixture) {
     await mode.waitFor({state:'hidden'})
     assert.equal(await local.count(),4)
     verify(await last(),[[16000,.25],[32,-.25]])
-    assert.equal(state.posts.length,0)
+    await submitted([1,2,5,9])
     assert.equal(state.deletes.length,0)
     assert.equal(state.drafts.length-base,10)
     assert.equal(new Set(state.drafts.map(d=>d.client_message_id)).size,state.drafts.length)
@@ -301,7 +308,7 @@ async function run(entry,fixture) {
     await deleted
     assert.equal(await page.evaluate(()=>sim.sockets.length),socketCount)
     assert.equal(await local.count(),before+2)
-    assert.equal(state.posts.length,0)
+    await submitted([1,2,5,9,10,11])
     assert.equal(state.deletes.length,1)
     state.deletes.length=0
     console.log(entry,'delayed draft, ordered pre-connect audio, suspended resume, consecutive recordings and late cancellation passed')
@@ -312,6 +319,7 @@ async function run(entry,fixture) {
     await free()
     assert.deepEqual((await last()).controls.map(e=>e.type),['start','cancel'])
     assert.equal(state.drafts.length-base,14)
+    await submitted([1,2,5,9,10,11])
     console.log(entry,'notice, permissions, interrupted capture, partial tail, 1s, zones, 60s and live closure passed')
 
   } catch(err) {
@@ -340,13 +348,13 @@ async function touch(entry,shared) {
     await dispatch('touchMove')
     await page.waitForFunction(()=>sim.sockets.at(-1)?.lengths.length>=28)
     await dispatch('touchEnd')
-    await page.locator('.chat-recording-local').waitFor()
+    await page.locator('.msg-row.user[data-request-id]').waitFor()
     await page.waitForFunction(()=>sim.live===0 && sim.sockets.at(-1)?.controls.at(-1)?.type==='end')
     const record=await page.evaluate(()=>sim.sockets.at(-1))
     assert.equal(record.nonzero,true)
     assert.deepEqual(record.controls.map(x=>x.type),['start','zone','zone','end'])
     assert.equal(record.controls.at(-1).samples,record.lengths.reduce((a,b)=>a+b,0))
-    assert.equal(await page.locator('.chat-recording-local').count(),1)
+    assert.equal(await page.locator('.msg-row.user[data-request-id]').count(),1)
     await dispatch('touchStart')
     await page.waitForFunction(()=>sim.sockets.length===2 && sim.sockets[1].lengths.length>=27)
     await dispatch('touchEnd')
@@ -356,7 +364,7 @@ async function touch(entry,shared) {
     assert.notEqual(record.url,second.url)
     assert.deepEqual(second.controls.map(x=>x.type),['start','end'])
     assert.equal(second.controls.at(-1).samples,second.lengths.reduce((a,b)=>a+b,0))
-    assert.equal(await page.locator('.chat-recording-local').count(),2)
+    assert.equal(await page.locator('.msg-row.user[data-request-id]').count(),2)
     console.log(entry,'two recordings without playback through native Chrome AudioWorklet and touch passed')
   } catch (error) {
     console.error(entry,mediaRequests,shared.server.requests.filter(r=>r.path.endsWith('worklet.js')),
@@ -409,7 +417,7 @@ async function mobileStartup(entry,shared) {
     }
     await page.locator('.chat-voice-mode').tap()
     await page.waitForFunction(()=>!sim.contexts && !sim.live)
-    assert.equal(await page.locator('.chat-recording-local').count(),2)
+    assert.equal(await page.locator('.msg-row.user[data-request-id]').count(),2)
     // A fast gesture must still check the current server switch before acquiring the microphone.
     await page.locator('.chat-voice-mode').tap()
     const calls=await page.evaluate(()=>{sim.delayCheck=true;return sim.requests})
@@ -436,4 +444,5 @@ async function main() {
     assert.deepEqual(shared.server.errors,[])
   } finally {await shared.server.close()}
 }
-main().catch(err=>{console.error(err);process.exitCode=1})
+module.exports={simulate,processor}
+if(require.main===module)main().catch(err=>{console.error(err);process.exitCode=1})

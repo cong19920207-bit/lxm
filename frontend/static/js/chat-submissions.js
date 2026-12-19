@@ -88,14 +88,27 @@
       })
       this.save(); this.wake(true)
     }
-    start(operation, id) {
+    start(operation, id, prepared) {
       if (!this.user || this.user !== this.options.user()) throw new Error('chat_identity_unavailable')
       const now = Date.now()
-      const r = {operation,request_id:id,submitted_at:now,until:now+this.timing.text_admission_reconcile_window_ms,
-        next:now,interval:this.timing.text_status_poll_interval_ms,source_messages:[]}
+      const r = {operation,request_id:id,submitted_at:prepared?.start ?? now,
+        until:prepared?.until ?? now+this.timing.text_admission_reconcile_window_ms,
+        next:prepared ? now+this.timing.text_status_poll_interval_ms : now,
+        interval:this.timing.text_status_poll_interval_ms,source_messages:[]}
       this.records.set(keyOf(operation,id),r)
-      this.save() // Must complete before the first POST, including pre-meta network failure.
+      try { this.save() } catch (err) {
+        this.records.delete(keyOf(operation,id))
+        throw err
+      }
+      if (prepared) this.pump()
       return r
+    }
+    recheck(operation,id) {
+      const r=this.records.get(keyOf(operation,id))
+      if (!r || r.terminal || r.querying || !this.active()) return
+      r.next=Date.now()
+      if (r.exhausted) r.once=true
+      this.pump()
     }
     pause() {
       this.epoch++; clearTimeout(this.timer); this.timer = null
@@ -132,6 +145,7 @@
           // Derive from the original server D. Never extend this same generation on a repeated GET.
           const serverUntil = Date.parse(status.reconcile_until)
           r.until = Number.isFinite(serverUntil) ? serverUntil : deadline + this.timing.text_status_reconcile_margin_ms
+          r.exhausted = Date.now() >= r.until
         }
         r.state_revision = revision
       }

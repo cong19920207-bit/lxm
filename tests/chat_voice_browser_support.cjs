@@ -18,6 +18,7 @@ async function fixture() {
     res.end(require('node:fs').readFileSync(path.resolve('frontend/static/js/chat-voice-worklet.js')))
     return true
   }, async api(req,res,url) {
+  if(require('./chat_prepare_response.cjs')(req,res,url))return;
     let raw = ''
     for await(const chunk of req) raw += chunk
     let data = {}

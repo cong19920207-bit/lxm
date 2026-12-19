@@ -39,6 +39,7 @@ async function main(step) {
   const app = await setup({minimalRoutes:false, hasTouch:true, async api(req,res,url) {
     let raw=''; for await(const b of req) raw+=b;
     const p=url.pathname;
+    if(require('./chat_prepare_response.cjs')(req,res,url))return;
     state.requests.push(p+url.search);
     const body=raw ? JSON.parse(raw) : {};
     if (p==='/api/chat/send') state.posts.push(body);
@@ -387,7 +388,13 @@ cases.s05=async ({state,page,open,$,input,send,shot})=>{
   const seen=dialogs(page);
   const pending=id=>msg(id,'user','待处理 '+id,{delivery_status:'pending_llm'});
   state.rows=[pending(1),msg(2,'assistant','收到'),pending(3),pending(4),msg(5,'agent','吃饭了吗？'),pending(6),pending(7)];
-  state.routes['/api/chat/send']=(res,body)=>begin(res,body,8);
+  let capacity=[3,4,6,7]
+  state.routes['/api/chat/resend-eligibility']=res=>json(res,{can_resend:false,message_ids:[],
+    pending_message_ids:capacity,capacity_revision:String(capacity.length)})
+  state.routes['/api/chat/send']=(res,body)=>{
+    capacity=[3,4,6,7,8]
+    begin(res,body,8,{pending_message_ids:capacity,capacity_revision:'5'})
+  };
   await open();await input.fill('第五条');await send.click();await $('[data-message-id="8"]').waitFor();
   await wait(330);await input.fill('再一条');await send.click();await until(()=>seen.length);
   assert.match(seen[0],/待处理消息过多/);assert.equal(await input.inputValue(),'再一条');
@@ -396,6 +403,7 @@ cases.s05=async ({state,page,open,$,input,send,shot})=>{
   state.checks.push({pending:4,allowed:1,atFive:0,retained:true});
   for(const reason of ['failed_error','failed_timeout']) {
     await page.evaluate(()=>localStorage.removeItem('chat_submissions:1'));
+    capacity=[3,4,6,7]
     state.rows=[...state.rows.slice(0,7),msg(8,'user','上次未成功',{delivery_status:reason})];
     await remount(page);await $('[data-message-id="8"]').waitFor();
     const before=state.posts.length;await input.fill('继续');await send.click();

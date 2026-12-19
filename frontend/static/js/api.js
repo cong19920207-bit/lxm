@@ -189,6 +189,7 @@ function clearToken() {
   if (typeof window !== 'undefined' && window.HomeStartup) window.HomeStartup.rememberAuth(null)
   authStorage('removeItem', 'token')
   try {
+    sessionStorage.removeItem('chat_send_queue:v1')
     sessionStorage.removeItem('lxm_home_loader_done')
   } catch (e) {
     /* sessionStorage 不可用时忽略 */

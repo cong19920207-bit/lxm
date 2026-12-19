@@ -5,6 +5,7 @@ const timing={text_business_deadline_ms:180000,text_status_poll_interval_ms:2000
  const records=new Map(),requests=[],posts=[],cases=[];let mode='headers',held401=null,holdStatus=false;
  const status=(record)=>({operation:'send',request_id:record.id,admission_state:'accepted',processing_state:record.state,state_revision:record.state==='success'?'9007199254740994':'9007199254740993',effective_generation_id:'g-'+record.id,effective_deadline_at:new Date(record.at+180000).toISOString(),reconcile_until:new Date(record.at+240000).toISOString(),source_messages:[{source:'user',id:101,sort_seq:'101'}],can_resend:false,result:record.state==='success'?{round_id:'round-'+record.id,messages:[{id:201,sort_seq:'201',content:'第一条已保存回复'},{id:202,sort_seq:'202',content:'第二条已保存回复'}],emotion:{label:'平静'}}:null});
  const s=await setup({minimalRoutes:false,async api(req,res,url){
+  if(require('./chat_prepare_response.cjs')(req,res,url))return;
   let raw='';for await(const bytes of req)raw+=bytes;const auth=req.headers.authorization||'',user=auth.includes(token(2))?'2':auth?'1':null;
   const request={path:url.pathname,method:req.method,user};requests.push(request);
   const json=(data,code=0,http=200)=>{res.writeHead(http,{'Content-Type':'application/json'});res.end(JSON.stringify({code,data}))};

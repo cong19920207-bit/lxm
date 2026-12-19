@@ -72,7 +72,7 @@
     return {paint, destroy:()=>panel.remove()}
   }
 
-  function attach({hold, icon, current, refresh, request, keyboard, explain, intent, apiBase, resources}) {
+  function attach({hold, icon, current, refresh, request, keyboard, explain, intent, apiBase, resources, account}) {
     const panel = showPanel(hold, icon)
     const notice = document.createElement('dialog')
     notice.className = 'chat-mic-notice'
@@ -198,10 +198,38 @@
       uploads.delete(s)
       s.ws?.close()
       if (!s.ended) dropDraft(s)
-      clearRecording(s)
       const result = s.valid() && data?.draft_id === s.did ? data : null
+      // 转写超时后只允许本人手动重试同一份、已经发完尾包的原声。绝不落盘。
+      if (s.ended && s.valid() && (!result || result.state==='retryable') && !s.discarded) {
+        s.pcm=s.pcm.slice(0,s.samples)
+        s.item.retry=()=>retry(s)
+      } else clearRecording(s)
       s.complete(result)
-      if (s.valid()) void refresh()
+      if (!disposed && s.valid()) void refresh()
+    }
+    async function retry(s) {
+      if (!s.done || !s.valid() || !s.pcm || !s.ended || s.discarded) return null
+      const response=await request('POST',endpoint+'/'+encodeURIComponent(s.did)+'/retry',{})
+      if (response?.code!==0 || response.data?.draft_id!==s.did || !response.data.ticket ||
+          !s.valid() || !s.pcm || s.discarded) return null
+      const next={...s, seq:0, sent:0, pending:[], done:false, connected:false, ended:false, ws:null}
+      s.pcm=null
+      for(let n=640;n<next.samples;n+=640) next.pending.push(n)
+      next.pending.push(next.samples)
+      const ready=new Promise(resolve=>{next.complete=resolve})
+      watch(next)
+      try { openStream(next,response.data.ticket) } catch (_) { settle(next,null) }
+      return ready
+    }
+    function watch(s) {
+      uploads.add(s)
+      s.item.retry=null
+      s.item.discard=()=>{
+        s.discarded=true
+        if (!s.done) settle(s,null)
+        clearRecording(s)
+      }
+      s.timer=setTimeout(()=>settle(s,null),30000)
     }
     async function finish(s, count) {
       if (s.done || s.submitted) return
@@ -209,14 +237,18 @@
       if (count !== s.samples || count > LIMIT) { cancelled(s, '录音不完整，请重新录制'); return }
       if (count < RATE) { cancelled(s,'说话时间太短'); return }
       s.submitted = true
+      if (account) {
+        const sender=current()
+        s.valid=()=>sender && sender===account()
+      }
       release(s,true)
       capture = null
       panel.paint(null)
-      uploads.add(s)
       const ready = new Promise(resolve => { s.complete = resolve })
       s.item = {client_message_id:s.id, voice_draft_id:s.did || null, duration_ms:Math.ceil(count * 1000 / RATE), ready}
+      watch(s)
       intent(s.item)
-      s.timer = setTimeout(() => settle(s,null), 30000)
+      if (s.done) return
       try {
         const hash = await crypto.subtle.digest('SHA-256', s.pcm.subarray(0, count))
         if (s.done || !s.valid()) { settle(s,null); return }
@@ -225,6 +257,7 @@
       } catch (_) { settle(s,null) }
     }
     function clearRecording(s) {
+      clearTimeout(s.drain)
       s.pcm?.fill(0)
       s.pcm = null
       s.pending.length = 0
@@ -232,9 +265,17 @@
     // 建连前只保存 PCM 的包边界和滑动事件。重放同一序列，末包确认后才发 end。
     function flush(s) {
       if (!s.connected || s.done || s.ended) return
-      for (const part of s.pending) {
+      for (let index=0;index<s.pending.length;index++) {
+        const part=s.pending[index]
         if (typeof part==='boolean') { send(s,{type:'zone',inside:part}); continue }
-        if (s.ws.bufferedAmount > 256 * 1024) throw new Error('slow')
+        if (s.ws.bufferedAmount > 256 * 1024) {
+          if (!s.digest) throw new Error('slow')
+          s.pending.splice(0,index)
+          s.drain=setTimeout(()=>{
+            try { flush(s) } catch (_) { settle(s,null) }
+          },20)
+          return
+        }
         const bytes = new Uint8Array(s.pcm.buffer,s.sent*2,(part-s.sent)*2)
         const frame = new Uint8Array(bytes.length+4)
         new DataView(frame.buffer).setUint32(0,s.seq++)
@@ -246,7 +287,6 @@
       if (s.digest) {
         send(s,{type:'end',seq:s.seq,samples:s.samples,inside:false,sha256:s.digest})
         s.ended = true
-        clearRecording(s)
       }
     }
     function consume(s, data) {
@@ -286,10 +326,16 @@
       if (result?.code!==0 || !result.data?.draft_id || !result.data.ticket) throw new Error('closed')
       s.did = result.data.draft_id
       if (s.done || !s.valid()) { dropDraft(s); cancelled(s); return }
-      if (s.item) s.item.voice_draft_id = s.did
+      if (s.item) {
+        s.item.voice_draft_id = s.did
+        s.item.onDraft?.(s.did)
+      }
+      openStream(s,result.data.ticket)
+    }
+    function openStream(s,ticket) {
       const url = new URL(apiBase + endpoint + '/' + encodeURIComponent(s.did) + '/stream', location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-      const ws = s.ws = new WebSocket(url.href, ['chat.voice.v1', 'ticket.' + result.data.ticket])
+      const ws = s.ws = new WebSocket(url.href, ['chat.voice.v1', 'ticket.' + ticket])
       ws.onopen = () => {
         if (s.done || !s.valid()) { cancelled(s); return }
         try {
@@ -418,7 +464,10 @@
       enter, reset, leave:abort, busy:()=>Boolean(capture),
       destroy() {
         disposed = true
-        reset()
+        abort()
+        if (capture) cancelled(capture)
+        if (!account) for (const s of uploads) settle(s,null)
+        dismiss()
         rules.abort()
         panel.destroy()
         notice.remove()

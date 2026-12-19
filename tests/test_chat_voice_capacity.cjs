@@ -13,6 +13,7 @@ const message = id => ({id,sort_seq:String(id),source:'user'})
 async function main() {
   let pending, posts, checks, stale, retries
   const server = await setup({minimalRoutes:false, async api(req,res,url){
+  if(require('./chat_prepare_response.cjs')(req,res,url))return;
     let raw = ''
     for await (const chunk of req) raw+=chunk
     let data={}

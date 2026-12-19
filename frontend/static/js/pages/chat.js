@@ -7,7 +7,7 @@ export async function mount(pageContext) {
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
   await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -173,6 +173,10 @@ export async function mount(pageContext) {
       ChatTimeRows.mergeTimeline(container, items, renderTimelineItem, {
         ...options,
         updateExisting(row, item) {
+          if (item.source==='user' && row.dataset.awaitingContent && typeof item.content==='string') {
+            row.querySelector('.msg-bubble').textContent=item.content
+            delete row.dataset.awaitingContent
+          }
           if (item.source === 'call') VoiceCallCards.update(row, item, parseMessageTimestamp(item.created_at, null))
         }
       })
@@ -392,6 +396,7 @@ export async function mount(pageContext) {
         row.dataset.messageSource === source && (row.dataset.messageId || row.dataset.callId) === String(id)) || null
     }
     function markChatUnverified(record) {
+      sendQueue.unknown(record)
       record.observationUnknown=true
       const rows = [...root.querySelectorAll('#chat-messages .msg-row.user')].filter(row =>
         row.dataset.requestId === record.request_id || (record.source_messages || []).some(m => String(m.id) === row.dataset.messageId))
@@ -406,6 +411,7 @@ export async function mount(pageContext) {
       })
     }
     function applyChatStatus(record, status) {
+      sendQueue.update(record,status)
       chatStatusEpoch++
       const revision = status.state_revision
       const state = status.processing_state || 'unverified'
@@ -486,6 +492,7 @@ export async function mount(pageContext) {
       }
     })
     function stopChatObservation() {
+      sendQueue.interrupt()
       chatSubmissions.pause();if(chatEligibilityAbort)chatEligibilityAbort.abort();chatEligibilityAbort=null;clearTimeout(chatTransportTimer);chatTransportTimer=null
       if (chatSendAbort) { chatSendSession++;chatSendAbort.abort();chatSendAbort=null }
       for(const reader of readers) { try { void reader.cancel().catch(()=>{}) } catch(_) {} }
@@ -578,17 +585,19 @@ export async function mount(pageContext) {
       }
     }
 
-    async function submitChatRequest(operation, content, userRow, button) {
+    async function submitChatRequest(operation, content, userRow, button, item, prepared) {
       if (!chatTimingReady || !currentChatUser()) { ChatTimeRows.remove(userRow); alert('聊天连接准备中，请稍后再试');return }
       if (chatSubmissions.user!==currentChatUser()) chatSubmissions.restore(currentChatUser())
       if (chatSendAbort) chatSendAbort.abort()
       const sessionAtStart=++chatSendSession
       removeAiInFlightRows()
       const controller=new AbortController();chatSendAbort=controller
-      const id=(crypto.randomUUID && crypto.randomUUID()) || ('chat-'+Date.now()+'-'+Math.random().toString(36).slice(2))
+      const id=item?.id || (crypto.randomUUID && crypto.randomUUID()) || ('chat-'+Date.now()+'-'+Math.random().toString(36).slice(2))
       let record
-      try { record=chatSubmissions.start(operation,id) } catch (_) {
-        ChatTimeRows.remove(userRow);alert('无法保存请求标识，请检查浏览器存储后再试');return
+      try { record=chatSubmissions.start(operation,id,prepared) } catch (_) {
+        if (item) sendQueue.reject(id,'无法保存请求标识，请检查浏览器存储')
+        else alert('无法保存请求标识，请检查浏览器存储后再试')
+        return
       }
       if (userRow) userRow.dataset.requestId=id
       if (button) button.disabled=true
@@ -599,7 +608,7 @@ export async function mount(pageContext) {
         const response=await fetch(API_BASE+'/api/chat/'+operation,{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+services.auth.readToken(),'Idempotency-Key':id},
           body:JSON.stringify({...voiceInput.declaration(), ...(operation==='send'
-            ? {content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}
+            ? {...(item?.did ? {voice_draft_id:item.did} : {content}),client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}
             : {client_resend_id:id,group_id:button.dataset.groupId,group_version:button.dataset.groupVersion})}),signal:controller.signal
         })
         if (!isCurrentChatSubmission(context) || !chatSubmissions.active()) return
@@ -615,14 +624,18 @@ export async function mount(pageContext) {
           if (body.data && body.data.operation) chatSubmissions.apply(record,body.data)
           if ([10100,10101,10104,10105,10107,10109].includes(body.code) && !(body.data && body.data.admission_state==='accepted')) {
             record.terminal=true;chatSubmissions.save()
-            ChatTimeRows.remove(userRow)
+            if (item) {
+              sendQueue.reject(id,body.message || '请求未被接受',[10100,10101,10109].includes(body.code))
+              return
+            }
             if (operation==='resend' && (body.code===10107 || body.code===10105)) {
               await refreshChatResendEligibility()
               return
             }
             alert(body.message || '请求未被接受');return
           }
-          markChatUnverified(record);return
+          if (body.data?.admission_state!=='accepted') markChatUnverified(record)
+          return
         }
         await consumeChatSse(response,aiBubble,context)
       } catch (_) {
@@ -644,14 +657,18 @@ export async function mount(pageContext) {
         const owner=currentChatUser(),epoch=chatUiEpoch
         await refreshChatResendEligibility()
         if (owner!==currentChatUser() || epoch!==chatUiEpoch || input.value.trim()!==content) return
-        if (countOpenPendingUsers()>=5) { alert('有 5 条消息正在处理，请稍后再发');return }
+        if (countOpenPendingUsers()>=5) { alert('待处理消息过多，已有 5 条消息正在处理，请稍后再发');return }
       }
       const now=Date.now();if (now-lastSendOrResendAt<CHAT_SEND_DEBOUNCE_MS) return
+      if (!chatTimingReady) {
+        input.value='';input.style.height='auto';updateSendBtn();clearDraft()
+        alert('聊天连接准备中，请稍后再试')
+        return
+      }
+      if (!sendQueue.enqueue(content)) return
       lastSendOrResendAt=now
       unreadView?.onSend()
-      const row=appendUserBubble(content,'pending_llm')
       input.value='';input.style.height='auto';updateSendBtn();clearDraft()
-      await submitChatRequest('send',content,row,null)
     }
     listen(byId('chat-messages'),'click',async e=>{
       const button=e.target.closest('.msg-bang')
@@ -957,34 +974,34 @@ export async function mount(pageContext) {
       syncChatBottomPadding()
     }
 
-    // 正常松手或录满后只交一份本地发送意图。草稿就绪并不代表已经受理。
+    const sendQueue = window.ChatSendQueue.mount({
+      current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady,
+      append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
+      verifyCapacity:refreshChatResendEligibility,
+      request:(method,path,body,signal)=>request(method,path,body,{...chatSilentAuthOptions(),signal}),
+      submit:(item,prepared)=>submitChatRequest('send',item.content,item.row,null,item,prepared)
+    })
     function acceptRecording(item) {
-      const account=currentChatUser(), epoch=chatUiEpoch
-      const row=appendUserBubble('[语音] '+Math.ceil(item.duration_ms/1000)+'秒','uploading')
-      row.dataset.requestId=item.client_message_id
-      row.classList.add('chat-recording-local')
-      const state=document.createElement('span')
-      state.className='chat-recording-state'
-      state.setAttribute('role','status')
-      state.textContent='发送中'
-      row.querySelector('.msg-body').append(state)
-      scrollToBottom()
-      item.ready.then(result=>{
-        if (account!==currentChatUser() || epoch!==chatUiEpoch || !row.isConnected) return
-        state.textContent=result?.state==='ready' ? '语音已就绪，尚未提交' :
-          result?.state==='rerecord' ? '没听清，重新录一条吧' : '录音未提交，请重新录制'
-      })
+      if (sendQueue.enqueue(null,item)) unreadView?.onSend()
     }
 
+    // 松手后草稿的身份跟随原登录账号，采麦和页面本身仍按路由释放。
+    const audioAccount=()=>ChatSubmissions.userFromToken(services.auth.readToken() || '')
+    const accountRequest=(method,path,body)=>services.auth.request(method,path,body,{
+      ...chatSilentAuthOptions(),routeCurrent:()=>true
+    })
     const voiceInput = window.ChatVoiceInput.mount({
+      account:audioAccount,
       intent:acceptRecording, apiBase:API_BASE, resources:services.resources,
       input: byId('msg-input'), send: byId('send-btn'), owner: currentChatUser,
       authenticated: isChatAuthenticated, login: openChatLoginModal, resized: syncChatBottomPadding,
-      request: (method, url, data) => request(method, url, data, chatSilentAuthOptions())
+      request: (method, url, data) => url.startsWith('/api/chat/voice/drafts')
+        ? accountRequest(method,url,data) : request(method, url, data, chatSilentAuthOptions())
     })
     pageContext.cleanup(() => voiceInput.destroy())
 
     function switchChatToVisitor(options = {}) {
+      sendQueue.stop(true)
       voiceInput.reset()
       chatTimingReady=false
       clearDraft()
@@ -1028,6 +1045,7 @@ export async function mount(pageContext) {
         chatTiming=Object.freeze(timingResponse.data);chatTimingReady=true
         chatSubmissions.configure(chatTiming)
         chatSubmissions.restore(currentChatUser())
+        sendQueue.restore(user)
 
         if (!focusUnread && /^[1-9]\d*$/.test(savedWindow?.cursor)) timelineCursor = savedWindow.cursor
         void loadChatFeedBadge()
@@ -1134,7 +1152,22 @@ export async function mount(pageContext) {
     image.dataset.fallbackDone='1';const fallback=image.closest('.user')?USER_AVATAR_FALLBACK:'/static/images/avatar/default.png';
     if(new URL(image.src,location.href).pathname!==fallback)image.src=fallback;
   },true);
-  pageContext.cleanup(()=>{unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach();callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()},{priority:100});
+  pageContext.cleanup(()=>{
+    const capability=voiceInput.declaration()
+    sendQueue.leave({
+      account:audioAccount, prepare:(path,body)=>accountRequest('POST',path,body),
+      post:async(id,did)=>{
+        const auth=services.auth.requestContext({routeCurrent:()=>true})
+        const response=await auth.fetch(API_BASE+'/api/chat/send',{
+          method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':id},
+          body:JSON.stringify({...capability,client_message_id:id,voice_draft_id:did})
+        })
+        await response.body?.cancel()
+      }
+    })
+    unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
+    callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()
+  },{priority:100});
   const audioPage=services.audio.attachPage(pageContext,'content');
   const bubble=BgmBubble.mount(audioPage,{slot:root.querySelector('.chat-disc-slot'),scroller:byId('chat-messages')});
   if(bubble)pageContext.cleanup(()=>bubble.destroy());
