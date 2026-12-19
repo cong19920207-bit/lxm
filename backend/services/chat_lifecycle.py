@@ -17,7 +17,7 @@ from sqlalchemy import select, text, update, delete, or_
 from sqlalchemy.dialects.mysql import insert
 from backend.database import async_session_maker
 from backend.models.chat_lifecycle import (ChatUserState, ChatGeneration, ChatSubmission,
-    ChatSubmissionMessage, ChatMessageState, ChatGenerationMessage, ChatResendQuota, ChatLifecycleEffect)
+    ChatSubmissionMessage, ChatMessageState, ChatGenerationMessage, ChatLifecycleEffect)
 from backend.models.conversation_log import ConversationLog
 from backend.models.emotion_log import EmotionLog
 from backend.models.relationship import Relationship
@@ -131,7 +131,6 @@ async def _terminal(db,us,gen,state,reason,now):
 
 async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None,recording=None,retry_target=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
-    from backend.services.chat_service import pending_inputs
     from backend.services import chat_groups as groups
     from backend.services.timeline_seq_service import allocate_sort_seq
     from backend.services import chat_send_identity as identity
@@ -151,10 +150,8 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         rel=(await db.execute(select(Relationship).where(Relationship.user_id==user_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
         now=await db_now(db)
         if operation=='send':
-            prior = await groups.attempt_for(db,user_id,old,current=True)
-            rows = await pending_inputs(db, user_id, old, current=True)
-            if old and old.state == "pending" and (not rows or projection(old,now)["processing_state"]=="unverified"):
-                raise AdmissionError(10110)
+            prior, rows = await groups.handover(db,user_id,old,now)
+            join_group = bool(rows)
             if len(rows) >= 5:raise AdmissionError(10104)
             intent, draft = await identity.lock_input(db,user_id,request_id,channel,recording,content)
             row=ConversationLog(user_id=user_id,role='user',content=content.strip(),memory_injected=None,
@@ -166,12 +163,13 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             choice = await groups.candidate(db,user_id,now,channel=channel,current=True,gen=old)
             groups.charge(db,choice,retry_target,now)
             rows, prior = choice.rows, choice.attempt
+            join_group = True
         # Timeline lock comes last, after all admission/message/quota locks.
         if operation=='send':
             row.sort_seq=(await allocate_sort_seq(user_id,1,db))[0];db.add(row);await db.flush()
         if rel is not None:rel.proactive_times=0
-        join_group = operation == 'resend' or bool(old and old.state=='pending')
-        if old and old.state=='pending':await _terminal(db,us,old,'superseded','generation_superseded',now)
+        if operation == 'send' and join_group:
+            await _terminal(db,us,old,'superseded','generation_superseded',now)
         us.state_revision+=1
         generation_id=str(uuid.uuid4());deadline=now+timedelta(seconds=180)
         from backend.config import get_chat_debounce_ms

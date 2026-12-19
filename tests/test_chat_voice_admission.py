@@ -444,3 +444,115 @@ async def test_migration_keeps_current_group_and_window(case):
     assert not (await eligibility(case))["can_resend"]
     async with sessions() as db:
         assert (await db.get(ChatResendQuota,(1,1))).accepted_count==2
+
+
+async def running(case,admission):
+    from backend.models.visitor import VisitorChatFact
+    sessions = case[0]
+    async with sessions.begin() as db:
+        conn = await db.connection()
+        await conn.run_sync(lambda c: VisitorChatFact.__table__.create(c,checkfirst=True))
+        gen = await db.get(ChatGeneration,admission.generation_id)
+        gen.next_dispatch_at = datetime.utcnow() - timedelta(seconds=1)
+    handle = await life.claim(1,admission.generation_id,sessions=sessions)
+    assert handle
+    return handle
+
+
+async def success(case,handle):
+    await life.commit_success(handle,str(uuid4()),messages=[{"content":"文字回复与链接"}],emotion={},
+                              round_id=str(uuid4()),sessions=case[0])
+
+
+async def failed_voice_request(case):
+    from backend.models import ChatGroupAttempt
+    a = await send(case,"a",content="只发语音说晚安")
+    async with case[0].begin() as db:
+        group = await db.get(ChatGroupAttempt,a.generation_id)
+        group.requirement = {"voice_request":"voice_only","input_ids":[group.trigger_message_id]}
+    await terminate(case,a,"deadline_exceeded")
+    return a, await eligibility(case)
+
+
+@pytest.mark.parametrize("change",[True,False])
+async def test_retry_handover_and_late_result(case,change):
+    from backend.models import ChatGroupAttempt
+    from backend.models.chat_lifecycle import ChatLifecycleEffect, ChatResendQuota
+    from backend.services.chat_groups import effective_trigger
+    sessions = case[0]
+    a, target = await failed_voice_request(case)
+    with pytest.raises(life.AdmissionError):
+        await retry(case,"open",None,channel="open")
+    r = await retry(case,"retry",target)
+    h = await running(case,r)
+    b = await send(case,"b",content="改成文字，附上链接" if change else "再给我一个能点击的链接")
+    with pytest.raises(life.LostOwnership):
+        await success(case,h)
+    assert not await life.fail(h,"llm_failed",sessions=sessions)
+    async with sessions() as db:
+        old = await db.get(ChatGeneration,r.generation_id)
+        assert old.state=="superseded" and old.round_id is None
+        assert await effective_trigger(db,1,old.generation_id) is None
+        assert (await db.get(ChatGeneration,a.generation_id)).state=="failed"
+        group = await db.get(ChatGroupAttempt,b.generation_id)
+        assert group.previous_generation_id == r.generation_id
+        assert group.requirement=={"voice_request":"voice_only","input_ids":target["message_ids"]}
+        assert group.group_id==a.generation_id
+        ids = (await life.read_status(db,1,"send","b",h5=True))["carried_messages"]
+        assert [m["id"] for m in ids]==target["message_ids"]+[group.trigger_message_id]
+        trigger = await effective_trigger(db,1,b.generation_id)
+        assert trigger["message_id"]==ids[-1]["id"] and trigger["request_id"]=="b"
+        assert (await db.get(ChatResendQuota,(1,1))).accepted_count==1
+    if change:
+        await success(case,await running(case,b))
+    else:
+        # 本步只注入“无可交付内容”终态，冲突语义与状态映射由 016 / 024 验证。
+        await terminate(case,b)
+    async with sessions() as db:
+        assert await db.scalar(select(func.count()).select_from(ChatLifecycleEffect).where(
+            ChatLifecycleEffect.effect_kind=="step6")) == int(change)
+        assert await db.scalar(select(func.count()).select_from(ConversationLog).where(
+            ConversationLog.role=="assistant")) == int(change)
+        result = await life.read_status(db,1,"send","a")
+        assert result["effective_generation_id"]==b.generation_id
+        assert result["processing_state"]==("success" if change else "failed")
+    assert (await retry(case,"retry",target)).repeated
+
+
+@pytest.mark.parametrize("order",["before","failed","success","unknown"])
+async def test_retry_terminal_or_b_before_retry(case,order):
+    from backend.models import ChatGroupAttempt
+    from backend.models.chat_lifecycle import ChatResendQuota
+    a,target = await failed_voice_request(case)
+    if order!="before":
+        r = await retry(case,"retry",target)
+        if order=="success":
+            await success(case,await running(case,r))
+        elif order=="failed":
+            await terminate(case,r)
+        else:
+            h = await running(case,r)
+            await life.prepare_commit(h,str(uuid4()),sessions=case[0])
+            with pytest.raises(life.AdmissionError) as exc:
+                await send(case,"b",content="新问题")
+            assert exc.value.code==10110
+            async with case[0]() as db:
+                assert (await life.read_status(db,1,"send","a"))["effective_generation_id"]==r.generation_id
+                assert not await life.find_submission(db,1,"send","b")
+            return
+    b = await send(case,"b",content="新问题")
+    with pytest.raises(life.AdmissionError) as exc:
+        await retry(case,"stale",target)
+    assert exc.value.code==10107
+    async with case[0]() as db:
+        group = await db.get(ChatGroupAttempt,b.generation_id)
+        assert group.group_id==b.generation_id and not group.requirement and not group.previous_generation_id
+        old = await life.read_status(db,1,"send","a")
+        assert old["processing_state"]==("success" if order=="success" else "failed")
+        assert not old["can_resend"]
+        assert len((await life.read_status(db,1,"send","b",h5=True))["carried_messages"])==1
+        q = await db.get(ChatResendQuota,(1,1))
+        assert (q.accepted_count if q else 0)==int(order!="before")
+    assert (await send(case,"a",content="只发语音说晚安")).repeated
+    await success(case,await running(case,b))
+    assert not (await eligibility(case))["can_resend"]

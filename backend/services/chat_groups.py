@@ -2,10 +2,45 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
+from sqlalchemy import select
+
 from backend.models import ChatGroupAttempt
-from backend.models.chat_lifecycle import ChatResendQuota, ChatUserState, ChatGeneration
+from backend.models.chat_lifecycle import (ChatResendQuota, ChatUserState, ChatGeneration,
+                                           ChatGenerationMessage, ChatSubmission)
 from backend.services import chat_lifecycle as life
-from backend.services.chat_service import generation_inputs, fetch_open_window_user_rows
+from backend.services.chat_service import generation_inputs, fetch_open_window_user_rows, pending_inputs
+
+
+async def handover(db, uid, old, now):
+    """在账号锁内确认可打断的尝试，以及新一代须承接的完整有序输入。"""
+    prior = await attempt_for(db, uid, old, current=True)
+    if not old or old.state in ("success", "failed"):
+        return prior, []
+    if (not prior or prior.closed_by_generation_id or old.phase not in ("admitted", "running")
+            or life.projection(old, now)["processing_state"] != "pending"):
+        raise life.AdmissionError(10110)
+    rows = await pending_inputs(db, uid, old, current=True)
+    ids = await db.scalars(select(ChatGenerationMessage.conversation_id).where(
+        ChatGenerationMessage.user_id == uid, ChatGenerationMessage.generation_id == old.generation_id
+    ).order_by(ChatGenerationMessage.ordinal).with_for_update())
+    if (not rows or rows[0].sort_seq != prior.anchor_sort_seq or list(ids) != [r.id for r in rows]):
+        raise life.AdmissionError(10110)
+    return prior, rows
+
+
+async def effective_trigger(db, uid, generation_id):
+    """供 T0 关联使用。仅指向有效代的最后一次动作，时间仍由客户端采集。"""
+    entry = (await db.execute(select(ChatGroupAttempt, ChatSubmission.request_id)
+        .join(ChatUserState, ChatUserState.current_generation_id == ChatGroupAttempt.generation_id)
+        .join(ChatSubmission, ChatSubmission.accepted_generation_id == ChatGroupAttempt.generation_id)
+        .where(ChatUserState.user_id == uid, ChatGroupAttempt.user_id == uid, ChatSubmission.user_id == uid,
+               ChatGroupAttempt.generation_id == generation_id, ChatSubmission.record_state == "active",
+               ChatSubmission.operation == ChatGroupAttempt.operation))).one_or_none()
+    if not entry:
+        return None
+    attempt, key = entry
+    return dict(group_id=attempt.group_id, generation_id=generation_id, operation=attempt.operation,
+                request_id=key.decode(), message_id=attempt.trigger_message_id)
 
 
 @dataclass(frozen=True)
