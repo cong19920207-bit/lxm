@@ -259,7 +259,7 @@ class MemoryMutationService:
                 blocked = True
         return blocked
 
-    async def prepare(self, *, target, kind, document, actor_type, actor_id, client_request_id=None, source_entry="", request_digest=None, receipt_extra=None, expected_generation=None):
+    async def prepare(self, *, target, kind, document, actor_type, actor_id, client_request_id=None, source_entry="", request_digest=None, receipt_extra=None, expected_generation=None, chat_proof=None):
         _validate_target(target)
         _actor(actor_type, actor_id)
         if actor_type == "user" and target.owner_user_id != actor_id:
@@ -305,6 +305,10 @@ class MemoryMutationService:
                             raise MutationError(20121, "operation_identity_conflict")
                         return self._receipt(prior)
                 identity = await self._identity(db, target)
+                if chat_proof is not None:
+                    if actor_type != "text" or kind not in {"create", "update"}:
+                        raise MutationError(20120, "chat_fact_invalid")
+                    await chat_proof.verify(db, identity, actor_id, source_entry)
                 if expected_generation is not None and identity.generation!=expected_generation:
                     raise MutationError(20127,'memory_generation_changed')
                 if identity.inflight_operation_id is not None:

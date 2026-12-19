@@ -148,4 +148,13 @@ async def restore(db, uid, round_id, material):
                 or invalid(entry, old=True) or reference(entry) != ref):
             continue
         previous.append(Input(ref["id"], ref["seq"], entry[5], ref["group"], entry[0].content))
-    return replace(material, previous=tuple(previous))
+    history = await sources(db, uid, [i.message_id for i in material.antecedents])
+    verified = []
+    for item in material.antecedents:
+        entry = history.get(item.message_id)
+        if (invalid(entry, old=False) or entry[1].round_id != item.group_id or entry[0].content != item.body
+                or entry[0].sort_seq != item.order or entry[1].state_revision >= gen.state_revision
+                or entry[4].origin != "h5_interactive"):
+            continue
+        verified.append(replace(item, group_id=entry[3].group_id, accepted_at=entry[5]))
+    return replace(material, previous=tuple(previous), antecedents=tuple(verified))

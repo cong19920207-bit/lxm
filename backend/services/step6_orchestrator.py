@@ -61,6 +61,7 @@ class Step6Snapshot:
     future_action: str = "无"
     future_clear_slot: Optional["Slot"] = None  # Step8 captured identity; main chain remains unconditional.
     chat_material: Optional["Material"] = field(default=None, repr=False)
+    _chat_output: object = field(default=None, init=False, repr=False)
 
 
 @dataclass
@@ -120,49 +121,67 @@ async def _step6_pipeline(snapshot: Step6Snapshot, *, writer=None) -> dict:
     # 1. 构建代理对象给 build_step6_prompt
     conv_proxies = [_ConvProxy(role=c["role"], content=c["content"]) for c in snapshot.recent_conversations]
 
-    if snapshot.chat_material is not None:
+    if snapshot.chat_material is not None and snapshot._chat_output is None:
         from backend.services.chat_step6_window import restore
         async with async_session_maker() as db:
             snapshot.chat_material = await restore(db, snapshot.user_id, snapshot.round_id, snapshot.chat_material)
 
-    # 2. 拼装 Step6 Prompt（异步：内部读取 step6_memory_prompt 热配置）
-    prompt = await build_step6_prompt(
-        persona_text=snapshot.persona_text,
-        level_name=snapshot.level_name,
-        relation_description=snapshot.relation_description,
-        user_real_name=snapshot.user_real_name,
-        user_hobby_name=snapshot.user_hobby_name,
-        user_description=snapshot.user_description,
-        character_purpose=snapshot.character_purpose,
-        character_attitude=snapshot.character_attitude,
-        recent_conversations=conv_proxies,
-        step5_messages=snapshot.step6_messages,
-        user_input=snapshot.user_input,
-        **({"chat_material": snapshot.chat_material} if snapshot.chat_material is not None else {}),
-    )
+    step6_output = snapshot._chat_output
+    if step6_output is None:
+        # 2. 拼装 Step6 Prompt（异步：内部读取 step6_memory_prompt 热配置）
+        prompt = await build_step6_prompt(
+            persona_text=snapshot.persona_text,
+            level_name=snapshot.level_name,
+            relation_description=snapshot.relation_description,
+            user_real_name=snapshot.user_real_name,
+            user_hobby_name=snapshot.user_hobby_name,
+            user_description=snapshot.user_description,
+            character_purpose=snapshot.character_purpose,
+            character_attitude=snapshot.character_attitude,
+            recent_conversations=conv_proxies,
+            step5_messages=snapshot.step6_messages,
+            user_input=snapshot.user_input,
+            **({"chat_material": snapshot.chat_material} if snapshot.chat_material is not None else {}),
+        )
 
-    # 3. 调用 LLM（非流式，timeout=_STEP6_LLM_TIMEOUT_SEC，默认 45s）
-    _diagnose_step6("stage", stage="llm")
-    raw_output = await llm_client.chat_sync(prompt, timeout_sec=_STEP6_LLM_TIMEOUT_SEC, model=LITE_MODEL, stage="step6")
+        # 3. 调用 LLM（非流式，timeout=_STEP6_LLM_TIMEOUT_SEC，默认 45s）
+        _diagnose_step6("stage", stage="llm")
+        raw_output = await llm_client.chat_sync(prompt, timeout_sec=_STEP6_LLM_TIMEOUT_SEC, model=LITE_MODEL, stage="step6")
 
-    # 4. 解析 Step6 JSON 输出
-    _diagnose_step6("stage", stage="parse")
-    step6_output = parse_step6_output(raw_output)
+        # 4. 解析 Step6 JSON 输出
+        _diagnose_step6("stage", stage="parse")
+        step6_output = parse_step6_output(raw_output)
+
+        if snapshot.chat_material is not None:
+            snapshot._chat_output = step6_output
+
+    vector_writer = writer
+    if snapshot.chat_material is not None:
+        from backend.services.chat_step6_facts import screen, CheckedWriter, record
+        step6_output, proofs, skipped = screen(snapshot.user_id, snapshot.chat_material, step6_output)
+        vector_writer = CheckedWriter(writer, proofs)
 
     # 5. 四路向量写入（STEP-014）
     _diagnose_step6("stage", stage="vectors")
-    write_result = await upsert_step6_vectors(step6_output, snapshot.user_id, writer=writer, round_id=snapshot.round_id)
+    write_result = await upsert_step6_vectors(step6_output, snapshot.user_id, writer=vector_writer, round_id=snapshot.round_id)
 
     # 6. 标量字段 + Future 槽更新（STEP-015）
     _diagnose_step6("stage", stage="relationship")
     async with async_session_maker() as db:
         from backend.services.memory_business_guard import guard_writer_transaction
         await guard_writer_transaction(db, writer)
+        if snapshot.chat_material is not None:
+            if not await record(db, snapshot, proofs, skipped, write_result):
+                await db.commit()
+                _diagnose_step6("relationship", result="skipped_stale")
+                return write_result
         stmt = select(Relationship).where(Relationship.user_id == snapshot.user_id)
         result = await db.execute(stmt)
         relationship = result.scalar_one_or_none()
 
         if relationship is None:
+            if snapshot.chat_material is not None:
+                await db.commit()
             _diagnose_step6("relationship", result="skipped_missing")
             logger.warning(
                 "Step6 标量更新跳过: 用户无 relationship 记录, user_id=%d",
@@ -170,13 +189,19 @@ async def _step6_pipeline(snapshot: Step6Snapshot, *, writer=None) -> dict:
             )
             return write_result
 
+        future_action = snapshot.future_action
+        if snapshot.chat_material and snapshot.chat_material.previous and future_action == "无":
+            # 旧候选中的清空请求不能清除当前预约。仅接受当轮本人明确的取消。
+            from backend.services.chat_step6_facts import explicit_cancel
+            if not explicit_cancel(snapshot.chat_material):
+                future_action = None
         svc = RelationshipService(db)
         await svc.update_relationship_from_step6(
             relationship=relationship,
             step6_output=step6_output,
             round_id=snapshot.round_id,
             future_time_natural=snapshot.future_time_natural,
-            future_action=snapshot.future_action,
+            future_action=future_action,
             future_clear_slot=snapshot.future_clear_slot,
         )
         await db.commit()

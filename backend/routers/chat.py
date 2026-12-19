@@ -413,8 +413,8 @@ async def _run_owned_bundle(handle) -> None:
             from backend.services import chat_step6
             from backend.services.chat_voice_history import read_only_history
             plan = prepared[0].voice_plan if decision else None
-            material = chat_step6.freeze(handle.generation_id, pack_rows, plan)
             recent_10 = read_only_history(plan, decision.targets) if decision else ()
+            material = chat_step6.freeze(handle.generation_id, pack_rows, plan, history=recent_10)
 
             # ── Step5.5 响应润色（§2.7.1 双门闩 OR 触发）──
             # STEP-018：从 round_context 取关系等级名称，与 Step3/Step6 共用同一份

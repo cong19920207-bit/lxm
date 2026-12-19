@@ -37,6 +37,7 @@ class Material:
     generation_id: str
     current: tuple[Input, ...]
     previous: tuple[Input, ...] = ()
+    antecedents: tuple[Input, ...] = ()  # 只可解指当前明确改期，不进入候选区
 
     def render(self, reply):
         # 服务器在模型外保留来源引用；正文中的换行、分区标题都按数据编码。
@@ -52,7 +53,7 @@ def local_date(at):
     return local_time(at).date().isoformat()
 
 
-def freeze(generation_id, pack, plan):
+def freeze(generation_id, pack, plan, *, history=()):
     """仅消费已经由本代入包 ID 核验过的原文，忽略加工稿和分句线索。"""
     inputs = []
     authorized = {m.id:m for m in plan.turn.inputs} if plan else {}
@@ -65,7 +66,9 @@ def freeze(generation_id, pack, plan):
         origin = selected.origin if selected else None
         inputs.append(Input(row.id, row.sort_seq, origin.accepted_at if origin else row.created_at,
                             plan.turn.group_id if plan else generation_id, row.content))
-    return Material(generation_id, tuple(inputs))
+    antecedents = tuple(Input(m.id, m.sort_seq, m.created_at, m.round_id, m.content)
+                        for m in history if m.role == "user" and m.round_id and m.created_at)
+    return Material(generation_id, tuple(inputs), antecedents=antecedents)
 
 
 def defaults():

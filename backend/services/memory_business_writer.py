@@ -67,7 +67,7 @@ class MemoryBusinessWriter:
         return None
 
     async def upsert(self, *, memory_type, user_id, source, key=None, value=None, doc_id=None,
-                     fields=None, vector=None, source_entry='', resume_only=False):
+                     fields=None, vector=None, source_entry='', resume_only=False, chat_proof=None):
         if (memory_type not in PUBLIC_TYPES | PRIVATE_TYPES or source not in {'text','voice','admin','unknown','system'}
                 or type(user_id) is not int or user_id < 1):
             raise ValueError('invalid_memory_atom')
@@ -109,7 +109,8 @@ class MemoryBusinessWriter:
             return {ids[0]: found.document} if found.status == 'found' else {}
         previous = await observe_previous_source(SimpleNamespace(fetch_by_ids=fetch), doc_id)
         receipt=await self.mutations.write(target=target,kind=kind,document=document,actor_type=actor_type,
-                                          actor_id=user_id,source_entry=source_entry)
+                                          actor_id=user_id,source_entry=source_entry,
+                                          **({'chat_proof': chat_proof} if chat_proof is not None else {}))
         if receipt['source_result'] == 'confirmed':
             record_source_observation(previous)
         return MemoryWriteResult(doc_id,receipt)
