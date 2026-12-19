@@ -17,6 +17,7 @@ from backend.models.ai_diary import AiDiary
 from backend.models.conversation_log import ConversationLog
 from backend.models.chat_voice import ChatVoiceListening, ChatVoiceMessage
 from backend.models.chat_voice_draft import VoiceDraft
+from backend.models.chat_group import ChatGroupAttempt
 from backend.models.chat_send import ChatSendIntent
 from backend.models.emotion_log import EmotionLog
 from backend.models.entry_copy import EntryCopyGroup
@@ -65,6 +66,7 @@ __all__ = [
     "ChatVoiceMessage",
     "ChatVoiceListening",
     "VoiceDraft",
+    "ChatGroupAttempt",
     "ChatSendIntent",
     "Memory",
     "EmotionLog",

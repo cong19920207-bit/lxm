@@ -205,7 +205,8 @@ export async function mount(pageContext) {
     }
 
     /** 用户行标记为失败态时补叹号按钮（与 timeline 结构一致） */
-    function ensureUserRowBangButton(row) {
+    function ensureUserRowBangButton(row, target) {
+      if (!target?.group_id || !target.group_version) return
       if (!row || !row.parentNode) return
       const ds = row.getAttribute('data-delivery') || ''
       if (ds !== 'failed_timeout' && ds !== 'failed_error') return
@@ -214,6 +215,8 @@ export async function mount(pageContext) {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'msg-bang'
+      btn.dataset.groupId = target.group_id
+      btn.dataset.groupVersion = target.group_version
       btn.title = '重试'
       btn.textContent = '!'
       side.insertBefore(btn, side.firstChild)
@@ -407,6 +410,11 @@ export async function mount(pageContext) {
       const revision = status.state_revision
       const state = status.processing_state || 'unverified'
       const follow = state === 'success' && ChatUnreadView.atBottom(byId('chat-messages'))
+      if (status.admission_state==='accepted' && status.capacity_revision) {
+        root.querySelectorAll('#chat-messages .msg-bang').forEach(b=>{
+          if (ChatSubmissions.compareRevision(status.capacity_revision,b.dataset.groupVersion)>0) b.remove()
+        })
+      }
       record.lastStatus=status
       record.observationUnknown=state==='unverified'
       if (state === 'failed' || state === 'superseded') record.bubble?.removeRow()
@@ -429,7 +437,7 @@ export async function mount(pageContext) {
         row.dataset.delivery=state==='success'?'delivered':state==='failed'?(status.status_reason==='deadline_exceeded'?'failed_timeout':'failed_error'):state==='pending'?'pending_llm':state
         row.querySelectorAll('.msg-bang,.msg-sync-status').forEach(b=>b.remove())
         row.dataset.canResend=String(state==='failed' && status.can_resend===true)
-        if (state==='failed' && status.can_resend===true) ensureUserRowBangButton(row)
+        if (state==='failed' && status.can_resend===true) ensureUserRowBangButton(row,status)
         else if (state==='failed' || state==='unverified' || state==='superseded') {
           const label=document.createElement('span');label.className='msg-sync-status'
           label.textContent=state==='failed'?(status.status_reason==='content_blocked'?'内容未通过安全检查':'回复失败'):state==='superseded'?'已作废':'待核实'
@@ -590,7 +598,7 @@ export async function mount(pageContext) {
       try {
         const response=await fetch(API_BASE+'/api/chat/'+operation,{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+services.auth.readToken(),'Idempotency-Key':id},
-          body:JSON.stringify(operation==='send'?{content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}:{client_resend_id:id}),signal:controller.signal
+          body:JSON.stringify(operation==='send'?{content,client_message_id:id,visitor_reference:window.LxmVisitor?.chatReference?.()}:{client_resend_id:id,group_id:button.dataset.groupId,group_version:button.dataset.groupVersion}),signal:controller.signal
         })
         if (!isCurrentChatSubmission(context) || !chatSubmissions.active()) return
         if (response.status===401) {
@@ -606,6 +614,10 @@ export async function mount(pageContext) {
           if ([10100,10101,10104,10105,10107,10109].includes(body.code) && !(body.data && body.data.admission_state==='accepted')) {
             record.terminal=true;chatSubmissions.save()
             ChatTimeRows.remove(userRow)
+            if (operation==='resend' && (body.code===10107 || body.code===10105)) {
+              await refreshChatResendEligibility()
+              return
+            }
             alert(body.message || '请求未被接受');return
           }
           markChatUnverified(record);return
@@ -644,6 +656,7 @@ export async function mount(pageContext) {
       if (!button || button.disabled) return
       if (!isChatAuthenticated()) { openChatLoginModal();return }
       if (button.closest('.msg-row').dataset.canResend!=='true') return
+      if (!button.dataset.groupId || !button.dataset.groupVersion) { await refreshChatResendEligibility();return }
       const now=Date.now();if (now-lastSendOrResendAt<CHAT_SEND_DEBOUNCE_MS) return
       lastSendOrResendAt=now
       await submitChatRequest('resend',null,null,button)
@@ -739,7 +752,7 @@ export async function mount(pageContext) {
           const allowed=ids.includes(row.dataset.messageId)
           row.dataset.canResend=String(allowed)
           row.querySelectorAll('.msg-bang').forEach(b=>b.remove())
-          if (allowed) ensureUserRowBangButton(row)
+          if (allowed) ensureUserRowBangButton(row,result.data)
         })
       } catch (_) {
         if (epoch===chatUiEpoch && statusEpoch===chatStatusEpoch) root.querySelectorAll('#chat-messages .msg-bang').forEach(b=>b.remove())

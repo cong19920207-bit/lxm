@@ -25,7 +25,7 @@ from tests.chat_voice_support import isolated_db, seed_legacy, migrate
 from tests.test_chat_voice_storage import Bucket
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("CHAT_VOICE_MYSQL") != "1", reason="isolated MySQL opt in")]
-REVISIONS = ("v11b_chat_voice_001", "v11c_chat_listening_001", "v11d_chat_draft_001", "v11e_chat_intent_001")
+REVISIONS = ("v11b_chat_voice_001", "v11c_chat_listening_001", "v11d_chat_draft_001", "v11e_chat_intent_001", "v11f_chat_group_001")
 
 
 @pytest_asyncio.fixture
@@ -336,3 +336,111 @@ async def test_capacity_tracks_only_current_formal_ids(case):
         assert await db.scalar(select(func.count()).select_from(ChatGeneration)) == 10
     await terminate(case,latest)
     assert (await client.get("/api/chat/resend-eligibility")).json()["data"]["pending_message_ids"] == []
+
+
+async def eligibility(case):
+    return (await case[2].get("/api/chat/resend-eligibility")).json()["data"]
+
+
+async def retry(case, key, target, channel="h5"):
+    async with case[0]() as db:
+        return await chat_service.submit(1, db, "resend", key, None, channel=channel,
+            retry_target=(target["group_id"],target["group_version"]) if target else None)
+
+
+async def test_groups_quota_stale_targets_and_ambiguous_open(case):
+    from backend.models import ChatGroupAttempt
+    from backend.models.chat_lifecycle import ChatResendQuota
+    sessions, _, client = case
+    a = await send(case,"a",content="只发语音说晚安")
+    await terminate(case,a,"deadline_exceeded")
+    original = await eligibility(case)
+    assert original["group_id"] == a.generation_id and original["can_resend"]
+    assert original == await eligibility(case)
+    with pytest.raises(life.AdmissionError):
+        await send(case,"bad",content=" ")
+    assert original == await eligibility(case)
+    assert (await client.post("/api/chat/resend",json={"client_resend_id":"missing"})).json()["code"] == 10107
+    for index in range(2):
+        choice = await eligibility(case)
+        r = await retry(case,"ar"+str(index),choice)
+        assert r.generation_id != a.generation_id and not r.repeated
+        assert not (await eligibility(case))["can_resend"]
+        assert (await retry(case,"ar"+str(index),original)).repeated
+        await terminate(case,r)
+    limited = await eligibility(case)
+    assert not limited["can_resend"] and limited["group_id"]==a.generation_id
+    with pytest.raises(life.AdmissionError) as exc:
+        await retry(case,"ar3",limited)
+    assert exc.value.code == 10105
+    b = await send(case,"b",content="新的问题")
+    assert not (await eligibility(case))["can_resend"]
+    await terminate(case,b)
+    target = await eligibility(case)
+    assert target["can_resend"] and target["group_id"] == b.generation_id
+    assert len(target["message_ids"]) == 1 and target["message_ids"] != original["message_ids"]
+    assert (await retry(case,"ar0",original)).repeated
+    for stale,channel in ((original,"h5"),(None,"open")):
+        with pytest.raises(life.AdmissionError) as exc:
+            await retry(case,"stale",stale,channel)
+        assert exc.value.code==10107
+    assert (await eligibility(case))==target
+    rb = await retry(case,"br",target)
+    supplement = await send(case,"b2",content="再补充一句")
+    await terminate(case,supplement)
+    assert (await retry(case,"br",target,channel="open")).repeated
+    with pytest.raises(life.AdmissionError) as exc:
+        await retry(case,"old-version",target)
+    assert exc.value.code==10107
+    refreshed = await eligibility(case)
+    assert refreshed["group_id"]==b.generation_id and len(refreshed["message_ids"])==2
+    assert target["group_version"]!=refreshed["group_version"]
+    rb2 = await retry(case,"br2",refreshed)
+    await terminate(case,rb2)
+    with pytest.raises(life.AdmissionError) as exc:
+        await retry(case,"br3",await eligibility(case))
+    assert exc.value.code==10105
+    async with sessions.begin() as db:
+        groups = list(await db.scalars(select(ChatGroupAttempt)))
+        assert len(groups)==7 and len({g.group_id for g in groups})==2
+        quotas = list(await db.scalars(select(ChatResendQuota).order_by(ChatResendQuota.batch_sort_seq)))
+        assert [q.accepted_count for q in quotas]==[2,2]
+        assert (await db.get(ChatGroupAttempt,rb.generation_id)).group_id == b.generation_id
+        assert (await db.get(ChatGroupAttempt,r.generation_id)).closed_by_generation_id == b.generation_id
+        assert await db.scalar(select(func.count()).select_from(ConversationLog)) == 3
+        for q in quotas:
+            q.expires_at = datetime.utcnow()-timedelta(seconds=1)
+            q.window_started_at -= timedelta(minutes=2)
+    fresh = await eligibility(case)
+    assert fresh["group_id"]==b.generation_id and fresh["can_resend"]
+    with pytest.raises(life.AdmissionError):
+        await retry(case,"stale2",original)
+    await retry(case,"br4",fresh)
+    async with sessions() as db:
+        assert (await db.get(ChatResendQuota,(1,2))).accepted_count == 1
+
+
+async def test_migration_keeps_current_group_and_window(case):
+    from backend.models import ChatGroupAttempt
+    from backend.models.chat_lifecycle import ChatResendQuota
+    sessions, _, _ = case
+    a = await send(case,"before",content="历史请求")
+    await terminate(case,a)
+    async with sessions.begin() as db:
+        await db.execute(delete(ChatGroupAttempt))
+        db.add(ChatResendQuota(user_id=1,batch_sort_seq=1,window_started_at=datetime.utcnow(),
+                               expires_at=datetime.utcnow()+timedelta(minutes=1),accepted_count=1))
+    async with sessions() as db:
+        conn=await db.connection()
+        await conn.run_sync(migrate,REVISIONS[-1],"downgrade")
+        await conn.run_sync(migrate,REVISIONS[-1])
+        await db.commit()
+    async with sessions() as db:
+        _, schema = await MemoryResetService(sessions,"isolated:voice",b"v"*32)._schema(db)
+        assert "chat_group_attempt" in schema
+        assert (await db.get(ChatGroupAttempt,a.generation_id)).operation=="legacy"
+    r = await retry(case,"after",await eligibility(case))
+    await terminate(case,r)
+    assert not (await eligibility(case))["can_resend"]
+    async with sessions() as db:
+        assert (await db.get(ChatResendQuota,(1,1))).accepted_count==2

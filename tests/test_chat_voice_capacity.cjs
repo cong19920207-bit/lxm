@@ -11,7 +11,7 @@ const timing = {text_business_deadline_ms:180000,text_status_poll_interval_ms:20
 const message = id => ({id,sort_seq:String(id),source:'user'})
 
 async function main() {
-  let pending, posts, checks
+  let pending, posts, checks, stale, retries
   const server = await setup({minimalRoutes:false, async api(req,res,url){
     let raw = ''
     for await (const chunk of req) raw+=chunk
@@ -24,8 +24,13 @@ async function main() {
           has_more:false,next_cursor:null}; break
       case '/api/chat/resend-eligibility':
         checks++
-        data={can_resend:false,message_ids:[],pending_message_ids:pending,
+        data={can_resend:stale,message_ids:stale?[1]:[],pending_message_ids:pending,
+          group_id:stale?'old-group':null,group_version:stale?'18':null,
           capacity_revision:pending.length===5?'10':'11',state_origin:'lifecycle'}; break
+      case '/api/chat/resend':
+        retries.push(JSON.parse(raw))
+        stale=false
+        res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({code:10107}));return
       case '/api/chat/send': {
         const body=JSON.parse(raw)
         posts.push(body)
@@ -47,7 +52,7 @@ async function main() {
   }})
   try {
     for (const entry of ['shell','standalone']) {
-      posts=[]; checks=0; pending=[2,3,4,5,6]
+      posts=[]; checks=0; retries=[]; stale=false; pending=[2,3,4,5,6]
       const context=await server.browser.newContext({viewport:{width:390,height:844}})
       await context.addInitScript(t=>localStorage.setItem('token',t),token)
       const page=await context.newPage()
@@ -92,6 +97,16 @@ async function main() {
       for(const id of [3,4,5,6,7]) assert.equal(await page.locator('[data-message-id="'+id+'"]').getAttribute('data-delivery'),'delivered')
       assert.equal(await page.locator('[data-message-id="1"]').getAttribute('data-delivery'),'failed_error')
       assert.notEqual(await page.locator('[data-message-id="2"]').getAttribute('data-delivery'),'delivered')
+      stale=true;pending=[]
+      await page.waitForTimeout(350)
+      await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+      const button=page.locator('[data-message-id="1"] .msg-bang')
+      await button.click()
+      await button.waitFor({state:'detached'})
+      assert.equal(retries.length,1)
+      assert.equal(retries[0].group_id,'old-group')
+      assert.equal(retries[0].group_version,'18')
+      assert.equal(posts.length,1)
       await context.close()
       console.log(entry,'capacity and carried messages passed')
     }

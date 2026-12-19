@@ -217,7 +217,7 @@ cases.s02=async ({state,open,page,mounted,$,input,send,shot,list})=>{
 
 cases.s03=async ({state,open,page,input,send,$,shot})=>{
   state.rows=[...history(),msg(21,'user','再试一次',{delivery_status:'failed_timeout'})];
-  state.routes['/api/chat/resend-eligibility']=res=>json(res,{can_resend:true,message_ids:[21]});
+  state.routes['/api/chat/resend-eligibility']=res=>json(res,{can_resend:true,message_ids:[21],group_id:'test-a',group_version:'1'});
   state.routes['/api/chat/send']=(res,body)=>begin(res,body,21+state.posts.length);
   await open();
   await $('.msg-bang').waitFor();
@@ -484,7 +484,7 @@ cases.s09=async ({page,open,state,input,send,$,shot})=>{
     msg(3,'user','已送达')];
   let eligible=[1,2], terminal;
   const resend=[];
-  state.routes['/api/chat/resend-eligibility']=res=>json(res,{can_resend:eligible.length>0,message_ids:eligible});
+  state.routes['/api/chat/resend-eligibility']=res=>json(res,{can_resend:eligible.length>0,message_ids:eligible,group_id:'group-a',group_version:'12'});
   state.routes['/api/chat/resend']=(res,body,url,req)=>{
     resend.push({body,key:req.headers['idempotency-key']});
     begin(res,body,1,{operation:'resend',request_id:body.client_resend_id,source_messages:eligible.map(id=>({source:'user',id,sort_seq:String(id)}))});
@@ -504,7 +504,8 @@ cases.s09=async ({page,open,state,input,send,$,shot})=>{
       choices[id-1].click();choices[2-id].click();
     },id);
     await $('[data-message-id="4"]').waitFor();
-    assert.equal(resend.length,id);assert.deepEqual(Object.keys(resend.at(-1).body),['client_resend_id']);
+    assert.equal(resend.length,id);assert.deepEqual(Object.keys(resend.at(-1).body),['client_resend_id','group_id','group_version']);
+    assert.equal(resend.at(-1).body.group_id,'group-a');assert.equal(resend.at(-1).body.group_version,'12');
     assert.equal(resend.at(-1).key,resend.at(-1).body.client_resend_id);
     assert.deepEqual(await ids(),before);assert.equal(await input.inputValue(),'新的草稿');
     assert.deepEqual(await $('.msg-row.user[data-processing=success]').evaluateAll(rr=>rr.map(r=>+r.dataset.messageId)),[1,2]);

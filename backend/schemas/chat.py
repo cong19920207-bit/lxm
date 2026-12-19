@@ -36,7 +36,9 @@ class ChatSendRequest(PrepareSendRequest):
 
 
 class ChatResendRequest(BaseModel):
-    """叹号重发请求体（锚定字段可扩展；当前可不传 Body）。"""
+    """H5 绑定点击时的失败组和版本。旧请求重放先核对原 ID。"""
+    group_id: str | None = Field(None, max_length=36)
+    group_version: str | None = Field(None, max_length=20)
     client_resend_id: str | None = Field(
         default=None,
         max_length=128,

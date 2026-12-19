@@ -261,7 +261,7 @@ async def _reset_proactive_times(user_id: int) -> None:
 
 
 async def submit(user_id, db, operation, request_id, run_bundle, *, content=None, channel='h5', visitor_reference=None,
-                 voice_draft_id=None):
+                 voice_draft_id=None, retry_target=None):
     from backend.services import chat_lifecycle as life
     from backend.services import chat_send_identity
     if voice_draft_id and (not request_id or operation != "send" or content is not None or channel != "h5"):
@@ -271,6 +271,15 @@ async def submit(user_id, db, operation, request_id, run_bundle, *, content=None
         repeated = await life.duplicate(db,user_id,operation,request_id,content,**identity)
         await db.commit()  # release the read snapshot before slow input safety
         if repeated:return repeated
+    if operation == "resend":
+        if channel == "open":
+            from backend.services.chat_groups import candidate
+            observed = await candidate(db,user_id,await life.db_now(db),channel=channel)
+            # 锁内仍先查重。首次读无目标时只允许命中原请求。
+            retry_target = observed.target if observed else (None,None)
+            await db.commit()
+        if retry_target is not None:
+            identity["retry_target"] = retry_target
     if voice_draft_id:
         try:
             recording = await chat_send_identity.verify(db, user_id, request_id, voice_draft_id)

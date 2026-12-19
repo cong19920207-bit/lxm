@@ -28,7 +28,7 @@ def seed_legacy(conn):
     # 仅按原 S15 登记范围构造前置库，不把新增表用 ORM 提前建出。
     meta = sa.MetaData()
     for name in POLICIES:
-        if name not in {"chat_voice_message", "chat_voice_listening", "chat_send_intent", "chat_voice_draft"}:
+        if name not in {"chat_voice_message", "chat_voice_listening", "chat_send_intent", "chat_group_attempt", "chat_voice_draft"}:
             Base.metadata.tables[name].to_metadata(meta)
     table = meta.tables["conversation_log"]
     for constraint in list(table.constraints):

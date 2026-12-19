@@ -129,9 +129,10 @@ async def _terminal(db,us,gen,state,reason,now):
     await _message_terminal(db,gen,us.state_revision,now,state,reason)
     return True
 
-async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None,recording=None):
+async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None,recording=None,retry_target=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
-    from backend.services.chat_service import fetch_open_window_user_rows, pending_inputs, open_window_has_bang
+    from backend.services.chat_service import pending_inputs
+    from backend.services import chat_groups as groups
     from backend.services.timeline_seq_service import allocate_sort_seq
     from backend.services import chat_send_identity as identity
     draft_id = recording.draft_id if recording else None
@@ -150,6 +151,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         rel=(await db.execute(select(Relationship).where(Relationship.user_id==user_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
         now=await db_now(db)
         if operation=='send':
+            prior = await groups.attempt_for(db,user_id,old,current=True)
             rows = await pending_inputs(db, user_id, old, current=True)
             if old and old.state == "pending" and (not rows or projection(old,now)["processing_state"]=="unverified"):
                 raise AdmissionError(10110)
@@ -161,20 +163,14 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
                 delivery_status='pending_llm',skipped_in_prompt=False)
             rows.append(row)
         else:
-            rows=await fetch_open_window_user_rows(db,user_id,current=True)
-            if not open_window_has_bang(rows):raise AdmissionError(10107)
-            anchor=min(r.sort_seq for r in rows)
-            quota=await db.get(ChatResendQuota,(user_id,anchor),with_for_update=True,populate_existing=True)
-            if quota is None:
-                quota=ChatResendQuota(user_id=user_id,batch_sort_seq=anchor,window_started_at=now,
-                    expires_at=now+timedelta(seconds=60),accepted_count=0);db.add(quota)
-            elif quota.expires_at<=now:quota.window_started_at=now;quota.expires_at=now+timedelta(seconds=60);quota.accepted_count=0
-            if quota.accepted_count>=2:raise AdmissionError(10105)
-            quota.accepted_count+=1
+            choice = await groups.candidate(db,user_id,now,channel=channel,current=True,gen=old)
+            groups.charge(db,choice,retry_target,now)
+            rows, prior = choice.rows, choice.attempt
         # Timeline lock comes last, after all admission/message/quota locks.
         if operation=='send':
             row.sort_seq=(await allocate_sort_seq(user_id,1,db))[0];db.add(row);await db.flush()
         if rel is not None:rel.proactive_times=0
+        join_group = operation == 'resend' or bool(old and old.state=='pending')
         if old and old.state=='pending':await _terminal(db,us,old,'superseded','generation_superseded',now)
         us.state_revision+=1
         generation_id=str(uuid.uuid4());deadline=now+timedelta(seconds=180)
@@ -184,6 +180,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
             state='pending',phase='admitted',state_revision=us.state_revision,dispatch_state='pending',
             next_dispatch_at=now+timedelta(milliseconds=max(1,get_chat_debounce_ms()) if operation=='send' else 0))
         db.add(gen);await db.flush();us.current_generation_id=generation_id
+        groups.record_attempt(db,gen,prior,rows,operation,channel,join=join_group)
         targets=[row] if operation=='send' else rows
         if operation == 'send':
             identity.bind(db, intent, draft, row, generation_id, now)
@@ -426,32 +423,21 @@ def projection(gen,now):
     return dict(processing_state=state,status_reason=reason,state_origin='lifecycle',state_revision=str(gen.state_revision),status_observed_at=iso(now))
 
 async def resend_window_eligibility(db,user_id,now):
-    """Original read_status predicate, shared verbatim by the H5 compatibility projection."""
-    from backend.services.chat_service import fetch_open_window_user_rows,open_window_has_bang
-    window=await fetch_open_window_user_rows(db,user_id)
-    current=await db.get(ChatUserState,user_id)
-    active=await db.get(ChatGeneration,current.current_generation_id) if current and current.current_generation_id else None
-    quota=await db.get(ChatResendQuota,(user_id,min(w.sort_seq for w in window))) if window else None
-    quota_available=quota is None or quota.expires_at<=now or quota.accepted_count<2
-    return window,bool(quota_available and open_window_has_bang(window) and (active is None or active.state!='pending'))
+    from backend.services.chat_groups import candidate
+    choice = await candidate(db,user_id,now)
+    return (choice.rows, not choice.limited) if choice else ([],False)
 
 
 async def read_resend_eligibility(db,user_id):
-    """Read only; absence/unavailability/unknown never grants a local resend button."""
+    from backend.services.chat_groups import candidate
+    from backend.services.chat_service import capacity
     unavailable=dict(can_resend=False,message_ids=[],state_origin='unavailable')
     try:
         async with asyncio.timeout(TIMING.probe_timeout_ms/1000):
-            window,allowed=await resend_window_eligibility(db,user_id,await db_now(db))
-            ids=[]
-            if allowed:
-                for row in window:
-                    if row.delivery_status not in ('failed_timeout','failed_error'):continue
-                    ms=await db.get(ChatMessageState,row.id)
-                    gen=await db.get(ChatGeneration,ms.effective_generation_id) if ms else None
-                    if ms is None or (gen and gen.user_id==user_id and gen.state=='failed' and gen.reason!='content_blocked'):
-                        ids.append(row.id)
-            from backend.services.chat_service import capacity
-            return dict(can_resend=bool(ids),message_ids=ids,state_origin='lifecycle',**await capacity(db,user_id))
+            choice = await candidate(db,user_id,await db_now(db))
+            ids = [r.id for r in choice.rows] if choice and not choice.limited else []
+            return dict(can_resend=bool(ids),message_ids=ids,state_origin='lifecycle',
+                        **(choice.fields() if choice else {}),**await capacity(db,user_id))
     except Exception:
         try:await db.rollback()
         except Exception:pass
@@ -487,8 +473,12 @@ async def read_status(db,user_id,operation,request_id,*,h5=False):
                                               for r in await generation_inputs(db,user_id,gid)]
             if gen.state=='success':result['result']=await read_result(db,user_id,gen.round_id)
             if gen.state=='failed' and gen.reason!='content_blocked':
-                window,allowed=await resend_window_eligibility(db,user_id,now)
-                result['can_resend']=bool(allowed and any(r.id in {w.id for w in window} for r in rows))
+                from backend.services.chat_groups import candidate
+                choice = await candidate(db,user_id,now,channel="h5" if h5 else "open")
+                if choice and choice.attempt.generation_id == gid:
+                    result['can_resend'] = not choice.limited
+                    if h5:
+                        result.update(choice.fields())
             return result
     except Exception:
         try:await db.rollback()

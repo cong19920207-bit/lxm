@@ -657,7 +657,9 @@ async def chat_resend(
 ):
     """叹号重发：不插入 user；限流 2 次/分钟；立即调度打包 LLM（无防抖）。"""
     from backend.services import chat_lifecycle as life
-    try:admission=await chat_service.submit(user_id,db,'resend',req.client_resend_id,_execute_llm_bundle)
+    try:
+        admission=await chat_service.submit(user_id,db,'resend',req.client_resend_id,_execute_llm_bundle,
+                                            retry_target=(req.group_id,req.group_version))
     except life.AdmissionError as exc:return ApiResponse.fail(exc.code,data=exc.status)
     generation_id=admission.generation_id
 
