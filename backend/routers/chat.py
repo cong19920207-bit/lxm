@@ -60,7 +60,11 @@ from backend.utils.auth_middleware import get_current_user
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/chat", tags=["对话"])
+def _private_chat_response(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/api/chat", tags=["对话"],dependencies=[Depends(_private_chat_response)])
 router.include_router(inbox_router(get_current_user))
 
 _SSE_CHUNK_SIZE = 2
@@ -583,7 +587,8 @@ async def _sse_chat_wait_bundle(
 
     done_messages, emotion_data, _round_id = chat_service.build_done_messages_from_payload(payload)
     messages_raw = done_messages
-    message_count = len(messages_raw)
+    saved = result.get("messages", [])
+    message_count = len(saved or messages_raw)
 
     # CP2：首包携带 message_count + generation_id
     meta = json.dumps(
@@ -593,8 +598,8 @@ async def _sse_chat_wait_bundle(
     yield f"data: {meta}\n\n"
 
     # 按条推送 delta：每条 message 按 chunk 拆分，携带 message_index
-    saved = result.get("messages", [])
-    for msg_idx, msg in enumerate(messages_raw):
+    has_voice = any(m.get("type")=="voice" or m.get("message_type")=="voice" for m in saved)
+    for msg_idx, msg in enumerate(() if has_voice else messages_raw):
         content = msg.get("content") or ""
         for i in range(0, len(content), _SSE_CHUNK_SIZE):
             chunk = content[i : i + _SSE_CHUNK_SIZE]
@@ -609,6 +614,8 @@ async def _sse_chat_wait_bundle(
             yield f"data: {event}\n\n"
             await asyncio.sleep(_SSE_CHUNK_DELAY)
 
+    if result.get("listening_notice")=="unconfirmed":
+        identity["listening_notice"]="unconfirmed"
     done_event = json.dumps(
         {"type": "done", "messages": saved or done_messages, "emotion": emotion_data,"round_id":_round_id, **identity},
         ensure_ascii=False,
@@ -682,7 +689,7 @@ async def chat_send(
         _sse_chat_wait_bundle(user_id, generation_id,admission),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "private, no-store",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
@@ -708,7 +715,7 @@ async def chat_resend(
         _sse_chat_wait_bundle(user_id, generation_id,admission),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "private, no-store",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
@@ -742,15 +749,19 @@ async def chat_history(
         {
             "id": row.id,
             "role": row.role,
-            "content": row.content,
+            "sort_seq": str(row.sort_seq),
+            "content": row.content if row.message_type=="text" else None,
             "emotion_label": row.emotion_label,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }
         for row in rows
     ]
 
+    from backend.services.chat_voice_projection import history_items
+    annotations = await history_items(db,user_id,rows,messages)
     return ApiResponse.ok(
         data={
+            **annotations,
             "messages": messages,
             "total": total,
             "page": page,

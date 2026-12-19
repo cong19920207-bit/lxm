@@ -512,10 +512,11 @@ async def read_status(db,user_id,operation,request_id,*,h5=False):
             result['source_messages']=[dict(source='user',id=r.id,sort_seq=str(r.sort_seq)) for r in rows]
             if h5:
                 from backend.services.chat_service import capacity, generation_inputs
+                from backend.services.chat_voice_projection import source_items
                 result.update(await capacity(db,user_id))
-                result['carried_messages'] = [dict(source='user',id=r.id,sort_seq=str(r.sort_seq))
-                                              for r in await generation_inputs(db,user_id,gid)]
-            if gen.state=='success':result['result']=await read_result(db,user_id,gen.round_id)
+                result['source_messages'] = await source_items(db,user_id,rows)
+                result['carried_messages'] = await source_items(db,user_id,await generation_inputs(db,user_id,gid))
+            if gen.state=='success':result['result']=await read_result(db,user_id,gen.round_id,h5=h5)
             if gen.state=='failed':
                 from backend.services.chat_groups import candidate,attempt_for
                 choice = await candidate(db,user_id,now,channel="h5" if h5 else "open")
@@ -532,15 +533,26 @@ async def read_status(db,user_id,operation,request_id,*,h5=False):
         except Exception:pass
         return unknown_status(operation,request_id)
 
-async def read_result(db,user_id,round_id):
+async def read_result(db,user_id,round_id,*,h5=True):
     rows=list((await db.execute(select(ConversationLog).where(ConversationLog.user_id==user_id,
         ConversationLog.round_id==round_id,ConversationLog.role=='assistant').order_by(ConversationLog.sort_seq))).scalars())
     emotion=(await db.execute(select(EmotionLog).where(EmotionLog.user_id==user_id,EmotionLog.round_id==round_id).limit(1))).scalar_one_or_none()
     if not rows or emotion is None:raise ValueError('chat_result_unavailable')
-    messages = [dict(id=r.id, sort_seq=str(r.sort_seq), type='text', content=r.content,
-                     is_read=r.reply_is_read is not False) for r in rows]
-    return dict(round_id=round_id,messages=messages,
-        emotion=dict(label=emotion.emotion_label,confidence=emotion.confidence))
+    from backend.services.chat_voice_projection import media_by_id,project,annotations
+    media=await media_by_id(db,user_id,rows)
+    degraded,notices=await annotations(db,user_id,rows) if h5 else (set(),[])
+    messages=[]
+    for r in rows:
+        item=dict(id=r.id,sort_seq=str(r.sort_seq),type=r.message_type,is_read=r.reply_is_read is not False)
+        if r.message_type=="text":
+            item["content"]=r.content
+        if r.id in degraded:
+            item["voice_fallback"]=True
+        messages.append(project(r,item,media))
+    result=dict(round_id=round_id,messages=messages,emotion=dict(label=emotion.emotion_label,confidence=emotion.confidence))
+    if notices:
+        result["listening_notice"]="unconfirmed"
+    return result
 
 async def project_chat_message_states(user_id,message_keys,db):
     now=datetime.utcnow();keys=list(message_keys)

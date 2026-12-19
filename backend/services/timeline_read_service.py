@@ -22,7 +22,7 @@ def _timeline_conv_item(row: ConversationLog) -> dict[str, Any]:
         "source": row.role,
         "sort_seq": row.sort_seq,
         "id": row.id,
-        "content": row.content,
+        "content": row.content if row.message_type=="text" else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "emotion_label": row.emotion_label,
         "is_read": row.reply_is_read is not False if row.role == "assistant" else None,
@@ -73,6 +73,10 @@ async def get_timeline(
     merged: list[dict[str, Any]] = []
     for row in conv_rows:
         merged.append(_timeline_conv_item(row))
+    annotations = {}
+    if include_calls:
+        from backend.services.chat_voice_projection import history_items
+        annotations = await history_items(db,user_id,conv_rows,merged)
     for row in agent_rows:
         merged.append(
             {
@@ -127,7 +131,12 @@ async def get_timeline(
             if item["sort_seq"] > 2**53 - 1:
                 item["sort_seq_text"] = str(item["sort_seq"])
 
+    if annotations:
+        anchors = {r["id"] for r in page_items if r["source"]=="assistant"}
+        notices = [n for n in annotations["listening_notices"] if n["message_id"] in anchors]
+        annotations = {"listening_notices":notices} if notices else {}
     return {
+        **annotations,
         "items": page_items,
         "next_cursor": next_cursor,
         "has_more": has_more,
