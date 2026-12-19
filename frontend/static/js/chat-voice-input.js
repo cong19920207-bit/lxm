@@ -94,6 +94,7 @@
       explain('')
       switchMode(!spoken)
       if (spoken) recorder.enter()
+      else recorder.leave()
     })
     switchMode(false, false)
     return {

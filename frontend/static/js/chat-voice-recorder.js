@@ -8,10 +8,10 @@
   const send = (s, data) => s.ws.send(JSON.stringify(data))
   const message = (s, text) => { if (s.valid()) s.explain(text) }
 
-  function release(s) {
+  function release(s, reuse = false) {
     clearTimeout(s.timer)
     if (s.track) {
-      s.track.onmute = s.track.onended = null
+      s.track.onmute = s.track.onended = s.track.onunmute = null
       s.track = null
     }
     stop(s.stream)
@@ -20,11 +20,14 @@
       s.node.port.onmessage = null
       s.node.onprocessorerror = null
       s.node.disconnect()
+      s.node = null
     }
     s.source?.disconnect()
+    s.source = null
     if (s.audio) {
       s.audio.onstatechange = null
-      s.audio.close().catch(() => {})
+      if (reuse) s.park(s.audio)
+      else s.audio.close().catch(() => {})
       s.audio = null
     }
   }
@@ -54,7 +57,8 @@
       clock.textContent = s.started ? '00:' + String(seconds).padStart(2,'0') : '准备中'
       remaining.hidden = seconds < 50
       if (seconds >= 50) remaining.textContent = '还剩 ' + (60 - seconds) + ' 秒'
-      text.textContent = s.inside ? '松开取消，滑回可继续' : '松开发送，上滑后松手取消'
+      text.textContent = s.inside ? '松开取消，滑回可继续' :
+        s.started ? '松开发送，上滑后松手取消' : (s.stage || '正在检查录音权限') + '，松开取消'
       if (!block) return
       let peak = 0
       for (const n of block) peak = Math.max(peak, Math.abs(n))
@@ -81,12 +85,55 @@
     const [skip, allow] = notice.querySelectorAll('button')
     let approved = null, capture = null, revision = 0, disposed = false
     const uploads = new Set()
+    // 触屏下在明确点击时就解锁音频上下文。空闲时只复用已加载的处理器，
+    // 不保留麦克风、音频源或上一条录音的节点。
+    const touch = navigator.maxTouchPoints > 0
+    const modules = new WeakMap()
+    let idleAudio = null, idleTimer
+    function discardAudio() {
+      clearTimeout(idleTimer)
+      idleAudio?.close().catch(()=>{})
+      idleAudio = null
+    }
+    function park(audio) {
+      if (!touch || disposed || document.hidden || hold.hidden || audio.state!=='running') {
+        audio.close().catch(()=>{})
+        return
+      }
+      discardAudio()
+      idleAudio = audio
+      idleTimer = setTimeout(discardAudio, 20000)
+    }
+    async function loadWorklet(audio) {
+      const key = 'js/chat-voice-worklet.js'
+      if (resources) await resources.verify(key)
+      if (audio.state==='closed') return
+      await audio.audioWorklet.addModule(resources ? resources.url(key) : '/static/'+key)
+    }
+    function audioContext() {
+      clearTimeout(idleTimer)
+      const audio = idleAudio || new (window.AudioContext || window.webkitAudioContext)()
+      idleAudio = null
+      // 有些移动浏览器要在取得麦克风后才会完成 resume，不能用它阻挡取麦。
+      if (audio.state!=='running') void audio.resume().catch(()=>{})
+      if (!modules.has(audio)) modules.set(audio,loadWorklet(audio).then(()=>true,()=>false))
+      return audio
+    }
+    function warm() {
+      if (!touch || disposed || document.hidden || capture || idleAudio) return
+      try {
+        const audio = audioContext()
+        idleAudio = audio
+        idleTimer = setTimeout(discardAudio,20000)
+        modules.get(audio).then(ok=>{if (!ok && idleAudio===audio) discardAudio()})
+      } catch (_) { /* 按住时仍可重试 */ }
+    }
     function dismiss() {
       revision++
       notice.close()
       allow.disabled = false
     }
-    function decline() { dismiss(); keyboard() }
+    function decline() { discardAudio(); dismiss(); keyboard() }
     skip.onclick = decline
     notice.oncancel = event => { event.preventDefault(); decline() }
     allow.onclick = async () => {
@@ -95,6 +142,7 @@
       allow.disabled = true
       const valid = () => !disposed && version === revision && account === current()
       try {
+        warm()
         const stream = await mic()
         stop(stream)
         if (!valid()) return
@@ -108,7 +156,8 @@
       }
     }
     function enter() {
-      if (!current() || approved === current()) return
+      if (!current()) return
+      if (approved === current()) { warm(); return }
       if (!notice.open) notice.showModal()
     }
     function dropDraft(s) {
@@ -118,7 +167,9 @@
     }
     function cancelled(s, reason='') {
       if (s.done) return
+      if (s.submitted) { settle(s,null); return }
       s.done = true
+      clearTimeout(s.connectTimer)
       if (s.node) s.node.port.postMessage('cancel')
       release(s)
       if (capture === s) {
@@ -130,7 +181,7 @@
       }
       s.ws?.close()
       dropDraft(s)
-      s.pcm?.fill(0)
+      clearRecording(s)
       if (reason) message(s,reason)
     }
     function settle(s, data) {
@@ -141,8 +192,11 @@
       }
       s.done = true
       clearTimeout(s.timer)
+      clearTimeout(s.connectTimer)
       uploads.delete(s)
       s.ws?.close()
+      if (!s.ended) dropDraft(s)
+      clearRecording(s)
       const result = s.valid() && data?.draft_id === s.did ? data : null
       s.complete(result)
       if (s.valid()) void refresh()
@@ -153,28 +207,53 @@
       if (count !== s.samples || count > LIMIT) { cancelled(s, '录音不完整，请重新录制'); return }
       if (count < RATE) { cancelled(s,'说话时间太短'); return }
       s.submitted = true
-      release(s)
+      release(s,true)
       capture = null
       panel.paint(null)
       uploads.add(s)
       const ready = new Promise(resolve => { s.complete = resolve })
-      const item = {client_message_id:s.id, voice_draft_id:s.did, duration_ms:Math.ceil(count * 1000 / RATE), ready}
-      intent(item)
+      s.item = {client_message_id:s.id, voice_draft_id:s.did || null, duration_ms:Math.ceil(count * 1000 / RATE), ready}
+      intent(s.item)
       s.timer = setTimeout(() => settle(s,null), 30000)
       try {
         const hash = await crypto.subtle.digest('SHA-256', s.pcm.subarray(0, count))
         if (s.done || !s.valid()) { settle(s,null); return }
-        const sha256 = Array.from(new Uint8Array(hash), n=>n.toString(16).padStart(2,'0')).join('')
-        send(s,{type:'end',seq:s.seq,samples:count,inside:false,sha256})
-        s.ended = true
+        s.digest = Array.from(new Uint8Array(hash), n=>n.toString(16).padStart(2,'0')).join('')
+        flush(s)
       } catch (_) { settle(s,null) }
-      finally { s.pcm.fill(0); s.pcm = null }
+    }
+    function clearRecording(s) {
+      s.pcm?.fill(0)
+      s.pcm = null
+      s.pending.length = 0
+    }
+    // 建连前只保存 PCM 的包边界和滑动事件。重放同一序列，末包确认后才发 end。
+    function flush(s) {
+      if (!s.connected || s.done || s.ended) return
+      for (const part of s.pending) {
+        if (typeof part==='boolean') { send(s,{type:'zone',inside:part}); continue }
+        if (s.ws.bufferedAmount > 256 * 1024) throw new Error('slow')
+        const bytes = new Uint8Array(s.pcm.buffer,s.sent*2,(part-s.sent)*2)
+        const frame = new Uint8Array(bytes.length+4)
+        new DataView(frame.buffer).setUint32(0,s.seq++)
+        frame.set(bytes,4)
+        s.ws.send(frame)
+        s.sent = part
+      }
+      s.pending.length = 0
+      if (s.digest) {
+        send(s,{type:'end',seq:s.seq,samples:s.samples,inside:false,sha256:s.digest})
+        s.ended = true
+        clearRecording(s)
+      }
     }
     function consume(s, data) {
       if (s.done || s.submitted) return
       if (!s.valid()) { cancelled(s); return }
       if (data?.type === 'started') {
         s.started = true
+        clearTimeout(s.timer)
+        s.timer = setTimeout(() => cancelled(s,'录音中断，请重新录制'),65000)
         panel.paint(s)
         return
       }
@@ -191,33 +270,33 @@
       const block = new Int16Array(data)
       s.pcm.set(block, s.samples)
       s.samples += block.length
-      const frame = new Uint8Array(data.byteLength + 4)
-      new DataView(frame.buffer).setUint32(0,s.seq++)
-      frame.set(new Uint8Array(data), 4)
+      s.pending.push(s.samples)
       try {
-        if (s.ws.bufferedAmount > 256 * 1024) throw new Error('slow')
-        s.ws.send(frame)
+        flush(s)
       } catch (_) { cancelled(s,'连接中断，请重新录制'); return }
       panel.paint(s, block)
     }
-    function open(s, ticket) {
+    async function connect(s,terminal) {
+      s.connectTimer = setTimeout(()=>cancelled(s,'连接超时，请重新录制'),15000)
+      const result = await request('POST',endpoint,{
+        client_message_id:s.id,terminal,can_record:true,mic_authorized:true,notice_accepted:true,pressed:true
+      })
+      if (result?.code!==0 || !result.data?.draft_id || !result.data.ticket) throw new Error('closed')
+      s.did = result.data.draft_id
+      if (s.done || !s.valid()) { dropDraft(s); cancelled(s); return }
+      if (s.item) s.item.voice_draft_id = s.did
       const url = new URL(apiBase + endpoint + '/' + encodeURIComponent(s.did) + '/stream', location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-      const ws = s.ws = new WebSocket(url.href, ['chat.voice.v1', 'ticket.' + ticket])
+      const ws = s.ws = new WebSocket(url.href, ['chat.voice.v1', 'ticket.' + result.data.ticket])
       ws.onopen = () => {
         if (s.done || !s.valid()) { cancelled(s); return }
         try {
           if (ws.protocol !== 'chat.voice.v1') throw new Error('protocol')
           send(s,{type:'start',format:'pcm_s16le',rate:RATE,channels:1})
-          if (s.inside) send(s,{type:'zone',inside:true})
-          s.source = s.audio.createMediaStreamSource(s.stream)
-          s.node = new AudioWorkletNode(s.audio, 'chat-voice-input', {numberOfInputs:1,numberOfOutputs:0})
-          s.node.port.onmessage = event => consume(s,event.data)
-          s.node.onprocessorerror = () => cancelled(s,'录音中断，请重新录制')
-          s.source.connect(s.node)
-          clearTimeout(s.timer)
-          s.timer = setTimeout(() => cancelled(s,'录音中断，请重新录制'), 65000)
-        } catch (_) { cancelled(s,'当前设备无法录音') }
+          clearTimeout(s.connectTimer)
+          s.connected = true
+          flush(s)
+        } catch (_) { cancelled(s,'连接中断，请重新录制') }
       }
       ws.onmessage = event => {
         if (s.done) return
@@ -235,7 +314,7 @@
       const account = current(), epoch = revision
       const s = capture = {
         id: crypto.randomUUID(), pointer:e.pointerId, edge:hold.getBoundingClientRect().top - 48,
-        samples:0, seq:0, inside:false, explain,
+        samples:0, seq:0, sent:0, pending:[], inside:false, explain, park,
         valid:()=>!disposed && account === current() && revision === epoch
       }
       const waiting = () => !s.done && !s.released && s.valid() && capture === s
@@ -244,34 +323,41 @@
         explain('')
         panel.paint(s)
         s.timer = setTimeout(()=>cancelled(s,'准备超时，请重新按住'),15000)
-        const audio = s.audio = new (window.AudioContext || window.webkitAudioContext)()
-        const [,enabled] = await Promise.all([audio.resume(),refresh(true)])
+        const audio = s.audio = audioContext()
+        const enabled = await refresh(true)
         if (!waiting() || !enabled) { cancelled(s,'当前无法录音，仍可打字'); return }
+        s.stage = '正在启动麦克风'
+        panel.paint(s)
         const stream = await mic()
         if (!waiting()) { stop(stream); cancelled(s); return }
         s.stream = stream
         s.track = stream.getAudioTracks()[0]
-        if (!s.track || s.track.readyState !== 'live' || s.track.muted) throw new Error('unavailable')
+        if (!s.track || s.track.readyState !== 'live') throw new Error('unavailable')
         const interrupt = () => { if (!s.released) cancelled(s,'录音已取消') }
-        s.track.onended = s.track.onmute = interrupt
-        audio.onstatechange = () => { if (audio.state !== 'running') interrupt() }
-        let worklet = '/static/js/chat-voice-worklet.js'
-        if (resources) {
-          await resources.verify('js/chat-voice-worklet.js')
-          worklet = resources.url('js/chat-voice-worklet.js')
+        s.track.onended = interrupt
+        s.track.onmute = () => { if (s.started) interrupt() }
+        audio.onstatechange = () => { if (s.started && audio.state !== 'running') interrupt() }
+        if (audio.state!=='running') void audio.resume().catch(interrupt)
+        if (!await modules.get(audio)) throw new Error('worklet')
+        if (!waiting()) { cancelled(s); return }
+        function start() {
+          if (!waiting() || s.node) return
+          try {
+            s.track.onunmute = null
+            if (s.track.readyState!=='live') throw new Error('ended')
+            s.stage = '正在等待声音'
+            panel.paint(s)
+            s.pcm = new Int16Array(LIMIT)
+            s.source = audio.createMediaStreamSource(stream)
+            s.node = new AudioWorkletNode(audio,'chat-voice-input',{numberOfInputs:1,numberOfOutputs:0})
+            s.node.port.onmessage = event => consume(s,event.data)
+            s.node.onprocessorerror = () => cancelled(s,'录音中断，请重新录制')
+            s.source.connect(s.node)
+            void connect(s,enabled.terminal).catch(()=>cancelled(s,'当前无法录音，请重试'))
+          } catch (_) { cancelled(s,'当前设备无法录音') }
         }
-        if (!waiting()) { cancelled(s); return }
-        await audio.audioWorklet.addModule(worklet)
-        if (!waiting()) { cancelled(s); return }
-        const result = await request('POST', endpoint, {
-          client_message_id:s.id, terminal:enabled.terminal, can_record:true,
-          mic_authorized:true, notice_accepted:true, pressed:true
-        })
-        if (result?.code !== 0 || !result.data?.draft_id) throw new Error('closed')
-        s.did = result.data.draft_id
-        if (!waiting()) { dropDraft(s); cancelled(s); return }
-        s.pcm = new Int16Array(LIMIT)
-        open(s,result.data.ticket)
+        if (s.track.muted) s.track.onunmute = start
+        else start()
       } catch (err) {
         if (s.done) return
         const denied = err?.name === 'NotAllowedError'
@@ -287,9 +373,8 @@
       if (s.inside === inside) return
       s.inside = inside
       panel.paint(s)
-      if (s.ws?.readyState === 1) {
-        try { send(s,{type:'zone', inside}) } catch (_) { cancelled(s,'录音中断，请重新录制') }
-      }
+      s.pending.push(inside)
+      try { flush(s) } catch (_) { cancelled(s,'录音中断，请重新录制') }
     }
     function up(e) {
       const s = capture
@@ -305,9 +390,11 @@
       s.stream = null
     }
     function abort() {
+      discardAudio()
       if (capture && !capture.released) cancelled(capture)
     }
     function reset() {
+      discardAudio()
       if (capture) cancelled(capture)
       for (const s of uploads) settle(s,null)
       approved = null
@@ -325,7 +412,7 @@
     window.addEventListener('blur',abort,options)
     document.addEventListener('visibilitychange',()=>{if(document.hidden)abort()},options)
     return {
-      enter, reset, busy:()=>Boolean(capture),
+      enter, reset, leave:abort, busy:()=>Boolean(capture),
       destroy() {
         disposed = true
         reset()
