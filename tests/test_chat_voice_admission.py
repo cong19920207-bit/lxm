@@ -615,3 +615,28 @@ async def test_interaction_binding_and_mixed_origins(case,monkeypatch):
         original=(await group_origins(db,1,r.generation_id)).values()
         assert len(original)==3 and all(not item.fresh for item in original)
         assert [x.accepted_at for x in original]==[x.accepted_at for x in origins]
+
+
+@pytest.mark.parametrize("commit_unknown",[True,False])
+async def test_expired_pending_checked_under_lock(case,commit_unknown):
+    original = await send(case,"past",content="之前的问题")
+    async with case[0].begin() as db:
+        gen = await db.get(ChatGeneration,original.generation_id)
+        gen.deadline_at = datetime.utcnow()-timedelta(seconds=1)
+        if commit_unknown:
+            gen.phase="commit_unknown"
+            gen.commit_marker=str(uuid4())
+    if commit_unknown:
+        with pytest.raises(life.AdmissionError) as exc:
+            await send(case,"later",content="后来")
+        assert exc.value.code==10110
+    else:
+        fresh = await send(case,"later",content="后来")
+        assert fresh.generation_id!=original.generation_id
+    async with case[0]() as db:
+        state = await life.read_status(db,1,"send","past",h5=True)
+        assert state["effective_generation_id"] == original.generation_id
+        assert state["processing_state"]==("unverified" if commit_unknown else "failed")
+        assert state["status_reason"]==("commit_unknown" if commit_unknown else "deadline_exceeded")
+        assert len(state["carried_messages"])==1
+        assert not state["can_resend"]

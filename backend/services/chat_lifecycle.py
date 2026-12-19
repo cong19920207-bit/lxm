@@ -151,7 +151,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         rel=(await db.execute(select(Relationship).where(Relationship.user_id==user_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
         now=await db_now(db)
         if operation=='send':
-            prior, rows = await groups.handover(db,user_id,old,now)
+            prior, rows = await groups.handover(db,us,old,now)
             join_group = bool(rows)
             if len(rows) >= 5:raise AdmissionError(10104)
             intent, draft = await identity.lock_input(db,user_id,request_id,channel,recording,content)

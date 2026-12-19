@@ -11,10 +11,16 @@ from backend.services import chat_lifecycle as life
 from backend.services.chat_service import generation_inputs, fetch_open_window_user_rows, pending_inputs
 
 
-async def handover(db, uid, old, now):
+async def handover(db, user_state, old, now):
     """在账号锁内确认可打断的尝试，以及新一代须承接的完整有序输入。"""
+    uid = user_state.user_id
     prior = await attempt_for(db, uid, old, current=True)
     if not old or old.state in ("success", "failed"):
+        return prior, []
+    if (old.state == "pending" and old.phase in ("admitted","running")
+            and not old.commit_marker and old.deadline_at <= now):
+        # 与 reconcile 共用锁和超时判据。提交准备或结果未明的旧轮仍不能被打断。
+        await life._terminal(db,user_state,old,"failed","deadline_exceeded",now)
         return prior, []
     if (not prior or prior.closed_by_generation_id or old.phase not in ("admitted", "running")
             or life.projection(old, now)["processing_state"] != "pending"):
