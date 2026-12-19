@@ -25,7 +25,7 @@ from backend.constants import (
     ERR_LLM_FAILED,
 )
 from backend.services import chat_service
-from backend.routers.chat_unread import inbox_router
+from backend.routers.chat_unread import MessageId, inbox_router
 from backend.services.chat_client_timing import CLIENT_TIMING
 from backend.services import chat_voice_timing as wait_time
 from backend.services.timeline_read_service import get_timeline
@@ -815,6 +815,7 @@ async def chat_timeline(
     cursor: int | None = Query(None, description="游标：上一页返回的 next_cursor（sort_seq 值），首屏不传"),
     after: int | None = Query(None, ge=0, description="只拉取此序号之后的消息，按升序分页"),
     limit: int = Query(20, ge=1, le=50, description="每页数量"),
+    heard_id: list[MessageId] | None = Query(None, max_length=50, description="核对此前展示的小梦语音消息是否已听"),
     user_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -829,6 +830,9 @@ async def chat_timeline(
     data = await get_timeline(user_id, db, cursor=cursor, limit=limit, include_calls=True,
         after=after,
         metrics=getattr(request.app.state, "voice_metrics", None), pending_reload=pending_reload)
+    if heard_id:
+        from backend.services.chat_voice_projection import listened_ids
+        data["listened_ids"] = await listened_ids(db, user_id, heard_id)
     return ApiResponse.ok(data=data)
 
 

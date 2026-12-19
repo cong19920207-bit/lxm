@@ -4,6 +4,19 @@ from backend.models import ChatGroupAttempt,ChatVoiceMessage as Media
 from backend.models.chat_lifecycle import ChatGeneration
 
 
+async def listened_ids(db, uid, ids):
+    """H5 增量同步旧气泡，只返回本人已听且仍有效的正式回复 ID。"""
+    from backend.models.conversation_log import ConversationLog as Message
+    query = (select(Message.id)
+             .join(Media, Media.conversation_id == Message.id)
+             .where(Message.user_id == uid, Message.id.in_(ids), Message.role == "assistant",
+                    Message.message_type == "voice", Media.user_id == uid, Media.role == "assistant",
+                    Media.heard_at.is_not(None), Media.availability == "available",
+                    Media.cleanup_status == "none"))
+    heard = set(await db.scalars(query))
+    return [mid for mid in dict.fromkeys(ids) if mid in heard]
+
+
 async def media_by_id(db,uid,rows):
     ids = [m.id for m in rows if m.message_type=="voice"]
     if not ids:

@@ -10,6 +10,29 @@
     const heard=new Set(), viewed=new Set(), pending=new Map()
     const active=(account,epoch)=>!disposed && account && current()===account && epoch===generation
     const key=(user,id)=>'chat_listened:'+user+':'+id
+    // 增量时间线只含新消息。每次顺带核对最多 50 个未听标记，长历史轮换查询。
+    let offset=0
+    function listeningCheck() {
+      const account=current(),epoch=generation
+      const rows=Array.from(list.querySelectorAll('.voice-unheard'),dot=>dot.closest('.msg-row'))
+        .filter(row=>row?.dataset.messageSource==='assistant' && /^[1-9]\d*$/.test(row.dataset.messageId))
+      if (!account || !rows.length) {offset=0;return}
+      if (offset>=rows.length) offset=0
+      const batch=rows.slice(offset,offset+50).map(row=>({row,mid:row.dataset.messageId,id:row.dataset.voiceId}))
+      offset=(offset+batch.length)%rows.length
+      return {
+        query:batch.map(m=>'&heard_id='+m.mid).join(''),
+        apply(ids) {
+          if (!active(account,epoch) || !Array.isArray(ids)) return
+          const confirmed=new Set(ids.map(String))
+          for (const {row,mid,id} of batch) {
+            if (!confirmed.has(mid) || !row.isConnected || row.dataset.voiceId!==id || row.dataset.messageId!==mid) continue
+            heard.add(id)
+            row.querySelector('.voice-unheard')?.remove()
+          }
+        }
+      }
+    }
     async function acknowledge(account,id) {
       const k=key(account,id), epoch=generation
       if (!active(account,epoch) || pending.has(k)) return
@@ -307,6 +330,7 @@
     }
     function reset() {
       generation++
+      offset=0
       stop()
       pending.clear()
       heard.clear()
@@ -317,7 +341,7 @@
     window.addEventListener('online',resume,{signal:rules.signal})
     window.addEventListener('pagehide',stop,{signal:rules.signal})
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()},{signal:rules.signal})
-    return {render,notices,feedback,bindRetry,refreshRetry,resume,reset,stop,destroy(){disposed=true;rules.abort();reset()}}
+    return {render,notices,feedback,bindRetry,refreshRetry,listeningCheck,resume,reset,stop,destroy(){disposed=true;rules.abort();reset()}}
   }
   window.ChatVoiceMessages={mount,isVoice}
 })()

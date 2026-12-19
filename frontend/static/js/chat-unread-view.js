@@ -33,7 +33,7 @@
     return /^[1-9]\d*$/.test(last) ? String(BigInt(last) + 1n) : null
   }
 
-  function mount({root, user, request, active, options, findRow, older, insertItems, observePage, streaming, waitForPosition}) {
+  function mount({root, user, request, active, options, findRow, older, insertItems, observePage, streaming, waitForPosition, listeningCheck}) {
     const container = root.querySelector('#chat-messages')
     const input = root.querySelector('#msg-input')
     const tip = root.querySelector('#agent-tip')
@@ -270,10 +270,13 @@
 
     async function appendNewer(allowFollow) {
       let cursor = head
+      let listening = listeningCheck?.()
       while (valid() && !document.hidden && navigator.onLine) {
-        const url = '/api/chat/timeline?limit=50&after='+cursor
+        const url = '/api/chat/timeline?limit=50&after='+cursor+(listening?.query || '')
         const reply = await ChatUnread.getTimelinePage(request,url,readOptions())
         if (!valid() || reply?.code !== 0 || !Array.isArray(reply.data?.items)) return
+        listening?.apply(reply.data.listened_ids)
+        listening = null
         const items = reply.data.items
         const follow = allowFollow && !jumping && !pendingFocus && atBottom(container)
         const hasStream = streaming()

@@ -849,6 +849,7 @@ export async function mount(pageContext) {
         root, user, request, waitForPosition, options: chatSilentAuthOptions,
         observePage: (items,url,notices)=>{callCardRefresh.observe(items,url);voiceMessages.notices(notices)},
         active: () => isChatAuthenticated() && chatUiEpoch===epoch && currentChatUser()===user,
+        listeningCheck: voiceMessages.listeningCheck,
         findRow: findChatMessageRow, streaming: () => Boolean(chatSendAbort),
         insertItems: (items,options) => insertTimelineBatch(byId('chat-messages'),items,options),
         older: async () => {

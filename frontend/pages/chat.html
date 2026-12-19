@@ -1517,6 +1517,7 @@
         root: document, user, request, waitForPosition, options: chatSilentAuthOptions,
         observePage: (items,url,notices)=>{callCardRefresh.observe(items,url);voiceMessages.notices(notices)},
         active: () => isChatAuthenticated() && chatUiEpoch===epoch && currentChatUser()===user,
+        listeningCheck: voiceMessages.listeningCheck,
         findRow: findChatMessageRow, streaming: () => Boolean(chatSendAbort),
         insertItems: (items,options) => insertTimelineBatch(document.getElementById('chat-messages'),items,options),
         older: async () => {

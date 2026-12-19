@@ -117,6 +117,35 @@ async def test_same_denial_across_accounts_and_kinds(case, cap, monkeypatch):
     private(await client.get(BASE + user + "/transcript"), 401)
 
 
+async def test_forward_history_syncs_listened_without_new_messages(case, cap, monkeypatch):
+    client, user, bot, mid, _, _ = await setup(case, cap, monkeypatch)
+    url = "/api/chat/timeline"
+    first = (await client.get(url)).json()["data"]
+    assert "listened_ids" not in first
+    after = first["items"][-1]["sort_seq"]
+    wanted = [mid, mid, first["items"][0]["id"], 2147483647]
+
+    async def check(uid, expected):
+        response = await client.get(url, params={"after": after, "heard_id": wanted}, headers=auth(uid))
+        assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+        data = response.json()["data"]
+        assert data["items"] == [] and data["listened_ids"] == expected
+        assert not any(value in response.text for value in (user, bot, PRIVATE, INPUT))
+
+    await check(1, [])
+    private(await client.post(BASE + bot + "/transcript-viewed"))
+    await check(1, [])
+    private(await client.post(BASE + bot + "/listened"))
+    await check(1, [mid])
+    await check(2, [])
+    async with case[0].begin() as db:
+        assert not (await db.get(ConversationLog, mid)).reply_is_read
+        await revoke(db, 1, bot)
+    await check(1, [])
+    for invalid in ([0], [mid] * 51):
+        assert (await client.get(url, params={"after": after, "heard_id": invalid})).status_code == 422
+
+
 async def test_ranges_expiry_renewal_and_revocation(case, cap, monkeypatch):
     client, user, bot, *_ = await setup(case, cap, monkeypatch)
     root = BASE + bot
