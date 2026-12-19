@@ -115,10 +115,34 @@ def _should_block_new_send(open_rows: list[ConversationLog]) -> bool:
     return False
 
 
+async def generation_inputs(db, user_id, generation_id, *, current=False):
+    """仅取当前仍由指定代承接的正式输入，按受理顺序返回。"""
+    from backend.models.chat_lifecycle import ChatMessageState
+    query = (select(ConversationLog).join(ChatMessageState, ChatMessageState.conversation_id == ConversationLog.id)
+             .where(ChatMessageState.user_id == user_id, ChatMessageState.effective_generation_id == generation_id,
+                    ConversationLog.user_id == user_id, ConversationLog.role == "user")
+             .order_by(ConversationLog.sort_seq))
+    if current:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list((await db.scalars(query)).unique())
+
+
+async def pending_inputs(db, user_id, generation, *, current=False):
+    if not generation or generation.user_id != user_id or generation.state != "pending":
+        return []
+    return await generation_inputs(db, user_id, generation.generation_id, current=current)
+
+
+async def capacity(db, user_id):
+    from backend.models.chat_lifecycle import ChatGeneration, ChatUserState
+    us = await db.get(ChatUserState, user_id)
+    gen = await db.get(ChatGeneration, us.current_generation_id) if us and us.current_generation_id else None
+    rows = await pending_inputs(db, user_id, gen)
+    return dict(pending_message_ids=[r.id for r in rows], capacity_revision=str(us.state_revision if us else 0))
+
+
 async def check_send_quota(user_id: int, db: AsyncSession) -> bool:
-    """未闭环队列满时返回 True（应拒绝新 send）。"""
-    open_rows = await fetch_open_window_user_rows(db, user_id)
-    return _should_block_new_send(open_rows)
+    return len((await capacity(db, user_id))["pending_message_ids"]) >= 5
 
 
 def _open_window_only_pending_llm(open_rows: list[ConversationLog]) -> bool:

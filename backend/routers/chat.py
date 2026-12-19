@@ -507,9 +507,10 @@ async def _sse_chat_wait_bundle(
     result = payload.get("result") or {}
     if admission is not None:
         async with async_session_maker() as db:
-            status = await life.read_status(db, user_id, admission.operation, admission.request_id)
+            status = await life.read_status(db, user_id, admission.operation, admission.request_id, h5=True)
         identity = {key: status[key] for key in ('operation','request_id','source_messages','accepted_generation_id',
             'effective_generation_id','effective_deadline_at','reconcile_until','state_revision','can_resend')}
+        identity.update({k:status[k] for k in ('carried_messages','pending_message_ids','capacity_revision') if k in status})
         observed = status.get("result")
         if observed and observed["round_id"] == result.get("round_id"):
             result = observed
@@ -746,4 +747,4 @@ async def chat_submission_status(operation:str,request_id:str,user_id:int=Depend
     from backend.services.chat_lifecycle import decode_request_id,read_status
     try:raw=decode_request_id(operation,request_id)
     except ValueError:raise HTTPException(422,"invalid_submission_identity") from None
-    return ApiResponse.ok(data=await read_status(db,user_id,operation,raw))
+    return ApiResponse.ok(data=await read_status(db,user_id,operation,raw,h5=True))

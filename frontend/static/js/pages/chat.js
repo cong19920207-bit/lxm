@@ -413,14 +413,15 @@ export async function mount(pageContext) {
       byId('chat-sync-note').hidden=![...chatSubmissions.records.values()].some(r=>!r.terminal && r.observationUnknown && !r.source_messages.length)
       let provisional = [...root.querySelectorAll('#chat-messages .msg-row.user')].find(row =>
         row.dataset.requestId === record.request_id && !row.dataset.messageId)
-      ;(record.source_messages || []).forEach(message => {
+      chatSubmissions.carried(record,status).forEach(message => {
         const key='user:'+message.id, old=chatRowVersions.get(key)
         if (old && (ChatSubmissions.compareRevision(revision,old.revision) === null ||
           ChatSubmissions.compareRevision(revision,old.revision) < 0 ||
           (old.terminal && ChatSubmissions.compareRevision(revision,old.revision) === 0))) return
         let row=findChatMessageRow('user',message.id)
-        if (row && provisional && record.operation==='send') { ChatTimeRows.remove(provisional);provisional=null }
-        if (!row && provisional) { row=provisional; provisional=null }
+        const own = (record.source_messages || []).some(src=>String(src.id)===String(message.id))
+        if (row && provisional && own && record.operation==='send') { ChatTimeRows.remove(provisional);provisional=null }
+        if (!row && provisional && own) { row=provisional; provisional=null }
         if (!row) return // Restore uses the ordinary timeline for user content; no local text copy.
         row.dataset.messageSource='user'; row.dataset.messageId=String(message.id); row.dataset.sortSeq=message.sort_seq
         row.dataset.generationId=status.effective_generation_id || ''; row.dataset.processing=state
@@ -501,52 +502,10 @@ export async function mount(pageContext) {
       }
     }
 
-    /** 未闭环窗口内 user 行：最后一条已落库 assistant（非 agent、非流式中）之后，与后端 fetch_open_window_user_rows 对齐 */
-    function getOpenWindowUserRows() {
-      const rows = [...root.querySelectorAll('#chat-messages .msg-row')]
-      let lastAiIdx = -1
-      for (let i = rows.length - 1; i >= 0; i--) {
-        const row = rows[i]
-        if (!row.classList.contains('ai') || row.classList.contains('agent')) continue
-        if (row.getAttribute('data-ai-in-flight') === '1') continue
-        lastAiIdx = i
-        break
-      }
-      const users = []
-      for (let i = lastAiIdx + 1; i < rows.length; i++) {
-        if (rows[i].classList.contains('user')) users.push(rows[i])
-      }
-      return users
-    }
-
     function countOpenPendingUsers() {
-      let pending = 0
-      let hasBang = false
-      for (const el of getOpenWindowUserRows()) {
-        const d = el.getAttribute('data-delivery') || ''
-        if (d === 'failed_timeout' || d === 'failed_error') hasBang = true
-        if (d === 'pending_llm' || d === 'failed_timeout' || d === 'failed_error') pending++
-      }
-      return { pending, hasBang }
+      return chatSubmissions.pendingIds.size
     }
 
-    /** 与后端 pack 闭环一致：将未闭环窗口内 user 行标为 delivered（须在 finalize 前调用） */
-    function markOpenWindowUsersDelivered() {
-      for (const row of getOpenWindowUserRows()) {
-        const ds = row.getAttribute('data-delivery') || ''
-        if (ds === 'pending_llm' || ds === 'failed_timeout' || ds === 'failed_error') {
-          row.setAttribute('data-delivery', 'delivered')
-          row.querySelectorAll('.msg-bang').forEach(function (b) { b.remove() })
-        }
-      }
-    }
-
-    /**
-     * 解析对话 SSE（§2.9.4 多气泡协议）。
-     * 协议：meta(message_count+generation_id) → delta(message_index+content) → done(messages+emotion)
-     * sseCtx.userRowForFailure：send 传入；failed 时标叹号态。
-     * done 成功时 markOpenWindowUsersDelivered 标未闭环窗口内 user（含 resend 成功后的 failed_*）。
-     */
     function isCurrentChatSubmission(context) {
       const record=context.record
       return pageContext.valid() && currentChatUser()===context.owner && chatSubmissions.user===context.owner &&
@@ -667,8 +626,12 @@ export async function mount(pageContext) {
       if (!isChatAuthenticated()) { openChatLoginModal();return }
       const input=byId('msg-input'),content=input.value.trim()
       if (!content) return
-      const {pending,hasBang}=countOpenPendingUsers()
-      if (pending>=5 && !hasBang) { alert('待处理消息过多，请先等待回复或处理失败提示后再发');return }
+      if (countOpenPendingUsers()>=5) {
+        const owner=currentChatUser(),epoch=chatUiEpoch
+        await refreshChatResendEligibility()
+        if (owner!==currentChatUser() || epoch!==chatUiEpoch || input.value.trim()!==content) return
+        if (countOpenPendingUsers()>=5) { alert('有 5 条消息正在处理，请稍后再发');return }
+      }
       const now=Date.now();if (now-lastSendOrResendAt<CHAT_SEND_DEBOUNCE_MS) return
       lastSendOrResendAt=now
       unreadView?.onSend()
@@ -770,6 +733,7 @@ export async function mount(pageContext) {
         if (!response.ok) return
         const result=await response.json()
         if (epoch!==chatUiEpoch || user!==currentChatUser() || statusEpoch!==chatStatusEpoch || result.code!==0 || !result.data) return
+        chatSubmissions.observeCapacity(result.data)
         const ids=result.data.can_resend===true && Array.isArray(result.data.message_ids)?result.data.message_ids.map(String):[]
         root.querySelectorAll('#chat-messages .msg-row.user').forEach(row=>{
           const allowed=ids.includes(row.dataset.messageId)

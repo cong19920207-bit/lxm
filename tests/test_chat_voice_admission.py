@@ -302,3 +302,37 @@ async def test_abandon_and_send_lock_order(case,monkeypatch,send_first):
             with pytest.raises(life.AdmissionError):
                 await life.admit(db,1,"send",key,content="迟到文字")
     assert runtime.dispatch.call_count == int(send_first)
+
+
+async def terminate(case, admission, reason="llm_failed"):
+    sessions = case[0]
+    async with sessions.begin() as db:
+        us = await life.lock_user(db,1)
+        gen = await life.locked_generation(db,1,admission.generation_id)
+        assert await life._terminal(db,us,gen,"failed",reason,await life.db_now(db))
+
+
+async def test_capacity_tracks_only_current_formal_ids(case):
+    sessions, _, client = case
+    for n in range(5):
+        old = await send(case,f"old{n}",content="已终结")
+        await terminate(case,old)
+    # 终结状态均不计数。新发与终结失败的旧行完全分开。
+    for n in range(5):
+        latest = await send(case,str(n),content="在途")
+        assert (await send(case,str(n),content="在途")).repeated
+        snapshot = (await client.get("/api/chat/resend-eligibility")).json()["data"]
+        assert len(set(snapshot["pending_message_ids"])) == n+1
+    with pytest.raises(life.AdmissionError) as err:
+        await send(case,"sixth",content="第六条",channel="open")
+    assert err.value.code == 10104
+    status = (await client.get(path("0"))).json()["data"]
+    assert status["effective_generation_id"] == latest.generation_id
+    assert [r["id"] for r in status["carried_messages"]] == snapshot["pending_message_ids"]
+    assert len(status["source_messages"]) == 1
+    async with sessions() as db:
+        rows = list(await db.scalars(select(ConversationLog).order_by(ConversationLog.sort_seq)))
+        assert [r.delivery_status for r in rows] == ["failed_error"]*5 + ["pending_llm"]*5
+        assert await db.scalar(select(func.count()).select_from(ChatGeneration)) == 10
+    await terminate(case,latest)
+    assert (await client.get("/api/chat/resend-eligibility")).json()["data"]["pending_message_ids"] == []

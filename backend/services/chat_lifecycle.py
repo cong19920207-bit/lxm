@@ -131,7 +131,7 @@ async def _terminal(db,us,gen,state,reason,now):
 
 async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,channel='h5',visitor_reference=None,recording=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
-    from backend.services.chat_service import fetch_open_window_user_rows, _should_block_new_send, open_window_has_bang
+    from backend.services.chat_service import fetch_open_window_user_rows, pending_inputs, open_window_has_bang
     from backend.services.timeline_seq_service import allocate_sort_seq
     from backend.services import chat_send_identity as identity
     draft_id = recording.draft_id if recording else None
@@ -148,10 +148,12 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         if old and old.state=='pending' and old.phase in ('commit_prepared','commit_unknown','reconcile_exhausted'):
             raise AdmissionError(10110)
         rel=(await db.execute(select(Relationship).where(Relationship.user_id==user_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
-        rows=await fetch_open_window_user_rows(db,user_id,current=True)
         now=await db_now(db)
         if operation=='send':
-            if _should_block_new_send(rows):raise AdmissionError(10104)
+            rows = await pending_inputs(db, user_id, old, current=True)
+            if old and old.state == "pending" and (not rows or projection(old,now)["processing_state"]=="unverified"):
+                raise AdmissionError(10110)
+            if len(rows) >= 5:raise AdmissionError(10104)
             intent, draft = await identity.lock_input(db,user_id,request_id,channel,recording,content)
             row=ConversationLog(user_id=user_id,role='user',content=content.strip(),memory_injected=None,
                 message_type='voice' if draft else 'text',
@@ -159,6 +161,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
                 delivery_status='pending_llm',skipped_in_prompt=False)
             rows.append(row)
         else:
+            rows=await fetch_open_window_user_rows(db,user_id,current=True)
             if not open_window_has_bang(rows):raise AdmissionError(10107)
             anchor=min(r.sort_seq for r in rows)
             quota=await db.get(ChatResendQuota,(user_id,anchor),with_for_update=True,populate_existing=True)
@@ -447,14 +450,15 @@ async def read_resend_eligibility(db,user_id):
                     gen=await db.get(ChatGeneration,ms.effective_generation_id) if ms else None
                     if ms is None or (gen and gen.user_id==user_id and gen.state=='failed' and gen.reason!='content_blocked'):
                         ids.append(row.id)
-            return dict(can_resend=bool(ids),message_ids=ids,state_origin='lifecycle')
+            from backend.services.chat_service import capacity
+            return dict(can_resend=bool(ids),message_ids=ids,state_origin='lifecycle',**await capacity(db,user_id))
     except Exception:
         try:await db.rollback()
         except Exception:pass
         return unavailable
 
 
-async def read_status(db,user_id,operation,request_id):
+async def read_status(db,user_id,operation,request_id,*,h5=False):
     """Read-only; failure is unverified, never legacy or a fabricated terminal."""
     result=unknown_status(operation,request_id)
     try:
@@ -476,6 +480,11 @@ async def read_status(db,user_id,operation,request_id):
                 ChatSubmissionMessage.conversation_id==ConversationLog.id).where(ChatSubmissionMessage.user_id==user_id,
                 ChatSubmissionMessage.submission_id==sub.id,ConversationLog.user_id==user_id).order_by(ChatSubmissionMessage.ordinal))).scalars())
             result['source_messages']=[dict(source='user',id=r.id,sort_seq=str(r.sort_seq)) for r in rows]
+            if h5:
+                from backend.services.chat_service import capacity, generation_inputs
+                result.update(await capacity(db,user_id))
+                result['carried_messages'] = [dict(source='user',id=r.id,sort_seq=str(r.sort_seq))
+                                              for r in await generation_inputs(db,user_id,gid)]
             if gen.state=='success':result['result']=await read_result(db,user_id,gen.round_id)
             if gen.state=='failed' and gen.reason!='content_blocked':
                 window,allowed=await resend_window_eligibility(db,user_id,now)

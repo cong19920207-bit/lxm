@@ -32,9 +32,28 @@
   class Reconciler {
     constructor(options) {
       this.options = options; this.records = new Map(); this.user = null
+      this.capacityRevision = null; this.pendingIds = new Set()
       this.timer = null; this.epoch = 0; this.inflight = 0; this.timing=TIMING
     }
     configure(config) { this.timing=Object.freeze({...config}) }
+    observeCapacity(status) {
+      const revision = status.capacity_revision
+      if (!this.active() || typeof revision !== 'string' || !/^\d+$/.test(revision) ||
+          !Array.isArray(status.pending_message_ids) ||
+          (this.capacityRevision && compareRevision(revision,this.capacityRevision) < 0)) return
+      this.capacityRevision = revision
+      this.pendingIds = new Set(status.pending_message_ids.map(String).filter(id => /^[1-9]\d*$/.test(id)))
+    }
+    carried(record, status) {
+      const sources = record.source_messages || []
+      if (status.admission_state !== 'accepted' || !Array.isArray(status.carried_messages)) return sources
+      // 先关联自己的临时行，再更新已存在的同组输入，不能用同组其他行替代临时行。
+      const byId = new Map(sources.map(row => [String(row.id),row]))
+      for (const row of status.carried_messages) {
+        if (row.source === 'user') byId.set(String(row.id),row)
+      }
+      return [...byId.values()]
+    }
     active() { return this.user && this.user === this.options.user() && this.options.active() }
     save() {
       if (!this.user) return
@@ -48,6 +67,7 @@
     }
     restore(user) {
       this.pause(); this.records.clear(); this.user = user
+      this.capacityRevision = null; this.pendingIds.clear()
       if (!user) return
       let saved = []
       try { saved = JSON.parse(localStorage.getItem('chat_submissions:' + user) || '[]') } catch (_) {}
@@ -82,7 +102,7 @@
       this.records.forEach(r => { if (r.controller) r.controller.abort(); r.controller = null; r.querying = false })
       this.inflight = 0
     }
-    detach() { this.pause(); this.user = null; this.records.clear() }
+    detach() { this.pause(); this.user = null; this.records.clear(); this.capacityRevision=null; this.pendingIds.clear() }
     wake(explicit = false) {
       if (!this.active()) return
       const now = Date.now()
@@ -122,6 +142,7 @@
       // Success without durable reply identity cannot be declared locally complete.
       r.terminal = terminal && (status.processing_state !== 'success' || Boolean(status.result &&
         status.result.messages && status.result.messages.length && status.result.messages.every(m => m.id != null)))
+      this.observeCapacity(status)
       this.options.update(r,status)
       this.save(); return true
     }
