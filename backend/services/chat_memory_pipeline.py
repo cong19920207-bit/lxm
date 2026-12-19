@@ -35,7 +35,8 @@ async def read_main_context(handle, *, current_messages, current_message_ids, cu
         current_messages=current_messages, current_message_ids=current_message_ids,current_refs=current_refs,source_channels=source_channels, reply_version=handle.reply_version)
     if current_refs:
         from backend.services.chat_voice_context import load_turn
-        raw = replace(raw, voice=await load_turn(async_session_maker, handle, raw))
+        from backend.services.chat_voice_prompt import bind
+        raw = bind(raw, await load_turn(async_session_maker, handle, raw))
     return raw
 
 

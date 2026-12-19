@@ -18,6 +18,7 @@ from backend.services.memory_prompt_builder import PromptBudgetExceeded, check_f
 from backend.services.memory_token_budget import measure_rendered_budget, validate_bound_counter
 from backend.services.user_short_term_emotion_service import read_for_prompt
 from backend.services.chat_voice_context import TurnVoice, VoicePlan
+from backend.services.chat_voice_prompt import Template
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class RawChatContext:
     current_refs: tuple = ()
     source_channels: tuple = ()
     voice: TurnVoice | None = field(default=None, repr=False)
+    voice_template: Template | None = field(default=None, repr=False)
 
 
 def _present(value):

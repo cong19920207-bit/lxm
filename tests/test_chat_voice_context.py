@@ -19,8 +19,8 @@ from backend.services.memory_token_budget import OfficialTextCounter
 from backend.services.prompt_builder import PromptBuilder
 from backend.services.step5_reply_config import MODELS, ReplyConfig
 from tests.chat_voice_support import resource
-from tests.test_chat_execution_context import synthetic_context, freeze
-from tests.test_memory_prompt_selection import Counter, routes
+from tests.chat_voice_prompt_support import synthetic_context, freeze
+from tests.chat_voice_prompt_support import Counter
 from tests.test_chat_voice_admission import case, recording, running, success, terminate
 
 pytestmark = pytest.mark.asyncio
@@ -47,7 +47,7 @@ async def test_actual_render_and_module_charge(model, search):
     async with transport:
         counter = OfficialTextCounter("https://ark.cn-beijing.volces.com/api/v3",model,"mock",client=transport)
         frozen = await freeze(raw,counter)
-        result = await PromptBuilder(None).build_memory_prompt(config=conf,retrieval=routes(),counter=counter,
+        result = await PromptBuilder(None).build_memory_prompt(config=conf,retrieval={},counter=counter,
             user_id=1,user_input=None,recent_conversations=(),relationship_info=None,emotion_context=None,
             round_context={},prepared_context=frozen)
         assert result.prompt == compose(frozen.modules) and not result.over_budget

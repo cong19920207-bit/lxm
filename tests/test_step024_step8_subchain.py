@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.database import Base
@@ -24,12 +24,63 @@ async_session_test = async_sessionmaker(
 )
 
 
+@event.listens_for(engine_test.sync_engine,"connect")
+def sqlite_time(connection, _):
+    connection.create_function("UTC_TIMESTAMP",1,lambda precision: datetime.utcnow().isoformat(" ",timespec="microseconds"))
+
+
 @pytest_asyncio.fixture(autouse=True)
-async def setup_db():
-    """每个测试前创建全部表，测试后销毁"""
+async def setup_db(monkeypatch):
+    from backend.models.chat_lifecycle import ChatUserState, ChatLifecycleEffect
+    from sqlalchemy import Integer
+    # SQLite 仅 INTEGER PRIMARY KEY 支持该测试所需的自增。
+    monkeypatch.setattr(ChatLifecycleEffect.__table__.c.id, "type", Integer())
+    from backend.services import future_lifecycle as life, step8_memory_pipeline as pipe, step8_subchain as sub
+    from backend.services.prompt_builder import SYSTEM_PROMPT_TEXT
+    from tests.chat_voice_prompt_support import cfg, Counter
+
+    async def lock(db, uid):
+        state = await db.get(ChatUserState,uid)
+        if state is None:
+            state = ChatUserState(user_id=uid,state_revision=0)
+            db.add(state)
+            await db.flush()
+        return state
+
+    # SQLite 使用同一 UTC 时钟；只模拟 MySQL 专用锁、模型、分词与独立 Handler。
+    async def clock(db):
+        return datetime.utcnow()
+    counter = Counter()
+    monkeypatch.setenv("MEMORY_RUNTIME_ENVIRONMENT_ID","isolated:step8")
+    for mod in (life,pipe,sub):
+        monkeypatch.setattr(mod,"async_session_maker",async_session_test)
+    from backend.models.memory_control import MemoryRuntimeFence
+    frozen = dict(environment_id="isolated:step8", target_epoch=1, target_fingerprint=cfg().target_fingerprint)
+    token = sub.business_epoch.set(frozen)
+    monkeypatch.setattr(sub,"enter_business_epoch",AsyncMock(return_value=frozen))
+    monkeypatch.setattr(life,"db_now",clock)
+    monkeypatch.setattr(life,"lock_user",lock)
+    monkeypatch.setattr(life,"handler_effects",AsyncMock())
+    monkeypatch.setattr(life,"step6_effect",AsyncMock())
+    monkeypatch.setattr(pipe,"resolve_active_memory_config",AsyncMock(return_value=cfg()))
+    monkeypatch.setattr(pipe.OfficialTextCounter,"from_config",lambda *a,**kw:counter)
+    monkeypatch.setattr(pipe.PromptBuilder,"_get_persona_from_cache",AsyncMock(return_value="合成人设"))
+    async def assembled(handle,**kwargs):
+        result, *_ = await pipe.assemble_step8_prompt(handle,**kwargs)
+        assert result.modules["system"] == SYSTEM_PROMPT_TEXT
+        assert "【主动发起】" in result.prompt and "voice_request" not in result.prompt
+        assert result.voice_plan is None
+        return result
+    monkeypatch.setattr(sub,"build_step8_prompt",assembled)
     async with engine_test.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(MemoryRuntimeFence.__table__.insert().values(
+            environment_id="isolated:step8", target_epoch=1, mode="active",
+            target_fingerprint=bytes.fromhex(cfg().target_fingerprint)))
     yield
+    await sub.drain_effects()
+    await counter._client.aclose()
+    sub.business_epoch.reset(token)
     async with engine_test.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
@@ -117,42 +168,23 @@ def _mock_step5_output(
     return mock
 
 
-def _mock_retrieval_result():
-    """构建 MultiVectorRetrievalResult mock"""
-    mock = MagicMock()
-    mock.user_memory_results = [{"content": "用户喜欢看电影", "score": 0.85}]
-    mock.format_for_prompt.return_value = {
-        "character_global": [],
-        "character_private": [],
-        "character_knowledge": [],
-        "user": [{"content": "用户喜欢看电影", "score": 0.85}],
-    }
-    return mock
-
-
-def _mock_query_rewrite_result():
-    """构建 QueryRewriteResult mock"""
-    mock = MagicMock()
-    mock.success = True
-    mock.output = MagicMock()
-    mock.output.CharacterGlobalQueryQuestion = "角色设定查询"
-    mock.output.CharacterKnowledgeQueryQuestion = "知识查询"
-    mock.output.UserProfileQueryQuestion = "用户查询"
-    mock.fallback_embedding = []
-    return mock
+def _mock_retrieval_result(*, fallback=False):
+    from backend.services.memory_retrieval_pipeline import RetrievalResult
+    from tests.chat_voice_prompt_support import cfg
+    return RetrievalResult(cfg().config_snapshot_id, None, {}, 0, 0,
+                           rewrite_state="fallback" if fallback else "executed")
 
 
 # 通用 mock 补丁列表
 COMMON_PATCHES = {
     "async_session_maker": "backend.services.step8_subchain.async_session_maker",
     "get_redis": "backend.services.step8_subchain.get_redis",
-    "execute_query_rewrite": "backend.services.step8_subchain.execute_query_rewrite",
-    "execute_multi_vector_retrieval": "backend.services.step8_subchain.execute_multi_vector_retrieval",
-    "chat_with_step5_parse": "backend.services.step8_subchain.llm_service.chat_with_step5_parse",
+    "execute_memory_retrieval": "backend.services.step8_memory_pipeline.execute_memory_retrieval",
+    "call_step8_model": "backend.services.step8_subchain.call_step8_model",
     "execute_step5_5": "backend.services.step8_subchain.execute_step5_5",
     "execute_step6": "backend.services.step8_subchain.execute_step6",
     "check_content": "backend.services.step8_subchain.check_content",
-    "allocate_sort_seq": "backend.services.step8_subchain.allocate_sort_seq",
+    "allocate_sort_seq": "backend.services.timeline_seq_service.allocate_sort_seq",
     "get_activity_description": "backend.services.step8_subchain.get_activity_description",
     "read_for_prompt": "backend.services.step8_subchain.user_short_term_emotion_service.read_for_prompt",
 }
@@ -174,16 +206,14 @@ class TestStep8SubchainComplete:
 
         step5_output = _mock_step5_output()
         retrieval_result = _mock_retrieval_result()
-        query_rewrite_result = _mock_query_rewrite_result()
 
         mock_redis = AsyncMock()
         mock_redis.get = AsyncMock(return_value=None)
 
         with patch(COMMON_PATCHES["async_session_maker"], return_value=async_session_test()), \
              patch(COMMON_PATCHES["get_redis"], return_value=mock_redis), \
-             patch(COMMON_PATCHES["execute_query_rewrite"], return_value=query_rewrite_result), \
-             patch(COMMON_PATCHES["execute_multi_vector_retrieval"], return_value=retrieval_result), \
-             patch(COMMON_PATCHES["chat_with_step5_parse"], return_value=step5_output), \
+             patch(COMMON_PATCHES["execute_memory_retrieval"], return_value=retrieval_result), \
+             patch(COMMON_PATCHES["call_step8_model"], return_value=step5_output), \
              patch(COMMON_PATCHES["execute_step5_5"], return_value=None), \
              patch(COMMON_PATCHES["execute_step6"], return_value=None), \
              patch(COMMON_PATCHES["check_content"], return_value={"is_safe": True, "reason": ""}), \
@@ -197,7 +227,9 @@ class TestStep8SubchainComplete:
             from backend.services.step8_subchain import execute_step8_subchain
             result = await execute_step8_subchain(user_id=1, future_action="提醒用户看电影")
 
-        assert result is True
+            from backend.services.step8_subchain import drain_effects
+            await drain_effects()
+        assert result.terminal == "success"
 
         # 验证 agent_message 已写入
         async with async_session_test() as check_db:
@@ -224,22 +256,16 @@ class TestStep8Step15Fallback:
         await db_session.commit()
 
         # Step1.5 返回降级结果
-        fallback_qr = MagicMock()
-        fallback_qr.success = False
-        fallback_qr.output = None
-        fallback_qr.fallback_embedding = [0.1] * 1024
-
         step5_output = _mock_step5_output()
-        retrieval_result = _mock_retrieval_result()
+        retrieval_result = _mock_retrieval_result(fallback=True)
 
         mock_redis = AsyncMock()
         mock_redis.get = AsyncMock(return_value=None)
 
         with patch(COMMON_PATCHES["async_session_maker"], return_value=async_session_test()), \
              patch(COMMON_PATCHES["get_redis"], return_value=mock_redis), \
-             patch(COMMON_PATCHES["execute_query_rewrite"], return_value=fallback_qr) as mock_qr, \
-             patch(COMMON_PATCHES["execute_multi_vector_retrieval"], return_value=retrieval_result), \
-             patch(COMMON_PATCHES["chat_with_step5_parse"], return_value=step5_output), \
+             patch(COMMON_PATCHES["execute_memory_retrieval"], return_value=retrieval_result) as mock_qr, \
+             patch(COMMON_PATCHES["call_step8_model"], return_value=step5_output), \
              patch(COMMON_PATCHES["execute_step5_5"], return_value=None), \
              patch(COMMON_PATCHES["execute_step6"], return_value=None), \
              patch(COMMON_PATCHES["check_content"], return_value={"is_safe": True, "reason": ""}), \
@@ -253,9 +279,11 @@ class TestStep8Step15Fallback:
             from backend.services.step8_subchain import execute_step8_subchain
             result = await execute_step8_subchain(user_id=2, future_action="约好一起听歌")
 
-        assert result is True
+            from backend.services.step8_subchain import drain_effects
+            await drain_effects()
+        assert result.terminal == "success"
 
-        # 验证 execute_query_rewrite 使用 future_action 作为 rewrite_input（C31）
+        # 验证 execute_memory_retrieval 使用 future_action 作为 rewrite_input（C31）
         call_kwargs = mock_qr.call_args
         assert call_kwargs.kwargs["rewrite_input"] == "约好一起听歌"
         assert call_kwargs.kwargs["source"] == "step8"
@@ -297,7 +325,6 @@ class TestStep8DecayGating:
             future_action="提醒休息一下",
         )
         retrieval_result = _mock_retrieval_result()
-        query_rewrite_result = _mock_query_rewrite_result()
 
         mock_redis = AsyncMock()
         mock_redis.get = AsyncMock(return_value=None)
@@ -306,9 +333,8 @@ class TestStep8DecayGating:
 
         with patch(COMMON_PATCHES["async_session_maker"], return_value=async_session_test()), \
              patch(COMMON_PATCHES["get_redis"], return_value=mock_redis), \
-             patch(COMMON_PATCHES["execute_query_rewrite"], return_value=query_rewrite_result), \
-             patch(COMMON_PATCHES["execute_multi_vector_retrieval"], return_value=retrieval_result), \
-             patch(COMMON_PATCHES["chat_with_step5_parse"], return_value=step5_output), \
+             patch(COMMON_PATCHES["execute_memory_retrieval"], return_value=retrieval_result), \
+             patch(COMMON_PATCHES["call_step8_model"], return_value=step5_output), \
              patch(COMMON_PATCHES["execute_step5_5"], return_value=None), \
              patch(COMMON_PATCHES["execute_step6"], return_value=None), \
              patch(COMMON_PATCHES["check_content"], return_value={"is_safe": True, "reason": ""}), \
@@ -324,7 +350,9 @@ class TestStep8DecayGating:
             from backend.services.step8_subchain import execute_step8_subchain
             result = await execute_step8_subchain(user_id=4, future_action="提醒喝水")
 
-        assert result is True
+            from backend.services.step8_subchain import drain_effects
+            await drain_effects()
+        assert result.terminal == "success"
 
         # 验证 proactive_times +1 且 Future 槽已写入
         async with async_session_test() as check_db:
@@ -351,16 +379,14 @@ class TestStep8DecayGating:
             future_action="提醒跑步",
         )
         retrieval_result = _mock_retrieval_result()
-        query_rewrite_result = _mock_query_rewrite_result()
 
         mock_redis = AsyncMock()
         mock_redis.get = AsyncMock(return_value=None)
 
         with patch(COMMON_PATCHES["async_session_maker"], return_value=async_session_test()), \
              patch(COMMON_PATCHES["get_redis"], return_value=mock_redis), \
-             patch(COMMON_PATCHES["execute_query_rewrite"], return_value=query_rewrite_result), \
-             patch(COMMON_PATCHES["execute_multi_vector_retrieval"], return_value=retrieval_result), \
-             patch(COMMON_PATCHES["chat_with_step5_parse"], return_value=step5_output), \
+             patch(COMMON_PATCHES["execute_memory_retrieval"], return_value=retrieval_result), \
+             patch(COMMON_PATCHES["call_step8_model"], return_value=step5_output), \
              patch(COMMON_PATCHES["execute_step5_5"], return_value=None), \
              patch(COMMON_PATCHES["execute_step6"], return_value=None), \
              patch(COMMON_PATCHES["check_content"], return_value={"is_safe": True, "reason": ""}), \
@@ -375,7 +401,9 @@ class TestStep8DecayGating:
             from backend.services.step8_subchain import execute_step8_subchain
             result = await execute_step8_subchain(user_id=5, future_action="提醒运动")
 
-        assert result is True
+            from backend.services.step8_subchain import drain_effects
+            await drain_effects()
+        assert result.terminal == "success"
 
         # 验证 proactive_times +1 但 Future 槽未写入新值
         async with async_session_test() as check_db:
@@ -392,24 +420,24 @@ class TestStep8FutureActionEmpty:
 
     @pytest.mark.asyncio
     async def test_empty_future_action(self, db_session):
-        """future_action 为空时返回 False"""
+        """future_action 为空时无匹配预约"""
         from backend.services.step8_subchain import execute_step8_subchain
         result = await execute_step8_subchain(user_id=99, future_action="")
-        assert result is False
+        assert result.terminal == "superseded"
 
     @pytest.mark.asyncio
     async def test_none_future_action(self, db_session):
-        """future_action 为 None 时返回 False"""
+        """future_action 为 None 时无匹配预约"""
         from backend.services.step8_subchain import execute_step8_subchain
         result = await execute_step8_subchain(user_id=99, future_action=None)
-        assert result is False
+        assert result.terminal == "superseded"
 
     @pytest.mark.asyncio
     async def test_whitespace_future_action(self, db_session):
-        """future_action 为纯空白时返回 False"""
+        """future_action 为纯空白时无匹配预约"""
         from backend.services.step8_subchain import execute_step8_subchain
         result = await execute_step8_subchain(user_id=99, future_action="   ")
-        assert result is False
+        assert result.terminal == "superseded"
 
 
 class TestStep8Step5Failure:
@@ -417,7 +445,7 @@ class TestStep8Step5Failure:
 
     @pytest.mark.asyncio
     async def test_step5_failure_returns_false(self, db_session):
-        """Step5 失败时返回 False，不写 agent_message"""
+        """Step5 失败时返回 failed，不写 agent_message"""
         await _create_user(db_session, user_id=6)
         await _create_relationship(
             db_session, user_id=6, proactive_times=0,
@@ -428,7 +456,6 @@ class TestStep8Step5Failure:
 
         from backend.services.llm_service import Step5ParseError
 
-        query_rewrite_result = _mock_query_rewrite_result()
         retrieval_result = _mock_retrieval_result()
 
         mock_redis = AsyncMock()
@@ -436,16 +463,15 @@ class TestStep8Step5Failure:
 
         with patch(COMMON_PATCHES["async_session_maker"], return_value=async_session_test()), \
              patch(COMMON_PATCHES["get_redis"], return_value=mock_redis), \
-             patch(COMMON_PATCHES["execute_query_rewrite"], return_value=query_rewrite_result), \
-             patch(COMMON_PATCHES["execute_multi_vector_retrieval"], return_value=retrieval_result), \
-             patch(COMMON_PATCHES["chat_with_step5_parse"], side_effect=Step5ParseError("解析失败")), \
+             patch(COMMON_PATCHES["execute_memory_retrieval"], return_value=retrieval_result), \
+             patch(COMMON_PATCHES["call_step8_model"], side_effect=Step5ParseError("解析失败")), \
              patch(COMMON_PATCHES["get_activity_description"], return_value=""), \
              patch(COMMON_PATCHES["read_for_prompt"], return_value=None):
 
             from backend.services.step8_subchain import execute_step8_subchain
             result = await execute_step8_subchain(user_id=6, future_action="测试失败")
 
-        assert result is False
+        assert result.terminal == "failed"
 
         # 验证没有写入 agent_message
         async with async_session_test() as check_db:
@@ -471,16 +497,14 @@ class TestStep8ProactiveTimesLimit:
 
         step5_output = _mock_step5_output()
         retrieval_result = _mock_retrieval_result()
-        query_rewrite_result = _mock_query_rewrite_result()
 
         mock_redis = AsyncMock()
         mock_redis.get = AsyncMock(return_value=None)
 
         with patch(COMMON_PATCHES["async_session_maker"], return_value=async_session_test()), \
              patch(COMMON_PATCHES["get_redis"], return_value=mock_redis), \
-             patch(COMMON_PATCHES["execute_query_rewrite"], return_value=query_rewrite_result), \
-             patch(COMMON_PATCHES["execute_multi_vector_retrieval"], return_value=retrieval_result), \
-             patch(COMMON_PATCHES["chat_with_step5_parse"], return_value=step5_output), \
+             patch(COMMON_PATCHES["execute_memory_retrieval"], return_value=retrieval_result), \
+             patch(COMMON_PATCHES["call_step8_model"], return_value=step5_output), \
              patch(COMMON_PATCHES["execute_step5_5"], return_value=None), \
              patch(COMMON_PATCHES["execute_step6"], return_value=None), \
              patch(COMMON_PATCHES["check_content"], return_value={"is_safe": True, "reason": ""}), \
@@ -494,7 +518,9 @@ class TestStep8ProactiveTimesLimit:
             from backend.services.step8_subchain import execute_step8_subchain
             result = await execute_step8_subchain(user_id=7, future_action="上限测试")
 
-        assert result is True
+            from backend.services.step8_subchain import drain_effects
+            await drain_effects()
+        assert result.terminal == "success"
 
         async with async_session_test() as check_db:
             stmt = select(Relationship).where(Relationship.user_id == 7)

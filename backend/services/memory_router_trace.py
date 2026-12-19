@@ -149,6 +149,8 @@ class ChatTrace:
         self.data["deadline_remaining_at_router_ms"] = self.data["deadline_remaining_ms"]
         if getattr(shared, "voice_plan", None):
             self.data["voice_budget"] = shared.voice_plan.audit()
+        if getattr(raw, "voice_template", None):
+            self.data["step5_template"] = raw.voice_template.audit()
         await self.save("routed",complete=False)
 
     async def assembled(self, result, retrieval):
@@ -173,6 +175,9 @@ class ChatTrace:
                  "observed_calls_to_stage":dict(self.observed.counts),
                  "provider_usage":list(self.observed.usage) or None,
                  "usage_status":"reported" if self.observed.usage else "not_provided"}
+        if getattr(self.raw, "voice_template", None) and getattr(handle, "reply_version", None):
+            trace["step5_at_claim"] = {"version":handle.reply_version[1],
+                                       "environment_model":self.raw.config.reply_model}
         try:
             # Bound optional SQL work and leave the original commit reserve alone.
             timeout = min(.25,remaining - 5)
