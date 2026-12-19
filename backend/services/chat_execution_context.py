@@ -122,6 +122,7 @@ class SharedHistory:
     rendered_tokens: int
     first_message_time: datetime | None
     last_message_time: datetime | None
+    ordinary_chat: bool = False
 
 
 @dataclass(frozen=True)
@@ -273,7 +274,7 @@ async def _freeze(raw, counter):
     messages = [m for r in selected for m in r.messages]
     history = SharedHistory(selected, text, tuple(m.id for m in messages), hashlib.sha256(text.encode()).hexdigest(),
                             counts[i], local_time(messages[0].created_at) if messages else None,
-                            local_time(messages[-1].created_at) if messages else None)
+                            local_time(messages[-1].created_at) if messages else None, raw.voice is not None)
     modules = with_history(i, text)
     background = {k: modules[k] for k in ("persona","relationship","emotion","time_activity","user_nickname") if modules[k]}
     plan = VoicePlan(raw.voice, tuple(messages), dropped, closed) if raw.voice else None

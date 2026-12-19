@@ -362,8 +362,6 @@ async def _run_owned_bundle(handle) -> None:
             current_messages = tuple(row.content for row in pack_rows)
             bundled = "\n".join(current_messages)
 
-            # Step6 原窗口。普通聊天 Step5.5 仅使用已完成的历史。
-            recent_10 = (await _get_recent_conversations(user_id, db=db, limit=20))[-10:]
             await db.commit()
             if not await life.renew(handle,remote=True):
                 raise life.LostOwnership()
@@ -412,6 +410,11 @@ async def _run_owned_bundle(handle) -> None:
             # ── §2.9.3 CP1 消费点 3：Step6 入参快照，对 Step5 原始 messages 执行合并 ──
             # R-BND-05：Step6 仅吃 Step5 原始产出，不使用 Step5.5 输出
             step6_messages = merge_messages_if_exceed(step5_result.messages)
+            from backend.services import chat_step6
+            from backend.services.chat_voice_history import read_only_history
+            plan = prepared[0].voice_plan if decision else None
+            material = chat_step6.freeze(handle.generation_id, pack_rows, plan)
+            recent_10 = read_only_history(plan, decision.targets) if decision else ()
 
             # ── Step5.5 响应润色（§2.7.1 双门闩 OR 触发）──
             # STEP-018：从 round_context 取关系等级名称，与 Step3/Step6 共用同一份
@@ -504,6 +507,7 @@ async def _run_owned_bundle(handle) -> None:
                         character_purpose=round_context.get("character_purpose"),
                         character_attitude=round_context.get("character_attitude"),
                         recent_conversations=_recent_conv_snapshot,
+                        chat_material=material,
                         future_time_natural=step5_result.future.time_natural,
                         future_action=step5_result.future.action,
                     )

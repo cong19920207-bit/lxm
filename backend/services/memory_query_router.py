@@ -47,7 +47,11 @@ def parse_decision(text):
 def _router_data(context):
     inputs = [*context.visible_background.values(), context.history.rendered_text,
               "【当前消息】\n" + json.dumps(context.current_input, ensure_ascii=False)]
-    return "\n\n".join(filter(None,["【任务说明】\n" + context.raw.config.router.prompt,*inputs]))
+    task = context.raw.config.router.prompt
+    if getattr(context.history, "ordinary_chat", False):
+        from backend.services.chat_step6 import QUERY_RULES
+        task += "\n" + QUERY_RULES
+    return "\n\n".join(filter(None,["【任务说明】\n" + task,*inputs]))
 
 
 def render_router_input(context):

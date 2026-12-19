@@ -270,6 +270,9 @@ def _build_step1_5_prompt(
     )
 
     # Few-shot 示例（含多条连发综合理解示例）
+    if source == "main" and getattr(shared_history, "ordinary_chat", False):
+        from backend.services.chat_step6 import QUERY_RULES
+        parts.append(QUERY_RULES)
     if shared_history is not None:
         parts.append("系统固定当前等级和行为定义按已提供的值使用；缺少也不通过记忆补齐。"
                      "关系变化事件、过去态度、共同计划等历史事实可按需要查询。")

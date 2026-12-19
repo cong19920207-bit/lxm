@@ -63,4 +63,14 @@ async def test_ordinary_generation_commits_happy_speech_once_and_gives_step6_ori
     assert tuple(m.content for m in writer.await_args.args[0].step6_messages)==SOURCES
     expected=SimpleNamespace(handle=h,arrangement=SimpleNamespace(items=[SimpleNamespace(content=s) for s in bodies]))
     await check(case,expected,["voice","text","text"])
+    snap = writer.await_args.args[0]
+    assert snap.chat_material.generation_id == h.generation_id
+    assert [m.body for m in snap.chat_material.current] == [snap.user_input] == ["我面试过了"]
+    assert bodies[0] not in snap.chat_material.render(list(SOURCES))
+    from backend.services.chat_completed_history import read_completed_history
+    async with case[0]() as db:
+        attempt = await db.get(ChatGroupAttempt, h.generation_id)
+        history = await read_completed_history(db, 1)
+    assert attempt.delivery["input"]["members"][0]["id"] == snap.chat_material.current[0].message_id
+    assert [m.content for m in history.rounds[-1].messages if m.role=="assistant"] == list(bodies)
     controls.assert_not_awaited()

@@ -386,6 +386,7 @@ def _assemble_step6_prompt(
     history_text: str,
     user_input: str,
     ai_reply_text: str,
+    chat_input: str | None = None,
 ) -> str:
     """
     按固定顺序拼装 Step6 Prompt：
@@ -400,6 +401,7 @@ def _assemble_step6_prompt(
         for idx, name in enumerate(_ALL_FIELD_NAMES, 1)
     )
 
+    conversation = chat_input if chat_input is not None else f"用户：{user_input}\n林小梦：{ai_reply_text}"
     prompt = (
         "【系统指令】\n"
         f"{config['system_instruction']}\n"
@@ -425,8 +427,7 @@ def _assemble_step6_prompt(
         f"{history_text}\n"
         "\n"
         "【本轮完整对话】\n"
-        f"用户：{user_input}\n"
-        f"林小梦：{ai_reply_text}\n"
+        f"{conversation}\n"
         "\n"
         "【任务】\n"
         "基于以上内容，提取并输出以下 11 个字段的 JSON：\n"
@@ -454,6 +455,7 @@ async def build_step6_prompt(
     recent_conversations: list,
     step5_messages: list[MessageItem],
     user_input: str,
+    chat_material=None,
 ) -> str:
     """
     拼装 Step6 记忆总结 LLM Prompt（异步，热配置）。
@@ -476,11 +478,15 @@ async def build_step6_prompt(
         user_input: 本轮用户输入原文
     """
     # 读取热配置 + 三级回退（Redis→DB 由 get_active_config 完成，DEFAULT 本函数兜底）
-    try:
-        config = await admin_config_service.get_active_config(STEP6_PROMPT_CONFIG_KEY)
-    except Exception as e:
-        logger.error("Step6 Prompt 读取热配置失败，回退 DEFAULT: %s", str(e))
-        config = None
+    if chat_material is not None:
+        from backend.services.chat_step6 import defaults
+        config = defaults()
+    else:
+        try:
+            config = await admin_config_service.get_active_config(STEP6_PROMPT_CONFIG_KEY)
+        except Exception as e:
+            logger.error("Step6 Prompt 读取热配置失败，回退 DEFAULT: %s", str(e))
+            config = None
 
     if not _is_valid_step6_config(config):
         config = STEP6_PROMPT_DEFAULT
@@ -494,6 +500,8 @@ async def build_step6_prompt(
         role_label = "用户" if conv.role == "user" else "林小梦"
         history_lines.append(f"{role_label}：{conv.content}")
     history_text = "\n".join(history_lines) if history_lines else "暂无历史对话"
+    if chat_material is not None:
+        history_text = json.dumps([{"role": c.role, "content": c.content} for c in recent_conversations], ensure_ascii=False)
 
     # 本轮 AI 回复合并（Step5 messages 的 content 拼接）
     ai_reply_parts = [m.content for m in step5_messages if m.content]
@@ -521,6 +529,7 @@ async def build_step6_prompt(
         history_text=history_text,
         user_input=user_input,
         ai_reply_text=ai_reply_text,
+        chat_input=chat_material.render(ai_reply_parts) if chat_material is not None else None,
     )
 
 

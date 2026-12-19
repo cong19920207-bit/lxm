@@ -147,7 +147,7 @@ class TurnVoice:
         return "\n".join(["【分句线索】仅为推测，优先原话和上下文。勿凭语速音量推断情绪、处境或意愿。", *parts])
 
     def references(self):
-        return "本轮各条按顺序的消息 ID 和原文长度（码点）：" + "、".join(
+        return "姓名、日期或关键否定不清时先澄清，口述和文字更正同等有效。本轮各条按顺序的消息 ID 和原文长度（码点）：" + "、".join(
             f"{m.id}（{len(m.body)}）" for m in self.inputs)
 
 

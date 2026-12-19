@@ -260,6 +260,14 @@ async def authorize(sessions, handle, plan, checked, *, safe, account_zone=None,
             restricted=listening.restricted,safe=safe,budget_closed=plan.budget_closed,
             action_failed=evidence["outcome"]=="unconfirmed")
         save_permission(attempt,checked,request,targets,permission,listening=listening,evidence=evidence)
+        members = await db.execute(select(ChatGenerationMessage.conversation_id,ChatGenerationMessage.ordinal,
+                                           ChatGenerationMessage.in_prompt,ConversationLog.sort_seq)
+            .join(ConversationLog,ConversationLog.id==ChatGenerationMessage.conversation_id)
+            .where(ChatGenerationMessage.generation_id==gid,ChatGenerationMessage.user_id==uid,
+                   ConversationLog.user_id==uid).order_by(ChatGenerationMessage.ordinal))
+        attempt.delivery = {**attempt.delivery, "input": {**plan.audit(), "members": [
+            dict(id=mid, ordinal=n, included=bool(included), sort_seq=str(seq))
+            for mid,n,included,seq in members]}}
         await db.flush()
         if not life.owns(state,gen,handle,await life.db_now(db)):
             raise life.LostOwnership()

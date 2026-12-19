@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from backend.services.chat_step6 import Material
     from backend.services.future_lifecycle import Slot
 
 from sqlalchemy import select
@@ -59,6 +60,7 @@ class Step6Snapshot:
     future_time_natural: str = "无"
     future_action: str = "无"
     future_clear_slot: Optional["Slot"] = None  # Step8 captured identity; main chain remains unconditional.
+    chat_material: Optional["Material"] = field(default=None, repr=False)
 
 
 @dataclass
@@ -131,6 +133,7 @@ async def _step6_pipeline(snapshot: Step6Snapshot, *, writer=None) -> dict:
         recent_conversations=conv_proxies,
         step5_messages=snapshot.step6_messages,
         user_input=snapshot.user_input,
+        **({"chat_material": snapshot.chat_material} if snapshot.chat_material is not None else {}),
     )
 
     # 3. 调用 LLM（非流式，timeout=_STEP6_LLM_TIMEOUT_SEC，默认 45s）
