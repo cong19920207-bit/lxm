@@ -84,11 +84,25 @@
       html += '<div style="margin-bottom:12px;border-left:2px solid #1890ff;padding-left:12px">';
       html += '<strong>V' + row.version + '</strong> ';
       html += row.is_active ? '<span class="tag tag-blue">生效</span>' : '';
-      html += '<div style="font-size:13px;color:#888">' + (row.updated_by || '-') + '</div>';
+      if (!row.is_active && ['super_admin','ai_trainer'].includes(getAdminRole()) && Number.isInteger(row.version)) {
+        html += '<button type="button" data-write-action class="btn btn-default btn-sm" data-restore="' +
+          row.version + '">回滚至此版本</button>';
+      }
+      html += '<div style="font-size:13px;color:#888">' + escapeAdminHtml(row.updated_by || '-') + '</div>';
       html += '</div>';
     });
     html += '</div>';
     box.innerHTML = html;
+    box.querySelectorAll('[data-restore]').forEach(function (button) {
+      button.onclick = function () {
+        var version = Number(button.dataset.restore);
+        showConfirmInput('回滚文字润色开关至 V' + version, '输入 CONFIRM 发布为新版本，当前草稿将被替换', '确认回滚', async function () {
+          var result = await adminRequest('POST', '/api/admin/prompt/step5-5-switch/rollback',
+            { version: version, confirm_text: 'CONFIRM' });
+          if (result && result.code === 0) { await load(); await loadHist(); showToast('回滚成功', 'success'); }
+        });
+      };
+    });
   }
   document.getElementById('btn-save').onclick = async function () {
     var en = document.getElementById('sw-enabled').checked;

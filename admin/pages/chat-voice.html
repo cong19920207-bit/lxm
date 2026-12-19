@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>聊天语音消息 · 林小梦管理后台</title>
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
+  <link rel="stylesheet" href="/admin/static/css/chat-voice.css">
+  <link rel="stylesheet" href="/admin/static/css/chat-voice-listen.css">
+</head>
+<body>
+<div id="sidebar-mount"></div>
+<div class="admin-content">
+  <div id="header-mount"></div>
+  <main id="cv">
+    <div class="cv-bar">
+      <nav aria-label="聊天语音消息">
+        <button class="cv-tab" aria-pressed="true" data-pane="config">功能配置</button>
+        <button class="cv-tab" aria-pressed="false" data-pane="service">服务与音色</button>
+      </nav>
+      <span id="summary"></span><button class="btn btn-default" id="refresh">重新读取</button>
+    </div>
+    <p id="message" role="status" aria-live="polite">正在读取配置…</p>
+    <div id="config"></div>
+    <div id="service" hidden></div>
+  </main>
+</div>
+<script src="/admin/static/js/admin-api.js?v=chat-voice-1"></script>
+<script src="/admin/static/js/chat-voice-listen.js"></script>
+<script src="/admin/static/js/chat-voice-service.js"></script>
+<script src="/admin/static/js/chat-voice.js"></script>
+</body></html>

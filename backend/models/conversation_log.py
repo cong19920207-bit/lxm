@@ -3,11 +3,12 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
+from backend.models.memory_control import ascii_string
 
 
 class ConversationLog(Base):
@@ -17,6 +18,8 @@ class ConversationLog(Base):
 
     __table_args__ = (
         UniqueConstraint('user_id', 'id', name='uq_conversation_user_id'),
+        Index('uq_conversation_voice_owner', 'user_id', 'id', 'role', 'message_type', unique=True),
+        CheckConstraint("message_type IN ('text','voice')", name='ck_conversation_message_type'),
         Index('ix_conversation_reply_unread', 'user_id', 'reply_is_read', 'sort_seq'),
     )
 
@@ -24,6 +27,7 @@ class ConversationLog(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # user / assistant
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    message_type: Mapped[str] = mapped_column(ascii_string(8), default="text", server_default="text")
     # New H5 and Open replies share this flag. Older NULL replies read as seen; user rows keep NULL.
     reply_is_read: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 

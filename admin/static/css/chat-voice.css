@@ -1,0 +1,36 @@
+#header-mount .admin-header { margin-left:0; }
+#cv { max-width: 1400px; width: 100%; margin: auto; line-height: 1.65; font-size: 14px; }
+#cv [hidden] { display: none !important; }
+#cv section, #cv .cv-bar { background: #fff; border-radius: 8px; margin-bottom: 16px; padding: 18px 22px; }
+#cv .cv-bar, #cv .cv-actions, #cv .cv-flex { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+#cv .cv-bar { padding-block: 0; }
+#cv nav { display: flex; gap: 22px; margin-right: auto; }
+#cv .cv-tab { padding: 16px 0; font-size: 15px; border: none; cursor: pointer; border-bottom: 3px solid transparent; background: #fff; }
+#cv .cv-tab[aria-pressed=true] { border-color: #1677d8; color: #1167bb; font-weight: 600; }
+#cv h2 { font-size: 16px; margin-bottom: 8px; }
+#cv p, #cv small { color: #596579; margin-bottom: 8px; }
+#cv small { display:block; font-size: 13px; }
+#cv .warn, #cv #message.warn { color: #b44614; }
+#cv #message:empty { display:none; }
+#cv .grid { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+#cv .scroll { overflow-x:auto; }
+#cv table { width:100%; border-collapse: collapse; font-size: 14px; }
+#cv th, #cv td { text-align:left; padding: 12px; border-bottom:1px solid #e9edf3; }
+#cv th { background: #f5f8fb; font-weight: 500; }
+#cv td:first-child { min-width: 145px; }
+#cv td { overflow-wrap: anywhere; }
+#cv select, #cv input:not([type=checkbox]) { max-width:100%; border:1px solid #ccd4de; border-radius:5px; background:white; color:#28384c; padding:7px; font:inherit; }
+#cv input[type=checkbox] { margin-right: 5px; }
+#cv label { display:inline-flex; align-items:center; gap:6px; }
+#cv .cv-actions { margin-top: 14px; }
+#cv button:disabled { opacity:.5; cursor: not-allowed; }
+#cv .muted { color:#65768b; font-size:13px; }
+#cv .ok { color:#117463; }
+#cv a { color:#1167bb; }
+#cv .flag { display:inline-block; background:#edf4fc; color:#155da5; border-radius:4px; padding:1px 7px; }
+@media(max-width: 980px) {
+  #cv { padding: 12px; }
+  #cv .grid { grid-template-columns: minmax(0, 1fr); gap:12px; }
+  #cv section { padding:14px; }
+  #cv td { min-width:170px; }
+}

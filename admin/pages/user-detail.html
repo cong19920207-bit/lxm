@@ -815,7 +815,18 @@ function buildConversationsHtml(list) {
       html += '    <div class="conv-delivery" style="font-size:12px;color:var(--text-secondary);margin-bottom:4px">' +
         esc(convDeliveryLabel(item)) + (item.state_revision != null ? ' · 修订 ' + esc(String(item.state_revision)) : '') + '</div>';
     }
-    html += '    <div class="conv-bubble">' + esc(item.content) + '</div>';
+    if (item.message_type === 'voice') {
+      var available = item.voice_status === 'available';
+      var duration = item.duration_ms ? ' · ' + (item.duration_ms / 1000).toFixed(2) + ' 秒' : '';
+      var status = available ? '可查看' : (item.voice_status === 'revoked' ? '已撤销' : '资源缺失');
+      html += '<div class="conv-bubble">语音' + duration + ' · ' + status;
+      if (item.round_id) html += '<div>轮次 ' + esc(item.round_id) + '</div>';
+      if (available) html += '<details><summary>' + (isUser ? '查看转写' : '查看合成稿') +
+        '</summary>' + esc(item.content || '') + '</details>';
+      html += '</div>';
+    } else {
+      html += '    <div class="conv-bubble">' + esc(item.content) + '</div>';
+    }
     html += '    <div class="conv-time">' + formatDateTime(item.created_at) + '</div>';
     if (isUser && item.emotion_label) {
       html += '    <span class="conv-emotion-tag">' + esc(item.emotion_label) + '</span>';

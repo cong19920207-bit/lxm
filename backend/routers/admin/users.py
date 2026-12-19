@@ -17,6 +17,7 @@ from backend.database import get_db
 from backend.models.admin_user import AdminUser
 from backend.models.agent_message import AgentMessage
 from backend.models.conversation_log import ConversationLog
+from backend.models.chat_voice import ChatVoiceMessage
 from backend.models.emotion_log import EmotionLog
 from backend.models.relationship import Relationship
 from backend.models.user import User
@@ -337,6 +338,16 @@ async def get_user_conversations(
         for row in agent_q.scalars():
             agent_by_id[row.id] = row
 
+    # 对话权限仅包含文字和状态。连服务端查询也不读取音频定位字段。
+    voice_ids = [m.id for m in conv_by_id.values() if m.message_type == "voice"]
+    media = {}
+    if voice_ids:
+        meta = await db.execute(select(ChatVoiceMessage.conversation_id, ChatVoiceMessage.role,
+                                       ChatVoiceMessage.availability, ChatVoiceMessage.duration_ms)
+                                .where(ChatVoiceMessage.user_id == user_id,
+                                       ChatVoiceMessage.conversation_id.in_(voice_ids)))
+        media = {(m.conversation_id, m.role): m for m in meta}
+
     from backend.services.chat_lifecycle import project_chat_message_states
     state_projection=await project_chat_message_states(user_id,
         [(r.message_source,r.id) for r in page_rows],db)
@@ -346,6 +357,8 @@ async def get_user_conversations(
             row = conv_by_id.get(pr.id)
             if row is None:
                 continue
+            voice = media.get((row.id, row.role))
+            visible = row.message_type == "text" or (voice and voice.availability == "available")
             if row.role == "assistant":
                 delivery_status = None
                 skipped_in_prompt = None
@@ -358,9 +371,13 @@ async def get_user_conversations(
                     "id": row.id,
                     "message_source": "conversation",
                     "role": row.role,
-                    "content": row.content,
-                    "emotion_label": row.emotion_label if row.role == "user" else None,
-                    "emotion_confidence": row.emotion_confidence if row.role == "user" else None,
+                    "message_type": row.message_type,
+                    "round_id": row.round_id,
+                    "voice_status": (voice.availability if voice else "missing") if row.message_type == "voice" else None,
+                    "duration_ms": voice.duration_ms if voice else None,
+                    "content": row.content if visible else None,
+                    "emotion_label": row.emotion_label if visible and row.role == "user" else None,
+                    "emotion_confidence": row.emotion_confidence if visible and row.role == "user" else None,
                     "persona_risk_flag": row.persona_risk_flag,
                     "created_at": row.created_at.isoformat() if row.created_at else None,
                     "sort_seq": row.sort_seq,
@@ -378,6 +395,7 @@ async def get_user_conversations(
                 {
                     "id": am.id,
                     "message_source": "agent",
+                    "message_type": "text",
                     "role": "assistant",
                     "content": am.content,
                     "emotion_label": None,

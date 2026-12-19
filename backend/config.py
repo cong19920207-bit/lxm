@@ -268,3 +268,17 @@ def get_open_api_pepper() -> str:
 def validate_open_api_pepper_on_startup() -> None:
     """应用启动时校验 OPEN_API_PEPPER（N1 / V2）。"""
     get_open_api_pepper()
+
+
+def get_chat_voice_credentials(reference: str) -> tuple[str, str] | None:
+    """仅解析服务器白名单内的豆包应用引用。未选用时不回落到通话凭据。"""
+    prefix = {
+        "chat_asr": "DOUBAO_CHAT_ASR",
+        "chat_tts": "DOUBAO_CHAT_TTS",
+        "doubao_s2s": "DOUBAO_S2S",
+    }.get(reference)
+    if not prefix:
+        return None
+    app_id = os.getenv(prefix + "_APP_ID", "").strip()
+    access = os.getenv(prefix + "_ACCESS_KEY", "").strip()
+    return (app_id, access) if app_id and access else None

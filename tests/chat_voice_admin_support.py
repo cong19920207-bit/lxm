@@ -1,0 +1,98 @@
+"""隔离内存库，浏览器通过本地管道调用同一个 FastAPI 测试实例。"""
+import asyncio
+from contextlib import asynccontextmanager
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from fastapi import FastAPI, Request
+import httpx
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from backend.constants.realtime_voice_config import VOICE_CALL_CONFIG_KEY, get_default_voice_call_config
+from backend.database import Base, get_db
+from backend.models import User, ConversationLog, ChatVoiceMessage
+from backend.models.admin_operation_log import AdminOperationLog
+from backend.models.admin_user import AdminUser
+from backend.models.agent_message import AgentMessage
+from backend.models.chat_lifecycle import ChatGeneration, ChatMessageState
+from backend.routers.admin import chat_voice, users, prompt_mgmt
+from backend.services import chat_voice_admin as svc
+from backend.utils.admin_auth import get_current_admin
+from tests.chat_voice_support import isolated_db
+from tests.chat_voice_trial_fakes import trial_fakes
+from tests.test_chat_voice_capabilities import PERSONA, PERSONA_HASH, row
+
+
+@asynccontextmanager
+async def admin_app(*, mysql=False, auth=False):
+    async with isolated_db(mysql=mysql) as engine:
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
+                x.__table__ for x in (User, ConversationLog, ChatVoiceMessage, svc.AdminConfig, AdminOperationLog,
+                                      AgentMessage, ChatGeneration, ChatMessageState, AdminUser)]))
+        maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+        voice = get_default_voice_call_config(dict(config_key="persona", version=2, content_sha256=PERSONA_HASH))
+        voice["voice"].update(voice_id="S_synthetic", voice_version="test", speech_rate=10)
+        async with maker.begin() as db:
+            db.add_all([row("persona", 2, PERSONA), row(VOICE_CALL_CONFIG_KEY, 6, voice),
+                        row("step5_5_enabled", 1, '{"enabled":true}'),
+                        User(id=1, username="one", password_hash="test"),
+                        User(id=2, username="two", password_hash="test", is_banned=True)])
+        async def connection():
+            async with maker() as db:
+                yield db
+                await db.commit()
+
+        async def identity(request: Request):
+            role = request.headers.get("authorization", "").removeprefix("Bearer ")
+            return SimpleNamespace(role=role, username=role, id=1 if role=="super_admin" else 2, is_active=True)
+
+        app = FastAPI()
+        app.include_router(chat_voice.router, prefix="/api/admin/chat-voice")
+        app.include_router(users.router, prefix="/api/admin")
+        app.include_router(prompt_mgmt.router, prefix="/api/admin")
+        if not auth:
+            app.dependency_overrides[get_current_admin] = identity
+        app.dependency_overrides[get_db] = connection
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+            yield client, maker
+
+
+async def provide_proofs(maker, *, terminals=svc.TERMINALS):
+    async with maker.begin() as db:
+        pub = (await svc.state(db)).candidate
+        a, b = [svc.service_key(pub, side) for side in svc.SIDES]
+        await svc.record(db, a, {"passed": True}, "fixture")
+        await svc.record(db, b, {"standard": True, "styles":{"gentle":True}}, "fixture")
+        for t in terminals:
+            await svc.record(db, "chat_voice_terminal_test_"+t,
+                             dict(recording=a, reply=b, private_recording=True), "fixture")
+
+
+async def bridge():
+    os.environ.update(MEMORY_RUNTIME_ENVIRONMENT_ID="", CHAT_VOICE_ENV="test")
+    for name in ("ASR", "TTS"):
+        os.environ["DOUBAO_CHAT_"+name+"_APP_ID"] = "test"
+        os.environ["DOUBAO_CHAT_"+name+"_ACCESS_KEY"] = "test-credential"
+    async with admin_app() as (client, maker):
+        await provide_proofs(maker, terminals=["desktop_chrome"])
+        for line in sys.stdin:
+            req = json.loads(line)
+            if req["path"].startswith("/admin/"):
+                base = Path("admin").resolve()
+                path = (base / req["path"][7:]).resolve()
+                assert path.is_relative_to(base) and path.suffix in (".js", ".html", ".css")
+                response = dict(status=200, body=path.read_text())
+            else:
+                r = await client.request(req["method"], req["path"], content=req["body"],
+                                         headers={"Authorization": req["auth"], "Content-Type":"application/json"})
+                response = dict(status=r.status_code, body=r.text)
+            print("BRIDGE" + json.dumps(response), flush=True)
+
+
+if __name__ == "__main__":
+    with trial_fakes():
+        asyncio.run(bridge())

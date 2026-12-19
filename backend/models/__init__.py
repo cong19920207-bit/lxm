@@ -15,6 +15,7 @@ from backend.models.agent_message import AgentMessage, TriggerType
 from backend.models.future_consumption import FutureConsumption
 from backend.models.ai_diary import AiDiary
 from backend.models.conversation_log import ConversationLog
+from backend.models.chat_voice import ChatVoiceListening, ChatVoiceMessage
 from backend.models.emotion_log import EmotionLog
 from backend.models.entry_copy import EntryCopyGroup
 from backend.models.feed_comment import FeedComment
@@ -59,6 +60,8 @@ __all__ = [
     "UserApiKey",
     "UserShortTermEmotion",
     "ConversationLog",
+    "ChatVoiceMessage",
+    "ChatVoiceListening",
     "Memory",
     "EmotionLog",
     "EntryCopyGroup",

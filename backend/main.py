@@ -205,6 +205,7 @@ from backend.routers.admin import feed_comment_mgmt as admin_feed_comment  # noq
 from backend.routers.admin import agent_aware_mgmt as admin_agent_aware  # noqa: E402
 from backend.routers.admin import life_config_mgmt as admin_life_config  # noqa: E402
 from backend.routers.admin import voice_config as admin_voice_config  # noqa: E402
+from backend.routers.admin import chat_voice as admin_chat_voice
 from backend.routers.admin import bgm as admin_bgm
 from backend.routers.admin import entry_copy as admin_entry_copy
 
@@ -265,6 +266,7 @@ app.include_router(admin_agent_aware.router,
     prefix="/api/admin", tags=["admin-agent-aware"])
 app.include_router(admin_life_config.router,
     prefix="/api/admin", tags=["admin-life-config"])
+app.include_router(admin_chat_voice.router, prefix="/api/admin/chat-voice", tags=["管理后台-聊天语音消息"])
 app.include_router(admin_voice_config.router,
     prefix="/api/admin/voice", tags=["admin-voice-config"])
 from backend.routers.admin import voice_prompt_view

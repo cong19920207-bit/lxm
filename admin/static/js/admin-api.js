@@ -544,6 +544,7 @@ var VOICE_CALL_MENU = {
 Object.keys(VOICE_CALL_MENU).forEach(function(role) {
   VOICE_CALL_MENU[role].unshift({key:'voice-master-switch',label:'🔘 总开关',href:'voice-master-switch.html',readonly:!['super_admin','tech_ops'].includes(role)});
   VOICE_CALL_MENU[role].push({key:'voice-metrics',label:'📊 通话指标',href:'voice-metrics.html',readonly:true});
+  VOICE_CALL_MENU[role].push({key:'chat-voice',label:'🎙️ 聊天语音消息',href:'chat-voice.html',readonly:!['super_admin','tech_ops'].includes(role)});
 });
 
 ['super_admin', 'ai_trainer', 'observer'].forEach(function(role) {
@@ -635,18 +636,19 @@ function isChatPromptKey(activeKey) {
 }
 
 function isVoiceCallKey(activeKey) {
+  if (activeKey === 'chat-voice') return true;
   if (activeKey === 'voice-prompts') return true;
   return activeKey === 'voice-master-switch' || activeKey === 'voice-metrics' || activeKey === 'voice-config' || activeKey === 'voice-ops' || activeKey === 'voice-crisis' || activeKey === 'voice-calls' || activeKey === 'voice-jobs';
 }
 
-/** 渲染「语音通话」可折叠一级分组；Phase A 当前只有语音设置。 */
+/** 共用语音管理分组，保留原通话入口。 */
 function renderVoiceCallGroupHtml(activeKey, voiceMenus) {
   if (!voiceMenus || voiceMenus.length === 0) return '';
   var expanded = isVoiceCallKey(activeKey) ? ' expanded' : '';
   var html = '<div class="menu-group' + expanded + '">';
   html +=
     '<div class="menu-group-title" onclick="toggleVoiceCallMenu(this)">' +
-      '<span class="menu-group-label">☎️ 语音通话</span>' +
+      '<span class="menu-group-label" aria-label="语音管理">☎️ 语音通话与消息</span>' +
       '<span class="menu-group-arrow"></span>' +
     '</div>';
   html += '<div class="menu-group-body">';

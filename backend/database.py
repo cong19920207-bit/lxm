@@ -76,6 +76,8 @@ async def create_all_tables() -> None:
     managed_tables = VISITOR_TABLE_NAMES | FEED_VIDEO_TABLE_NAMES | UPLOAD_TABLE_NAMES | VOICE_TABLE_NAMES | memory_tables | CHAT_LIFECYCLE_TABLE_NAMES | BGM_TABLE_NAMES | PET_TABLE_NAMES
     managed_tables |= STAR_PRIVATE_TABLES | STAR_PUBLIC_TABLES | TRACE_TABLES
     managed_tables.add(backend.models.EntryCopyGroup.__tablename__)
+    chat_voice_tables = {backend.models.ChatVoiceMessage.__tablename__, backend.models.ChatVoiceListening.__tablename__}
+    managed_tables |= chat_voice_tables
 
     runtime_tables = [
         table
@@ -137,6 +139,11 @@ async def create_all_tables() -> None:
         missing_chat = await conn.run_sync(lambda c: sorted(CHAT_LIFECYCLE_TABLE_NAMES - set(inspect(c).get_table_names())))
         if missing_chat:
             raise RuntimeError("文字生命周期迁移未完成，请执行 Alembic upgrade head: " + ", ".join(missing_chat))
+        missing_voice = await conn.run_sync(lambda c: chat_voice_tables - set(inspect(c).get_table_names()))
+        if missing_voice or not await conn.run_sync(
+            lambda c: any(col["name"] == "message_type" for col in inspect(c).get_columns("conversation_log"))
+        ):
+            raise RuntimeError("聊天语音迁移未完成，请执行 Alembic upgrade head")
 
     from backend.schema_timeline import ensure_timeline_sort_seq_ddl
     from backend.services.timeline_backfill_service import backfill_sort_seq_if_needed
