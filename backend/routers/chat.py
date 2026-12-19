@@ -369,7 +369,13 @@ async def _run_owned_bundle(handle) -> None:
             _persona_text = raw_context.persona.text
             prepared = await build_main_prompt(handle,raw_context=raw_context)
             await check_chat_owner(handle)
-            step5_result=await call_main_model(prepared,handle.owner)
+            from backend.services.chat_voice_reply import Checked
+            output = await call_main_model(prepared,handle.owner)
+            checked = output if isinstance(output,Checked) else None
+            step5_result = checked.business if checked else output
+            if step5_result is None:
+                await life.fail(handle,'llm_failed')
+                return
             # ── §9.1 内容安全：inner_monologue 检测（违规仅日志+替换空串，不拦截）──
             step5_result.inner_monologue = await _check_inner_monologue_safety(
                 step5_result.inner_monologue, user_id

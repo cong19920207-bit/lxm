@@ -149,4 +149,11 @@ async def _prepare_main_prompt(handle, context, trace):
 async def call_main_model(prepared,owner):
     result,guard,client,deadline=prepared
     response=await client.send(result,guard=guard,owner_id=owner,deadline=deadline)
-    return parse_step5_output(response['choices'][0]['message']['content'])
+    message = response['choices'][0]['message']
+    if getattr(result, "voice_plan", None):
+        from backend.services.chat_voice_reply import inspect_reply
+        checked = inspect_reply(message.get("content"))
+        if any(message.get(k) for k in ("tool_calls","function_call","audio")):
+            checked = replace(checked, issues=(*checked.issues,"unauthorized"))
+        return checked
+    return parse_step5_output(message['content'])

@@ -25,3 +25,4 @@ class ChatGroupAttempt(Base):
     closed_by_generation_id: Mapped[str | None] = mapped_column(UUID)
     requirement: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     playback: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    delivery: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
