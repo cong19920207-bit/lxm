@@ -336,6 +336,8 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
                     return 'failed'
             elif any((msg.get("type","text") if isinstance(msg,dict) else msg.type)!="text" for msg in messages):
                 raise ValueError("unverified_media")
+            from backend.services.chat_step6_window import capture
+            await capture(db, gen, gm)
             seqs=await allocate_sort_seq(handle.user_id,len(messages),db)
             replies=[]
             for seq,msg in zip(seqs,messages):
