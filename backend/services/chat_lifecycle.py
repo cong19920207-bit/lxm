@@ -538,7 +538,7 @@ async def read_result(db,user_id,round_id,*,h5=True):
         ConversationLog.round_id==round_id,ConversationLog.role=='assistant').order_by(ConversationLog.sort_seq))).scalars())
     emotion=(await db.execute(select(EmotionLog).where(EmotionLog.user_id==user_id,EmotionLog.round_id==round_id).limit(1))).scalar_one_or_none()
     if not rows or emotion is None:raise ValueError('chat_result_unavailable')
-    from backend.services.chat_voice_projection import media_by_id,project,annotations
+    from backend.services.chat_voice_projection import media_by_id,project,annotations,open_round
     media=await media_by_id(db,user_id,rows)
     degraded,notices=await annotations(db,user_id,rows) if h5 else (set(),[])
     messages=[]
@@ -552,7 +552,7 @@ async def read_result(db,user_id,round_id,*,h5=True):
     result=dict(round_id=round_id,messages=messages,emotion=dict(label=emotion.emotion_label,confidence=emotion.confidence))
     if notices:
         result["listening_notice"]="unconfirmed"
-    return result
+    return result if h5 else open_round(result)
 
 async def project_chat_message_states(user_id,message_keys,db):
     now=datetime.utcnow();keys=list(message_keys)

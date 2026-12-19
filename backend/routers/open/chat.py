@@ -13,7 +13,12 @@ from backend.schemas.open_response import OPEN_ERRORS, DetailError, result
 from backend.services.open_chat_service import open_get_timeline, open_resend, open_send
 from backend.utils.open_api_auth import get_current_user_by_api_key
 
-router = APIRouter(responses=OPEN_ERRORS, prefix="/api/open/v1/chat", tags=["open-chat"])
+def _private_response(response: Response):
+    response.headers["Cache-Control"]="no-store"
+
+
+router = APIRouter(responses=OPEN_ERRORS, prefix="/api/open/v1/chat", tags=["open-chat"],
+                   dependencies=[Depends(_private_response)])
 router.include_router(inbox_router(get_current_user_by_api_key))
 
 

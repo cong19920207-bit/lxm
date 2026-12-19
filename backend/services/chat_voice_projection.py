@@ -80,3 +80,21 @@ async def history_items(db,uid,rows,items):
             if "failure_reason" in failure:
                 item.update(failure)
     return {"listening_notices":notices} if notices else {}
+
+
+def placeholder(duration_ms):
+    return f"[语音] {(duration_ms+999)//1000}秒" if type(duration_ms) is int and duration_ms>0 else "[语音已失效]"
+
+
+def open_round(result):
+    """出口只按原 v1 回复字段重建，禁止转发 H5 语音元数据和提示。"""
+    messages = []
+    for msg in result["messages"]:
+        if msg.get("type")=="voice" or msg.get("message_type")=="voice":
+            body = placeholder((msg.get("voice") or {}).get("duration_ms"))
+        else:
+            body = msg["content"]
+        messages.append(dict(id=msg["id"],sort_seq=str(msg["sort_seq"]),is_read=msg["is_read"],
+                             type="text",content=body))
+    return dict(messages=messages,round_id=result["round_id"],
+                emotion={k:result["emotion"][k] for k in ("label","confidence")})

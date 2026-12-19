@@ -9,6 +9,7 @@ from backend.constants import ERR_CHAT_GENERATION_OBSOLETE, ERR_LLM_FAILED
 from backend.schemas.common import ApiResponse
 from backend.services import chat_service
 from backend.services.timeline_read_service import get_timeline
+from backend.services.chat_voice_projection import open_round
 
 
 async def open_send(user_id, db, content, run_bundle, request_id=None):
@@ -36,7 +37,7 @@ async def _payload_to_api_response(generation_id: str,user_id:int|None=None) -> 
     result = payload.get("result")
     if not result or not result.get("messages") or not result.get("round_id"):
         return ApiResponse.fail(ERR_LLM_FAILED)
-    return ApiResponse.ok(data=result)
+    return ApiResponse.ok(data=open_round(result))
 
 
 async def open_get_timeline(

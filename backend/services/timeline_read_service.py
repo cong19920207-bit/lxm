@@ -77,6 +77,13 @@ async def get_timeline(
     if include_calls:
         from backend.services.chat_voice_projection import history_items
         annotations = await history_items(db,user_id,conv_rows,merged)
+    else:
+        from backend.services.chat_voice_projection import media_by_id,placeholder
+        media=await media_by_id(db,user_id,conv_rows)
+        for row,item in zip(conv_rows,merged,strict=True):
+            if row.message_type=="voice":
+                clip=media.get(row.id)
+                item["content"]=placeholder(clip.duration_ms if clip and clip.role==row.role else None)
     for row in agent_rows:
         merged.append(
             {

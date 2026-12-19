@@ -90,6 +90,10 @@ async def candidate(db, uid, now, *, channel="h5", current=False, gen=None):
                    for row in rows)):
         return None
     if channel == "open":
+        # 原组仍须有可核验的受理顺序。去重记录的查询期限与当代组证据分开。
+        if (attempt.operation=="legacy" or not gen.accepted_at
+                or gen.accepted_at+timedelta(seconds=life.TIMING.retention_seconds)<=now):
+            return None
         # v1 没有用户点击的组标识。同一未闭环窗口出现不同失败组时无法排除迟到的旧点击。
         window = await fetch_open_window_user_rows(db, uid, current=current)
         if ({row.id for row in window} != {row.id for row in rows}
