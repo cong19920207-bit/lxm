@@ -787,6 +787,7 @@ export async function mount(pageContext) {
           const allowed=ids.includes(row.dataset.messageId)
           row.dataset.canResend=String(allowed)
           row.querySelectorAll('.msg-bang').forEach(b=>b.remove())
+          voiceMessages.refreshRetry(row,result.data)
           if (allowed) ensureUserRowBangButton(row,result.data)
         })
       } catch (_) {

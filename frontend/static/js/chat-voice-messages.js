@@ -275,13 +275,26 @@
       if (!item?.failure_message) return
       const line=document.createElement('div')
       line.className='voice-failure'
-      line.textContent=[item.failure_message,item.failure_note,
-        item.retry_denied_reason==='limit'?'本组重试次数已用完，请稍后再试':null].filter(Boolean).join('。')
+      line.textContent=[item.failure_message,item.failure_note].filter(Boolean).join('。')
+      line.dataset.groupId=item.group_id || ''
       row.querySelector('.msg-body').append(line)
+      if (item.group_id) refreshRetry(row,item)
+    }
+    function refreshRetry(row,target) {
+      const line=row.querySelector('.voice-failure')
+      if (!line || !target.group_id || line.dataset.groupId!==target.group_id) return
+      line.querySelector('.voice-quota')?.remove()
+      if (target.retry_denied_reason==='limit') {
+        const note=document.createElement('span')
+        note.className='voice-quota'
+        note.textContent='。本组重试次数已用完，请稍后再试'
+        line.append(note)
+      }
     }
     function bindRetry(row,bang) {
       const line=row.querySelector('.voice-failure')
       if (!line) return
+      line.dataset.groupId=bang.dataset.groupId
       line.querySelector('button')?.remove()
       const button=document.createElement('button')
       button.type='button'
@@ -304,7 +317,7 @@
     window.addEventListener('online',resume,{signal:rules.signal})
     window.addEventListener('pagehide',stop,{signal:rules.signal})
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()},{signal:rules.signal})
-    return {render,notices,feedback,bindRetry,resume,reset,stop,destroy(){disposed=true;rules.abort();reset()}}
+    return {render,notices,feedback,bindRetry,refreshRetry,resume,reset,stop,destroy(){disposed=true;rules.abort();reset()}}
   }
   window.ChatVoiceMessages={mount,isVoice}
 })()
