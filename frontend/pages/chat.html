@@ -690,6 +690,7 @@
   <script src="/static/js/chat-time.js"></script>
   <script src="/static/js/voice-call-cards.js"></script>
   <script src="/static/js/chat-submissions.js"></script>
+  <script src="/static/js/chat-voice-recorder.js"></script>
   <script src="/static/js/chat-voice-input.js"></script>
   <script src="/static/js/chat-unread.js"></script>
   <script src="/static/js/chat-unread-view.js"></script>
@@ -1620,7 +1621,27 @@
       syncChatBottomPadding()
     }
 
+    // 正常松手或录满后只交一份本地发送意图。草稿就绪并不代表已经受理。
+    function acceptRecording(item) {
+      const account=currentChatUser(), epoch=chatUiEpoch
+      const row=appendUserBubble('[语音] '+Math.ceil(item.duration_ms/1000)+'秒','uploading')
+      row.dataset.requestId=item.client_message_id
+      row.classList.add('chat-recording-local')
+      const state=document.createElement('span')
+      state.className='chat-recording-state'
+      state.setAttribute('role','status')
+      state.textContent='发送中'
+      row.querySelector('.msg-body').append(state)
+      scrollToBottom()
+      item.ready.then(result=>{
+        if (account!==currentChatUser() || epoch!==chatUiEpoch || !row.isConnected) return
+        state.textContent=result?.state==='ready' ? '语音已就绪，尚未提交' :
+          result?.state==='rerecord' ? '没听清，重新录一条吧' : '录音未提交，请重新录制'
+      })
+    }
+
     const voiceInput = window.ChatVoiceInput.mount({
+      intent:acceptRecording, apiBase:API_BASE,
       input: document.getElementById('msg-input'), send: document.getElementById('send-btn'), owner: currentChatUser,
       authenticated: isChatAuthenticated, login: openChatLoginModal, resized: syncChatBottomPadding,
       request: (method, url, data) => request(method, url, data, chatSilentAuthOptions())

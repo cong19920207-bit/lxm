@@ -12,11 +12,11 @@
     return Boolean(document.createElement('audio').canPlayType?.('audio/mpeg') && window.URL?.createObjectURL)
   }
   function supportsRecording() {
-    return Boolean(window.isSecureContext && window.crypto?.subtle && navigator.mediaDevices?.getUserMedia &&
+    return Boolean(window.isSecureContext && window.crypto?.subtle && crypto.randomUUID && navigator.mediaDevices?.getUserMedia &&
       (window.AudioContext || window.webkitAudioContext) && window.AudioWorkletNode && window.WebSocket)
   }
 
-  function mount({input, send, request, owner, login, authenticated, resized}) {
+  function mount({input, send, request, owner, login, authenticated, resized, intent, apiBase, resources}) {
     const bar = input.parentElement
     const mode = document.createElement('button')
     const hold = document.createElement('button')
@@ -54,17 +54,24 @@
       }
       resized()
     }
+    const recorder = window.ChatVoiceRecorder.attach({
+      hold, icon, request, refresh, explain, intent, apiBase, resources,
+      current:()=>active() ? user : null,
+      keyboard:()=>switchMode(false)
+    })
     function reset() {
       serial++
       user = scope = null
+      recorder.reset()
       explain('')
       mode.hidden = true
       switchMode(false, false)
       cursor = null
     }
-    async function refresh() {
+    async function refresh(beginning = false) {
       if (!authenticated()) { reset(); return false }
       if (user !== owner()) reset()
+      if (recorder.busy() && !beginning) return false
       user = owner()
       const generation = ++serial
       let res
@@ -78,7 +85,7 @@
       if (!enabled && spoken) switchMode(false, false)
       mode.setAttribute('aria-disabled', String(!enabled))
       explain(!mode.hidden && !enabled ? '设备不支持录音，仍可打字' + (supportsPlayback() ? '和收听语音' : '') : '')
-      return enabled
+      return enabled ? scope : false
     }
     mode.addEventListener('pointerdown', e => e.preventDefault())
     mode.addEventListener('click', () => {
@@ -86,6 +93,7 @@
       if (!active() || mode.getAttribute('aria-disabled') === 'true') return
       explain('')
       switchMode(!spoken)
+      if (spoken) recorder.enter()
     })
     switchMode(false, false)
     return {
@@ -96,6 +104,7 @@
       destroy() {
         reset()
         disposed = true
+        recorder.destroy()
         mode.remove()
         hold.remove()
         note.remove()

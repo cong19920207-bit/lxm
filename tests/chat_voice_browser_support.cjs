@@ -11,7 +11,13 @@ const timing = {text_business_deadline_ms:180000,text_status_poll_interval_ms:20
 async function fixture() {
   const state = {cap: {version:1,config_version:1,terminal:'desktop_chrome',can_record:true,can_reply:true,
     min_seconds:1,max_seconds:60,protocol:'chat.voice.v1',format:'pcm_s16le',rate:16000,channels:1}, queries:0, posts:[], drafts:[], deletes:[]}
-  const server = await setup({minimalRoutes:false, async api(req,res,url) {
+  const server = await setup({minimalRoutes:false, async fault(req,res,url) {
+    // AudioWorklet 自己加载模块，不经过页面的路由拦截器。独立页按源站的 /static 路径提供文件。
+    if (url.pathname !== '/static/js/chat-voice-worklet.js') return false
+    res.writeHead(200,{'Content-Type':'text/javascript'})
+    res.end(require('node:fs').readFileSync(path.resolve('frontend/static/js/chat-voice-worklet.js')))
+    return true
+  }, async api(req,res,url) {
     let raw = ''
     for await(const chunk of req) raw += chunk
     let data = {}

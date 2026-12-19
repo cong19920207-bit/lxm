@@ -7,7 +7,7 @@ export async function mount(pageContext) {
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
   await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -957,7 +957,27 @@ export async function mount(pageContext) {
       syncChatBottomPadding()
     }
 
+    // 正常松手或录满后只交一份本地发送意图。草稿就绪并不代表已经受理。
+    function acceptRecording(item) {
+      const account=currentChatUser(), epoch=chatUiEpoch
+      const row=appendUserBubble('[语音] '+Math.ceil(item.duration_ms/1000)+'秒','uploading')
+      row.dataset.requestId=item.client_message_id
+      row.classList.add('chat-recording-local')
+      const state=document.createElement('span')
+      state.className='chat-recording-state'
+      state.setAttribute('role','status')
+      state.textContent='发送中'
+      row.querySelector('.msg-body').append(state)
+      scrollToBottom()
+      item.ready.then(result=>{
+        if (account!==currentChatUser() || epoch!==chatUiEpoch || !row.isConnected) return
+        state.textContent=result?.state==='ready' ? '语音已就绪，尚未提交' :
+          result?.state==='rerecord' ? '没听清，重新录一条吧' : '录音未提交，请重新录制'
+      })
+    }
+
     const voiceInput = window.ChatVoiceInput.mount({
+      intent:acceptRecording, apiBase:API_BASE, resources:services.resources,
       input: byId('msg-input'), send: byId('send-btn'), owner: currentChatUser,
       authenticated: isChatAuthenticated, login: openChatLoginModal, resized: syncChatBottomPadding,
       request: (method, url, data) => request(method, url, data, chatSilentAuthOptions())
