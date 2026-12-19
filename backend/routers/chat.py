@@ -358,7 +358,7 @@ async def _run_owned_bundle(handle) -> None:
             current_messages = tuple(row.content for row in pack_rows)
             bundled = "\n".join(current_messages)
 
-            # Step5.5 / Step6 retain the original last-ten-message window.
+            # Step6 原窗口。普通聊天 Step5.5 仅使用已完成的历史。
             recent_10 = (await _get_recent_conversations(user_id, db=db, limit=20))[-10:]
             await db.commit()
             if not await life.renew(handle,remote=True):
@@ -428,38 +428,31 @@ async def _run_owned_bundle(handle) -> None:
                 recent_conversations=recent_10,
             )
             if decision:
-                from backend.services import chat_voice_processing as processing
-                async def build_polish(path):
-                    return await processing.text_prompt(polish_inputs) if path=="text" else None
-                processed = await processing.run(async_session_maker,handle,checked,decision.permission,build_polish)
-                step5_5_result = None
-                if processed.path=="text" and processed.raw:
-                    from backend.services.step5_5_service import parse_step5_5_output
-                    try:
-                        step5_5_result = parse_step5_5_output(processed.raw)
-                    except ValueError:
-                        pass
-                if decision.permission.voice:
+                from backend.services.chat_voice_arrangement import prepare_delivery
+                staged = await prepare_delivery(async_session_maker,handle,prepared[0].voice_plan,
+                    checked,decision,polish_inputs,_check_messages_safety)
+                if not staged.items or any(m.type=="voice" for m in staged.items):
                     await life.fail(handle,"llm_failed")
                     return
+                final_messages = list(staged.items)
             else:
                 step5_5_result = await execute_step5_5(**polish_inputs)
-            if step5_5_result is not None:
-                # ── §9.1 内容安全：Step5.5 输出逐条检测（违规→回退 Step5）──
-                step5_5_safe, step5_5_reason = await _check_messages_safety(
-                    step5_5_result
-                )
-                if step5_5_safe:
-                    final_messages = step5_5_result
-                else:
-                    logger.warning(
-                        "Step5.5 输出内容安全拦截，回退Step5 user_id=%d: %s",
-                        user_id, step5_5_reason,
+                if step5_5_result is not None:
+                    # ── §9.1 内容安全：Step5.5 输出逐条检测（违规→回退 Step5）──
+                    step5_5_safe, step5_5_reason = await _check_messages_safety(
+                        step5_5_result
                     )
+                    if step5_5_safe:
+                        final_messages = step5_5_result
+                    else:
+                        logger.warning(
+                            "Step5.5 输出内容安全拦截，回退Step5 user_id=%d: %s",
+                            user_id, step5_5_reason,
+                        )
+                        final_messages = merge_messages_if_exceed(step5_result.messages)
+                else:
+                    # Step5.5 未触发或失败回退：使用 Step5 原始 messages（经合并后的版本）
                     final_messages = merge_messages_if_exceed(step5_result.messages)
-            else:
-                # Step5.5 未触发或失败回退：使用 Step5 原始 messages（经合并后的版本）
-                final_messages = merge_messages_if_exceed(step5_result.messages)
 
             # 从 Step5 结构化输出提取兼容字段（使用合并后的 messages）
             ai_reply = "\n".join(m.content for m in final_messages)
