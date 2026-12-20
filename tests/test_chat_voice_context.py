@@ -97,6 +97,30 @@ async def test_cue_ranges_and_units():
     assert not context.render_cues([dict(second,emotion="neutral")],600)
 
 
+@pytest.mark.parametrize("words,first,last,keep", [
+    ("好啊！可是计划取消了，我真的好难过。", "happy", "happy", False),
+    ("我一点也不开心。", "happy", "happy", False),
+    ("我现在很开心呀！", "sad", "sad", False),
+    ("我没有生气。", "angry", "angry", False),
+    ("我不难过。", "sad", "sad", False),
+    ("我不难过。", "happy", "happy", True),
+    ("开始很高兴，后来我真的好难过。", "happy", "sad", True),
+    ("刚才我很难过，现在我很开心。", "sad", "happy", True),
+    ("她说「我真的好难过。」", "happy", "happy", True),
+    ("念一遍「我很开心」。", "sad", "sad", True),
+    ("你觉得我很开心吗？", "sad", "sad", True),
+    ("收到好消息，但不要发语音。", "sad", "sad", True),
+    ("挺好的。", "happy", "sad", True),
+])
+async def test_explicit_speech_conflict_drops_clues_without_assigning_an_emotion(words,first,last,keep):
+    cues = [dict(start_ms=0,end_ms=200,emotion=first,speech_rate=4),
+            dict(start_ms=210,end_ms=510,emotion=last,volume=60)]
+    original = context.render_cues(cues,600)
+    result = context.render_cues(cues,600,transcript=words)
+    assert len(original)==2 and result==(original if keep else ())
+    assert [c["emotion"] for c in cues]==[first,last]
+
+
 @mysql
 @pytest.mark.parametrize("text_first", [False, True])
 async def test_authorized_mixed_members_and_cleanup(case,monkeypatch,text_first):

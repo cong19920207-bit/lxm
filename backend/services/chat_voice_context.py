@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
+import re
 
 from sqlalchemy import and_, func, select
 
@@ -81,7 +82,28 @@ async def usage(db, uid, history):
     return VoiceUsage(rounds[:10], None)
 
 
-def render_cues(values, duration):
+_SELF_REPORT = re.compile(
+    r"(?:^|[，,。！!？?；;\n])(?:但|但是|其实|可是|现在|后来)?我(?:现在|此刻|这会儿)?"
+    r"(?:真的|确实|其实|还是)?(?P<negative>一点也不|一点都不|并不|并没有|没有|不)?"
+    r"(?:好|很|挺|特别|非常|太|有点)?(?P<feeling>难过|伤心|悲伤|开心|高兴|生气|惊讶|平静)"
+    r"(?:啦|呀|啊|了|的)?[。！!…~～]*$"
+)
+_FEELINGS = {"难过":"sad","伤心":"sad","悲伤":"sad","高兴":"happy","开心":"happy",
+             "生气":"angry","惊讶":"surprise","平静":"neutral"}
+
+
+def _contradicts_words(transcript, emotion):
+    """只用本人明确表达的末句排除矛盾，不补标签、猜潜台词或对分句投票。"""
+    report = _SELF_REPORT.search(re.sub(r"\s+", "", transcript))
+    if not report or not isinstance(emotion,str):
+        return False
+    stated = _FEELINGS[report["feeling"]]
+    if report["negative"]:
+        return emotion == stated
+    return (stated, emotion) in (("sad", "happy"), ("happy", "sad"))
+
+
+def render_cues(values, duration, *, transcript=""):
     labels = {"happy":"开心", "angry":"生气", "neutral":"平静", "sad":"悲伤", "surprise":"惊讶"}
     lines, end = [], 0
     for item in values if isinstance(values, list) else ():
@@ -99,6 +121,9 @@ def render_cues(values, duration):
                 fields.append(f"{name} {value}")
         if fields:
             lines.append(f"{start}–{stop}ms " + "、".join(fields))
+    # 临时稿只保存时段，不能可靠地逐字对齐。末句冲突时舍弃该条附加信息，原话完整保留。
+    if lines and _contradicts_words(transcript, values[-1].get("emotion")):
+        return ()
     return tuple(lines) if any(not line.endswith("ms 平静") for line in lines) else ()
 
 
@@ -199,7 +224,7 @@ async def load_turn(sessions, handle, raw):
             origin = origins.get(row.id)
             allowed = origin and origin.reason == "verified" and row.message_type == "voice" and duration
             inputs.append(TurnInput(row.id, row.content, row.message_type, origin,
-                                    render_cues(values, duration) if allowed else ()))
+                                    render_cues(values, duration, transcript=row.content) if allowed else ()))
         playback = attempt.playback or {}
         terminal = playback.get("terminal", "")
         time_left = handle.deadline_at - datetime.utcnow() > timedelta(milliseconds=TIMING.commit_reserve_ms)
