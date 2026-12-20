@@ -93,6 +93,9 @@ async function main() {
           assert.equal(await page.locator('[data-change="1"][data-mode="grant"]').count(),0)
         }
       }
+      await tab('stats').click()
+      await page.locator('#stats').getByText('当前私有存量').waitFor()
+      assert.equal(await page.locator('#stats').getByText(/逐次核对/).count(),['tech_ops','ai_trainer'].includes(role)?0:1)
       await page.close()
       console.log('PASS',role)
     }

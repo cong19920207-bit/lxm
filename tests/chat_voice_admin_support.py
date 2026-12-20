@@ -20,7 +20,7 @@ from backend.models.memory_config import MemoryConfigHead
 from backend.models.agent_message import AgentMessage
 from backend.models.chat_lifecycle import ChatGeneration, ChatMessageState
 from backend.models import ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft
-from backend.models import VoiceGrant, VoiceAudit
+from backend.models import VoiceGrant, VoiceAudit, VoiceUsage
 from backend.models.chat_lifecycle import ChatGenerationMessage, ChatUserState, ChatResendQuota
 from backend.routers.admin import chat_voice, users, prompt_mgmt
 from backend.services import chat_voice_admin as svc
@@ -38,7 +38,7 @@ async def admin_app(*, mysql=False, auth=False):
                 x.__table__ for x in (User, ConversationLog, ChatVoiceMessage, svc.AdminConfig, AdminOperationLog,
                                       AgentMessage, ChatGeneration, ChatMessageState, AdminUser, MemoryConfigHead,
                                       ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft, ChatGenerationMessage,
-                                      ChatUserState, ChatResendQuota, VoiceGrant, VoiceAudit)]))
+                                      ChatUserState, ChatResendQuota, VoiceGrant, VoiceAudit, VoiceUsage)]))
         maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         voice = get_default_voice_call_config(dict(config_key="persona", version=2, content_sha256=PERSONA_HASH))
         voice["voice"].update(voice_id="S_synthetic", voice_version="test", speech_rate=10)

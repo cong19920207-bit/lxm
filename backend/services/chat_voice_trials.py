@@ -1,5 +1,6 @@
 """后台付费测试、盲听与验证记录。仅服务端保存目标映射，评分前不返回模型标识。"""
 import asyncio
+from backend.services import chat_voice_usage as meter
 import base64
 from datetime import datetime, timezone
 import json
@@ -144,10 +145,13 @@ async def start(db, admin, kind, body):
     # 实测可能跨数十秒，不在网络调用期间持有配置锁或事务。
     await db.commit()
     if not compare:
+        started = datetime.utcnow()
         try:
             result = await samples.recognize(pub.asr)
         except (TimeoutError, ValueError, OSError):
             result = dict(outcome="unavailable", passed=False, testing=True, text=None, cues=[])
+        await meter.record(db,meter.entry(pub.config.environment,"asr",trial,result,testing=True,at=started))
+        await db.commit()
         proof = {k:v for k,v in result.items() if k not in ("text","cues")}
         proof.update(at=now(),sample="admin-demo-v1")
         # 不将测试正文、分句情绪或录音写入业务表和日志。
@@ -158,14 +162,22 @@ async def start(db, admin, kind, body):
         targets = samples.SAMPLES if style=="all" else ("call","natural",style)
         clips, stats = [], []
         for target in targets:
+            started = datetime.utcnow()
             try:
                 meta, raw = await samples.generate(sample,target,snapshot,pub.voice,pub.tts)
-                if raw:
-                    wav = await asyncio.to_thread(samples.listening_wav,target,raw)
-                    clips.append((target,base64.b64encode(wav).decode("ascii")))
+
             except Exception:
                 # 供应商或解码器错误不可透传，尤其不能携带鉴权头。
-                meta = dict(target=target, outcome="unavailable", testing=True)
+                meta,raw = dict(target=target, outcome="unavailable", testing=True),None
+            kind = "call" if target=="call" else "tts"
+            await meter.record(db,meter.entry(pub.config.environment,kind,trial,meta,testing=True,at=started))
+            await db.commit()
+            if raw:
+                try:
+                    wav = await asyncio.to_thread(samples.listening_wav,target,raw)
+                    clips.append((target,base64.b64encode(wav).decode("ascii")))
+                except Exception:
+                    meta = {**meta,"outcome":"undecodable"}
             stats.append(meta)
             if meta["outcome"]!="success" or not clips or clips[-1][0]!=target:
                 break

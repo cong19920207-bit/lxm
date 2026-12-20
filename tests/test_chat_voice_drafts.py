@@ -80,8 +80,6 @@ class Socket:
 async def prepared(monkeypatch,credentials):
     monkeypatch.setenv("CHAT_VOICE_ENV","test")
     async with admin_app() as (_,maker):
-        async with maker.kw["bind"].begin() as conn:
-            await conn.run_sync(VoiceDraft.__table__.create)
         async with maker.begin() as db:
             db.add(row(CONFIG_KEY,1,settings()))
         await provide_proofs(maker)

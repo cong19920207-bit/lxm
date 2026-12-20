@@ -19,6 +19,7 @@
         <button class="cv-tab" aria-pressed="true" data-pane="config">功能配置</button>
         <button class="cv-tab" aria-pressed="false" data-pane="service">服务与音色</button>
         <button class="cv-tab" aria-pressed="false" data-pane="records" hidden>发送记录</button>
+        <button class="cv-tab" aria-pressed="false" data-pane="stats" hidden>用量与效果</button>
         <button class="cv-tab" aria-pressed="false" data-pane="access" hidden>播放授权与审计</button>
       </nav>
       <span id="summary"></span><button class="btn btn-default" id="refresh">重新读取</button>
@@ -27,6 +28,7 @@
     <div id="config"></div>
     <div id="service" hidden></div>
     <div id="records" class="voice-ops" hidden></div>
+    <div id="stats" class="voice-ops" hidden></div>
     <div id="access" class="voice-ops" hidden></div>
     <dialog id="ops-detail" class="voice-ops"></dialog>
   </main>
@@ -35,6 +37,7 @@
 <script src="/admin/static/js/chat-voice-listen.js"></script>
 <script src="/admin/static/js/chat-voice-service.js"></script>
 <script src="/admin/static/js/chat-voice-ops.js"></script>
+<script src="/admin/static/js/chat-voice-stats.js"></script>
 <script src="/admin/static/js/chat-voice-access.js"></script>
 <script src="/admin/static/js/chat-voice.js"></script>
 </body></html>

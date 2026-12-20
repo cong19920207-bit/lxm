@@ -1,5 +1,6 @@
 """一次性上传与本人草稿。票据、转写、识别线索和对象定位不进入客户端状态。"""
 import asyncio
+from backend.services import chat_voice_usage as meter
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -157,7 +158,8 @@ async def cleanup(sessions, user_id, draft_id, *, storage=None):
         )).with_for_update()):
             return
         try:
-            await asyncio.to_thread((storage or VoiceStorage.configured(row.environment)).delete,ref)
+            store = storage or VoiceStorage.configured(row.environment)
+            await meter.storage_io(sessions,store,"delete",ref,ref)
         except StorageError:
             row.cleanup_due = now()+timedelta(minutes=1)
             return
@@ -286,6 +288,7 @@ class Upload:
     async def usage(self, item):
         async with self.sessions.begin() as db:
             row = await owned(db,self.uid,self.did,lock=True)
+            await meter.record(db,meter.entry(row.environment,"asr",self.did,asdict(item),testing=item.testing))
             prior = row.usage or {}
             row.usage = {**asdict(item),"started_at":item.started_at.isoformat(),
                          "prior":prior.get("prior",[])+([{k:v for k,v in prior.items() if k!="prior"}] if prior else [])}
@@ -353,7 +356,7 @@ class Upload:
             ref=self.storage.reserve("user",mp3)
             await self.progress("recognizing","recognizing",ref=ref)
             try:
-                await asyncio.to_thread(self.storage.upload,"user",mp3,reserved=ref)
+                await meter.storage_io(self.sessions,self.storage,"upload",ref,"user",mp3,reserved=ref)
                 return await self.progress("recognizing","ready",result=result)
             finally:
                 result.clear_cues()

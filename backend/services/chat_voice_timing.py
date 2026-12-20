@@ -266,11 +266,20 @@ def snapshot(attempt, generation, original=None, original_generation=None):
                          ("terminal", generation.terminal_at)):
         if instant is not None:
             server[key] = life.iso(instant)
-    for stage in ("pack", "context", "prompt", "main", "processing"):
-        if stage+"_start" in server and stage+"_end" in server:
-            gap = datetime.fromisoformat(server[stage+"_end"]) - datetime.fromisoformat(server[stage+"_start"])
+    stages = {"pack","context","prompt","main","processing"}
+    stages.update(k[:-6] for k in server if k.startswith(("tts_","save_")) and k.endswith("_start"))
+    for stage in stages:
+        finish = stage+("_ready" if stage.startswith("save_") else "_end")
+        if stage+"_start" in server and finish in server:
+            gap = datetime.fromisoformat(server[finish]) - datetime.fromisoformat(server[stage+"_start"])
             if gap.total_seconds() >= 0:
                 values[stage+"_ms"] = round(gap.total_seconds()*1000)
+    starts = [v for k,v in server.items() if k.startswith("tts_") and k.endswith("_start")]
+    ends = [v for k,v in server.items() if k.startswith(("tts_","save_")) and k.endswith(("_ready","_end"))]
+    if starts and ends:
+        span = datetime.fromisoformat(max(ends)) - datetime.fromisoformat(min(starts))
+        if span.total_seconds()>=0:
+            values["synthesis_span_ms"] = round(span.total_seconds()*1000)
     required = []
     if generation.state == "success":
         required.extend(("received_ms", "ready_ms", "complete_ms"))

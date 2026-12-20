@@ -108,7 +108,8 @@ def classify(a, g):
         planned_text=len(arr.get("items", []))-planned, voice_count=voices, text_count=len(items)-voices,
         fallback=[i["position"] for i in items if i.get("fallback")], match=match,
         targets=len(targets), complete_targets=complete, first_type=items[0]["type"] if items else None,
-        page_state=device.get("page"), failed_stage=code(d.get("failure")), tts_calls=len(syn.get("calls", {})))
+        page_state=device.get("page"), failed_stage=code(d.get("failure")),
+        tts_calls=sum(bool(x.get("call_id")) for x in syn.get("calls", {}).values()))
 
 
 def matches(row, params, fields=FILTERS):

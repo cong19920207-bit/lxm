@@ -1,8 +1,10 @@
 """普通聊天合成。只有已领取整轮的执行者能开始合成，所有位置共享绝对时间预算。"""
 import asyncio
+from backend.services import chat_voice_usage as meter
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from time import monotonic
+from uuid import uuid4
 
 from backend.models import ChatGroupAttempt
 from backend.services import chat_lifecycle as life, chat_voice_admin as admin
@@ -123,6 +125,9 @@ class Attempt:
             key = f"{position}.{index}"
             prior = stage["calls"].get(key)
             if prior and prior["outcome"]=="reserved":
+                if value.get("call_id"):
+                    env = self.plan.turn.capability.tts.environment
+                    await meter.record(db,meter.entry(env,"tts",row.generation_id,value))
                 calls = {**stage["calls"],key:value}
                 row.delivery = {**row.delivery,"synthesis":{**stage,"calls":calls}}
 
@@ -191,18 +196,25 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
                 await attempt.meter(position,index,dict(outcome="not_sent",reason=reason))
                 return Clip(position,reason)
             model = EXPRESSIVE if item.speech_style in allowed.styles else STANDARD
+            started = datetime.utcnow()
             mark(f"tts_{position}_{index}_start")
             try:
                 async with asyncio.timeout(remaining):
                     result = await client.synthesize(allowed,script,item.speech_style,timeout=remaining)
-            except (TimeoutError,ValueError) as exc:
-                reason = "timeout_unknown" if isinstance(exc,TimeoutError) else "authorization_lost"
-                await attempt.meter(position,index,dict(outcome=reason,model=model))
+            except ValueError:
+                await attempt.meter(position,index,dict(outcome="not_sent",reason="authorization_lost"))
+                return Clip(position,"authorization_lost")
+            except (TimeoutError,asyncio.CancelledError) as exc:
+                reason = "timeout_unknown"
+                await attempt.meter(position,index,dict(outcome=reason,model=model,call_id=str(uuid4()),
+                    started_at=life.iso(started)))
+                if isinstance(exc,asyncio.CancelledError):
+                    raise
                 return Clip(position,reason)
             finally:
                 mark(f"tts_{position}_{index}_end")
             reason = verified(result)
-            await attempt.meter(position,index,usage_record(result))
+            await attempt.meter(position,index,dict(usage_record(result),valid=reason=="success"))
             if reason=="safety_rejected":
                 return Clip(position,reason)
             if left()<=0:
@@ -223,7 +235,8 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
                 if left()<=0:
                     return Clip(position,"insufficient_time")
                 async with asyncio.timeout(left()):
-                    uploaded = await asyncio.to_thread(store.upload,"assistant",result.audio,reserved=ref)
+                    uploaded = await meter.storage_io(getattr(attempt,"sessions",None),store,"upload",
+                                                        ref,"assistant",result.audio,reserved=ref)
                 if uploaded!=ref or left()<=0:
                     return Clip(position,"storage_failed")
             except life.LostOwnership:

@@ -1,5 +1,6 @@
 """独立的后台音频授权。凭证绑定当前登录、名单修订、环境和单条正式消息。"""
 import asyncio
+from backend.services import chat_voice_usage as meter
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
@@ -212,7 +213,7 @@ async def read(db,admin,uid,mid,request):
         part=byte_interval(request.headers.get("range"),file.byte_size) if request.headers.get("range") else None
         await db.commit()
         storage=VoiceStorage.configured(environment())
-        data=await asyncio.to_thread(storage.read,file,part)
+        data=await meter.storage_io(db,storage,"read",file,file,part,playback=True)
         if await check()!=(file,rev,reason):
             raise AccessDenied()
     except (AccessDenied,StorageError,InvalidRange) as exc:

@@ -8,6 +8,7 @@ from backend.schemas.common import ApiResponse
 from backend.services import chat_voice_records as records
 from backend.services.chat_voice_permissions import gate
 from backend.services import chat_voice_access as access
+from backend.services import chat_voice_usage as usage
 from backend.utils.admin_auth import get_current_admin
 
 
@@ -51,6 +52,12 @@ async def issue(request: Request,admin=Depends(applicant),db=Depends(get_db)):
 async def stream(uid: int,mid: int,request: Request,admin=Depends(applicant),db=Depends(get_db)):
     data,headers,status=await access.read(db,admin,uid,mid,request)
     return Response(data,media_type="audio/mpeg",status_code=status,headers=headers)
+
+
+@router.get("/usage")
+async def costs(request: Request,page: int=Query(1,ge=1),size: int=Query(20,ge=1,le=100),
+                admin=gate("summary"),db=Depends(get_db)):
+    return ApiResponse.ok(await usage.report(db,request.query_params,admin.role,page,size))
 
 
 @router.get("/records")

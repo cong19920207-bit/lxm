@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import func, select
 
-from backend.models import ConversationLog, ChatVoiceMessage
+from backend.models import ConversationLog, ChatVoiceMessage, VoiceUsage
 from backend.constants.realtime_voice_config import VOICE_CALL_CONFIG_KEY
 from backend.services import chat_voice_samples as samples, chat_voice_trials as trials
 from backend.services.chat_voice_asr import Cue, Usage, Recognition, End
@@ -63,6 +63,8 @@ async def test_dedicated_asr_not_business(studio):
         assert (await client.post(URL+"/recognize",json=REQUEST)).json()["code"]
         assert calls==["asr"]
         async with maker() as db:
+            usage=(await db.scalars(select(VoiceUsage))).one()
+            assert usage.testing and usage.kind=="asr" and usage.quantity==300
             pub=(await svc.state(db)).candidate
             evidence=await svc.verification(db,pub,"wechat")
             assert evidence.asr==pub.asr and not evidence.input_passed
@@ -78,6 +80,10 @@ async def test_blind_replay_and_review(studio):
         p=response.json()["data"]
         assert set(p)=={"id","kind","text","clips"} and list(p["clips"])==list("ABCDEFGHI")
         assert calls==["call","natural","gentle","comforting","happy","playful","cute","shy","sleepy"]
+        async with maker() as db:
+            entries=list(await db.scalars(select(VoiceUsage)))
+            assert len(entries)==9 and all(i.testing for i in entries)
+            assert sum(i.kind=="tts" for i in entries)==8
         assert not (await client.get(URL)).json()["data"]["baseline"]
         assert (await client.post(URL+"/compare",json=COMPARE)).json()["code"]
         restore=URL+"/trials/"+p["id"]

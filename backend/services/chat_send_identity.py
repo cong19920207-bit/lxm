@@ -1,5 +1,6 @@
 """H5 首发核实和用户原声转正。录音、排队和建草稿不启动核实窗口。"""
 import asyncio
+from backend.services import chat_voice_usage as meter
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -83,7 +84,7 @@ async def verify(db, uid, key, draft_id):
     await db.commit()  # 不占用受理锁等待存储
     try:
         storage = VoiceStorage.configured(recording.environment)
-        await asyncio.to_thread(storage._check, recording.media)
+        await meter.storage_io(db, storage, "_check", recording.media, recording.media)
     except Exception:
         raise life.AdmissionError(10110) from None
     return recording

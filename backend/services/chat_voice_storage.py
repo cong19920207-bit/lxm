@@ -1,5 +1,4 @@
 """私有对象只经服务端读取，客户端票据不能直接访问 OSS。"""
-import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -12,6 +11,7 @@ import jwt
 from sqlalchemy import and_, select
 
 from backend import config
+from backend.services.chat_voice_usage import request, storage_io
 from backend.models import ChatVoiceMessage as Audio, ConversationLog as Message
 
 logger = logging.getLogger(__name__)
@@ -102,16 +102,16 @@ class VoiceStorage:
     def anonymous_denied(self, ref: StoredAudio) -> bool:
         # 不将签名传给匿名客户端，且不跟随重定向。
         url = self.bucket.sign_url("GET", self._key(ref), 60, slash_safe=True).split("?", 1)[0]
-        return url.startswith("https://") and httpx.head(
+        return url.startswith("https://") and request("HEAD",httpx.head,
             url, timeout=5, follow_redirects=False, trust_env=False).status_code == 403
 
     def _check(self, ref: StoredAudio):
         key = self._key(ref)
-        head = self.bucket.head_object(key)
+        head = request("HEAD",self.bucket.head_object,key)
         if (head.content_length != ref.byte_size or head.headers.get("x-oss-meta-sha256") != ref.sha256):
             raise StorageError("metadata_mismatch")
         try:
-            private = self.bucket.get_object_acl(key).acl == "private"
+            private = request("ACL",self.bucket.get_object_acl,key).acl == "private"
         except Exception as error:
             if getattr(error, "status", None) != 403 or getattr(error, "code", None) != "AccessDenied":
                 raise
@@ -133,7 +133,7 @@ class VoiceStorage:
         if role != ref.role or len(mp3) != ref.byte_size or sha256(mp3).hexdigest() != ref.sha256:
             raise StorageError("content_mismatch")
         try:
-            self.bucket.put_object(key, mp3, headers={
+            request("PUT",self.bucket.put_object,key, mp3, headers={
                 "Content-Type": "audio/mpeg", "Cache-Control": "private, no-store",
                 "x-oss-object-acl": "private", "x-oss-forbid-overwrite": "true",
                 "x-oss-meta-sha256": ref.sha256,
@@ -154,7 +154,7 @@ class VoiceStorage:
         if not 0 <= start <= end < ref.byte_size:
             raise StorageError("invalid_range")
         try:
-            raw = self.bucket.get_object(key, byte_range=interval).read()
+            raw = request("GET",self.bucket.get_object,key, byte_range=interval).read()
         except Exception:
             raise StorageError("read_failed") from None
         if (len(raw) != end - start + 1
@@ -166,7 +166,7 @@ class VoiceStorage:
         """只接受已由上层核实撤权或无引用的对象，并验证删除结果。"""
         key = self._key(ref)
         try:
-            head = self.bucket.head_object(key)
+            head = request("HEAD",self.bucket.head_object,key)
         except Exception as error:
             if getattr(error, "status", None) == 404:
                 return
@@ -174,12 +174,12 @@ class VoiceStorage:
         if head.headers.get("x-oss-meta-sha256") != ref.sha256 or head.content_length != ref.byte_size:
             raise StorageError("metadata_mismatch")
         try:
-            self.bucket.delete_object(key)
+            request("DELETE",self.bucket.delete_object,key)
         except Exception:
             # DELETE 回执不确定时仍以同一对象的 HEAD 核实。
             pass
         try:
-            self.bucket.head_object(key)
+            request("HEAD",self.bucket.head_object,key)
         except Exception as error:
             if getattr(error, "status", None) == 404:
                 return
@@ -231,7 +231,7 @@ async def delete_revoked(sessions, storage, user_id: int, audio_id: str) -> bool
             return True
         ref = _ref(row)
     try:
-        await asyncio.to_thread(storage.delete, ref)
+        await storage_io(sessions, storage, "delete", ref, ref)
         result = "deleted"
     except StorageError:
         result = "failed"
@@ -278,7 +278,7 @@ class VoiceAccess:
         ref = await self._check(user_id, claims["audio"])
         if byte_range is not None:
             interval = byte_interval(byte_range, ref.byte_size)
-        data = await asyncio.to_thread(self.storage.read, ref, interval)
+        data = await storage_io(self.sessions, self.storage, "read", ref, ref, interval, playback=True)
         # 存储读取期间可能已撤权，交付字节前再查一次。
         if await self._check(user_id, ref.audio_id) != ref:
             raise AccessDenied()
