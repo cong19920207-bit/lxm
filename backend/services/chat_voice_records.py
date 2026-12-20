@@ -62,7 +62,15 @@ def classify(a, g):
     info = d.get("targets", {})
     targets = info.get("items", [])
     results = {x["ref"]: x for x in final.get("targets", [])}
-    complete = sum(bool(results.get(t["ref"], {}).get("complete")) for t in targets)
+    delivered={m["message_id"] for m in items if m.get("type")=="voice"}
+    def covered(t):
+        proof=results.get(t["ref"],{})
+        ids=proof.get("message_ids",[])
+        positions=arr.get("target_map",{}).get(t["ref"],[])
+        expected=[m["message_id"] for m in items if m["position"] in positions]
+        return bool(t.get("matched") and proof.get("complete") and ids and set(ids)<=delivered
+                    and len(expected)==len(positions) and set(expected)==set(ids))
+    complete=sum(covered(t) for t in targets)
     if req not in EXPLICIT:
         match = "unknown" if req == "unknown" else "na"
     elif g.state not in ("success", "failed"):
@@ -73,7 +81,7 @@ def classify(a, g):
     elif g.state != "success":
         match = "none"
     elif req == "voice_only":
-        match = "full" if voices == len(items) else "partial" if voices else "none"
+        match = "full" if voices == len(items) and complete==len(targets) else "partial" if voices else "none"
     elif targets:
         match = "full" if complete == len(targets) else "partial" if complete else "none"
     else:
@@ -82,6 +90,8 @@ def classify(a, g):
     mode = model.get("reply_mode")
     issues = d.get("issues", [])
     if any(x.startswith("reply_mode:") for x in issues):
+        mode = "invalid"
+    elif mode=="voice" and type(dict(d.get("model",[])).get("need_voice_processing")) is not bool:
         mode = "invalid"
     if not mode:
         mode = "missing" if "model" in d else "unknown"
@@ -179,7 +189,26 @@ async def listing(db, params, role, page, size):
     tech = role == "tech_ops"
     if tech and set(params) - TECH - {"page","size","start","end"}:
         raise HTTPException(403,"无权查询会话")
-    rows = await evidence(db, params)
+    cohort=params.get("cohort")
+    if cohort in ("first","final"):
+        base={k:v for k,v in params.items() if k in ("start","end","environment","channel")}
+        grouped={}
+        for event in await evidence(db,base):
+            r=event[0]
+            if r["state"]=="superseded":
+                continue
+            if cohort=="first":
+                if r["state"] in ("success","failed"):
+                    grouped.setdefault(r["group"],event)
+            else:
+                grouped[r["group"]]=event
+        rows=[e for e in grouped.values() if e[0]["state"] in ("success","failed") and matches(e[0],params)]
+    else:
+        rows = await evidence(db,params,by_group=cohort!="attempt")
+    if params.get("unsatisfied")=="yes":
+        rows=[e for e in rows if e[0]["match"] in ("none","partial","unverified")]
+    if params.get("explicit")=="yes":
+        rows=[e for e in rows if e[0]["request"] in EXPLICIT]
     if tech:
         rows = [item for item in rows if fault(item[0])]
     if params.get("retry"):
@@ -298,5 +327,5 @@ async def unsubmitted(db, params):
     if stop:
         q=q.where(ChatSendIntent.prepared_at<stop)
     return [dict(user=i.user_id, prepared=stamp(i.prepared_at), abandoned=stamp(i.abandoned_at),
-                 state="abandoned" if i.abandoned_at else "unknown")
+                 state="abandoned" if i.abandoned_at else "abandon_pending" if i.abandon_requested_at else "unknown")
             for i in await db.scalars(q.order_by(ChatSendIntent.prepared_at.desc()).limit(100))]

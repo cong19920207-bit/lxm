@@ -44,6 +44,14 @@ def project(row, fields, media, *, include_type=False):
         audio_id=clip.audio_id if active else None,duration_ms=clip.duration_ms if clip else None,
         playable=active,transcript_available=active and bool(row.content.strip()),
         is_listened=None if row.role=="user" else bool(clip and clip.heard_at)))
+    from backend.services.chat_voice_alerts import signal
+    if any(k in fields for k in ("transcript","text","content","script")):
+        signal("disclosure",row.id)
+        for key in ("transcript","text","content","script"):
+            fields.pop(key,None)
+    if not active and (fields["voice"]["playable"] or fields["voice"]["audio_id"]):
+        signal("revoked",row.id)
+        raise ValueError("revoked")
     return fields
 
 

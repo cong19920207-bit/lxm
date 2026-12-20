@@ -27,3 +27,4 @@ class ChatSendIntent(Base):
     accepted_generation_id: Mapped[str | None] = mapped_column(UUID)
     conversation_id: Mapped[int | None]
     abandoned_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    abandon_requested_at: Mapped[datetime | None] = mapped_column(INSTANT)

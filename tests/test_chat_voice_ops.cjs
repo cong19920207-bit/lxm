@@ -96,6 +96,18 @@ async function main() {
       await tab('stats').click()
       await page.locator('#stats').getByText('当前私有存量').waitFor()
       assert.equal(await page.locator('#stats').getByText(/逐次核对/).count(),['tech_ops','ai_trainer'].includes(role)?0:1)
+      if(['super_admin','ops_admin','observer'].includes(role)){
+        const stats=page.locator('#stats')
+        await stats.locator('select[name=terminal]').selectOption('iphone_safari')
+        await stats.getByText('查询',{exact:true}).click()
+        await stats.locator('[data-drill*="cohort=final"][data-drill*="unsatisfied"]').first().click()
+        await page.locator('#records [data-detail]').waitFor()
+        assert.equal(await page.locator('#records select[name=terminal]').inputValue(),'iphone_safari')
+        await page.locator('[data-back]').click()
+        await stats.locator('meter').first().waitFor()
+        assert.equal(await stats.locator('select[name=terminal]').inputValue(),'iphone_safari')
+      }
+      if(role==='ai_trainer')assert.equal(await page.locator('#stats [data-drill]').count(),0)
       await page.close()
       console.log('PASS',role)
     }

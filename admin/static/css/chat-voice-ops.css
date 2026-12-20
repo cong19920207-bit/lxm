@@ -35,3 +35,8 @@
 #cv .ops-section summary {font-size:15px;font-weight:600}
 #cv .ops-section summary::marker {color:#8094af}
 #cv .voice-ops form .btn {height:36px}
+
+#cv .ops-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 22px;margin:18px 0}
+#cv .ops-counts span {display:flex;justify-content:space-between;gap:12px;color:#53657d}
+#cv .ops-counts b {color:#153557;font-variant-numeric:tabular-nums}
+#cv .voice-ops meter {width:min(120px,10vw);margin-right:10px;vertical-align:middle}

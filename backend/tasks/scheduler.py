@@ -367,6 +367,9 @@ def start_scheduler(diary_hour: int = 0, diary_minute: int = 15) -> None:
         max_instances=1, coalesce=True,
     )
 
+    scheduler.add_job(_run_chat_voice_monitor, trigger=IntervalTrigger(minutes=5),
+        id="chat_voice_monitor", name="聊天语音异常巡检", replace_existing=True,max_instances=1,coalesce=True)
+
     scheduler.add_job(
         _run_pet_rule_scan, trigger=IntervalTrigger(minutes=10),
         id='pet_rule_scan_task', name='养宠规则结算扫描', replace_existing=True,
@@ -507,6 +510,21 @@ async def _run_voice_retention():
             # Failed pages retain their cursor. A process restart starts a safe
             # idempotent sweep from zero, with no persistent config changes.
             logger.warning('voice.retention.%s_unavailable',kind)
+
+
+@fenced_scheduler
+async def _run_chat_voice_monitor():
+    from backend.database import async_session_maker
+    from backend.services import chat_voice_alerts, chat_voice_access, chat_voice_admin
+    if chat_voice_admin.environment()=="unconfigured":
+        return
+    try:
+        async with async_session_maker.begin() as db:
+            await chat_voice_alerts.scan(db)
+    except Exception:
+        logger.error("chat_voice_monitor_failed")
+    async with async_session_maker() as db:
+        await chat_voice_access.repair(db)
 
 
 @fenced_scheduler

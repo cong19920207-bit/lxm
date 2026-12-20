@@ -142,7 +142,7 @@ window.ChatVoiceOps=(()=>{
       if(!tech)root.querySelector('[data-unsent]').onclick=async()=>{
         try{const data=await request('unsubmitted?'+selection);
           modal('未受理与放弃','<section><p>按查询日期列出最近 100 条有准备记录的请求。缺失结果只标未知。</p>'+
-            table(['账号','准备时间','结果','放弃时间'],data.map(r=>[esc(r.user),stamp(r.prepared),r.abandoned?'已放弃':'未知',stamp(r.abandoned)]))+'</section>');}
+            table(['账号','准备时间','结果','放弃时间'],data.map(r=>[esc(r.user),stamp(r.prepared),word(r.state),stamp(r.abandoned)]))+'</section>');}
         catch(e){modal('读取失败','<section>'+esc(e.message)+'</section>');}};
     });
   }

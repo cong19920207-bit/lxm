@@ -9,6 +9,7 @@ from backend.services import chat_voice_records as records
 from backend.services.chat_voice_permissions import gate
 from backend.services import chat_voice_access as access
 from backend.services import chat_voice_usage as usage
+from backend.services import chat_voice_alerts as alerts, chat_voice_stats as stats
 from backend.utils.admin_auth import get_current_admin
 
 
@@ -52,6 +53,21 @@ async def issue(request: Request,admin=Depends(applicant),db=Depends(get_db)):
 async def stream(uid: int,mid: int,request: Request,admin=Depends(applicant),db=Depends(get_db)):
     data,headers,status=await access.read(db,admin,uid,mid,request)
     return Response(data,media_type="audio/mpeg",status_code=status,headers=headers)
+
+
+@router.get("/stats")
+async def summary(request: Request,admin=gate("summary"),db=Depends(get_db)):
+    return ApiResponse.ok(await stats.report(db,request.query_params,admin.role))
+
+
+@router.get("/alerts")
+async def alarms(request: Request,admin=gate("alarm"),db=Depends(get_db)):
+    return ApiResponse.ok(await alerts.panel(db,request.query_params))
+
+
+@router.post("/alerts")
+async def handle(request: Request,admin=gate("alarm"),db=Depends(get_db)):
+    return ApiResponse.ok(await alerts.review(db,admin,await body(request)))
 
 
 @router.get("/usage")

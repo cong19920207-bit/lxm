@@ -166,21 +166,27 @@ async def abandon(db, uid, key, *, apply, sessions):
             if apply:
                 await life.lock_user(db, uid)
             intent = await find(db, uid, key, current=apply)
+            async def observed(result):
+                # 走到本次仲裁终点才提交观测。持锁期间不允许发送抢占放弃结果。
+                if apply and intent and not intent.abandon_requested_at:
+                    intent.abandon_requested_at = await life.db_now(db)
+                    await db.commit()
+                return result
             if intent and intent.abandoned_at:
-                return {"abandon_state":"abandoned"}
+                return await observed({"abandon_state":"abandoned"})
             if intent and intent.accepted_generation_id:
-                return {"abandon_state":"accepted", "accepted_generation_id":intent.accepted_generation_id,
-                        "conversation_id":intent.conversation_id}
+                return await observed({"abandon_state":"accepted", "accepted_generation_id":intent.accepted_generation_id,
+                        "conversation_id":intent.conversation_id})
             sub = await life.find_submission(db, uid, "send", key, current=apply)
             if sub:
                 if sub.accepted_generation_id:
-                    return {"abandon_state":"accepted", "accepted_generation_id":sub.accepted_generation_id}
-                return unknown
+                    return await observed({"abandon_state":"accepted", "accepted_generation_id":sub.accepted_generation_id})
+                return await observed(unknown)
             if not apply or not intent or not intent.prepared_at or not intent.window_until:
-                return unknown
+                return await observed(unknown)
             now = await life.db_now(db)
             if not intent.prepared_at < intent.window_until <= now < intent.expires_at:
-                return unknown
+                return await observed(unknown)
             if intent.draft_id:
                 try:
                     row = await drafts.owned(db, uid, intent.draft_id, lock=True)
@@ -189,9 +195,10 @@ async def abandon(db, uid, key, *, apply, sessions):
                     row = None
                 if row:
                     if row.request_id != key.encode() or row.bound_message_id or row.state == "bound":
-                        return unknown
+                        return await observed(unknown)
                     drafts.revoke(row, "cancelled")
                     cleanup_id = row.draft_id
+            intent.abandon_requested_at = intent.abandon_requested_at or now
             intent.abandoned_at = now
             await db.commit()
     except Exception:

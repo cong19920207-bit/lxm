@@ -29,7 +29,7 @@ def seed_legacy(conn):
     meta = sa.MetaData()
     for name in POLICIES:
         if name not in {"chat_voice_message", "chat_voice_listening", "chat_send_intent", "chat_group_attempt", "chat_voice_draft",
-                        "chat_voice_admin_grant", "chat_voice_admin_audit", "chat_voice_usage"}:
+                        "chat_voice_admin_grant", "chat_voice_admin_audit", "chat_voice_usage", "chat_voice_alert"}:
             Base.metadata.tables[name].to_metadata(meta)
     table = meta.tables["conversation_log"]
     for constraint in list(table.constraints):

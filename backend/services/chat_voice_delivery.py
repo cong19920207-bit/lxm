@@ -111,6 +111,8 @@ class Delivery:
         denied = current.reply_reason
         if denied=="restricted" and not permission.text_allowed:
             raise Refused("conflict")
+        if denied=="restricted":
+            row.delivery={**row.delivery,"restricted_at_commit":True}
         output, linked, total = [], set(), 0
         for m,clip in zip(arr.items,self.clips,strict=True):
             if m.type=="text":

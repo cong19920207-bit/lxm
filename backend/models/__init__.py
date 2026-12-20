@@ -147,3 +147,4 @@ from backend.models.pet_text_visibility import PetTextVisibility
 from backend.models.chat_voice_access import VoiceGrant, VoiceAudit
 PET_MANAGED_TABLE_NAMES = PET_MANAGED_TABLE_NAMES | {'pet_text_visibility'}
 from backend.models.chat_voice_usage import VoiceUsage
+from backend.models.chat_voice_alert import VoiceAlert

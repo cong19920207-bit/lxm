@@ -293,7 +293,7 @@ class Upload:
             row.usage = {**asdict(item),"started_at":item.started_at.isoformat(),
                          "prior":prior.get("prior",[])+([{k:v for k,v in prior.items() if k!="prior"}] if prior else [])}
 
-    async def progress(self, expected, next_state, ref=None, result=None):
+    async def progress(self, expected, next_state, ref=None, result=None, *, usable=None):
         async with self.sessions.begin() as db:
             await check_user(db,self.uid)
             row = await owned(db,self.uid,self.did,lock=True)
@@ -316,6 +316,8 @@ class Upload:
                 row.cleanup_due=None
                 row.transcript=result.text.strip()
                 row.cues=[asdict(x) for x in result.cues]
+            if usable is not None:
+                row.usage={**(row.usage or {}),"usable":usable}
             return status(row)
 
     async def receive(self, socket):
@@ -350,7 +352,9 @@ class Upload:
                 return await self.progress("recognizing","retryable")
             if result.usage.outcome in ("interrupted","timeout","provider_error"):
                 return await self.progress("recognizing","retryable")
-            if not result.final_received or result.usage.outcome!="success" or not (result.text or "").strip():
+            usable=bool(result.final_received and result.usage.outcome=="success" and (result.text or "").strip())
+            await self.progress("recognizing","recognizing",usable=usable)
+            if not usable:
                 raise DraftError("no_final")
             mp3=await asyncio.to_thread(transcode,bytes(self.recording.data))
             ref=self.storage.reserve("user",mp3)

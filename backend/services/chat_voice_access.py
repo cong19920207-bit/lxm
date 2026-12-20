@@ -219,7 +219,11 @@ async def read(db,admin,uid,mid,request):
     except (AccessDenied,StorageError,InvalidRange) as exc:
         status=416 if isinstance(exc,InvalidRange) else 503 if isinstance(exc,StorageError) else 403
         return await denied(db,admin,"read",ref,reason,"read_failed",status)
-    await save(db,admin,"read",ref,reason,"read",revision=rev)
+    event=await save(db,admin,"read",ref,reason,"read",revision=rev)
+    if not event or event.result!="read":
+        from backend.services.chat_voice_alerts import signal
+        signal("unaudited",ref)
+        raise HTTPException(503,"无法核对审计")
     headers={**PRIVATE_HEADERS,"Accept-Ranges":"bytes","Content-Disposition":"inline"}
     if part:
         headers["Content-Range"]=f"bytes {part[0]}-{part[1]}/{file.byte_size}"
