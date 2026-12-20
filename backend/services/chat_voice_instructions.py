@@ -68,6 +68,31 @@ _REPORT_ACTION = re.compile(r"(?:他|她|别人|同事|朋友|对方|有人|昨�
                             r"(?:如果|假如|举例|翻译|转述|模拟)|(?:我自己|我来|我会|我去)(?:定|设|提醒)|"
                             r"(?:帮我写|文案|例句|原文|这句话|这句|代写|帮我回|提醒我自己)")
 _COPY_ONLY = re.compile(r"(?:别|不(?:要|用|许|能)?)(?:给我|替我|帮我|乱)?(?:编造?|捏造|找|瞎编)(?:任何)?(?:理由|借口|原因)")
+_WRITING = re.compile(
+    r"(?:然后|再|顺便)?(?:请|麻烦你|能不能|可以)?(?:帮我|帮忙|给我|替我)?"
+    r"(?:写|拟|起草|列出?|整理)(?:一下|一份|个|份|一封)?"
+    r"(?:申诉(?:信|书|稿|理由|材料|清单)?|(?:材料|证据|准备|事项)?清单)(?:吧|吗|呀)?"
+)
+_APART = r"分(?:成)?(?:两|2)条"
+_TOGETHER = r"合(?:在|成|到)一条"
+COUNTED_READING = rf"(?:语音|声音)(?:{_APART}|{_TOGETHER})(?:逐字|原样)?(?:读|念)"
+_READ_PARTS = re.compile(rf"(?:请|帮我)?(?P<only>只)?用{COUNTED_READING}(?:完|出)?[：:\s]*")
+
+
+def written_task(body):
+    """只标注明确要求起草的书面材料，排除他人转述、引文及已有文稿朗读。"""
+    outside = QUOTES.sub(" ", body)
+    return not _REPORTED.search(outside) and any(
+        _WRITING.fullmatch(part[0].strip()) for part in _CLAUSE.finditer(outside)
+    )
+
+
+def reading_request(body):
+    """只接受完整的本人分条或合读指令，引文中的「只」不构成交付限制。"""
+    body = body.strip().rstrip("。！")
+    match = _READ_PARTS.match(body)
+    if match and QUOTES.fullmatch(body, match.end()):
+        return "voice_only" if match["only"] else "prefer_voice"
 
 
 def reminder_directive(inputs):
@@ -102,6 +127,14 @@ def reply_guidance(inputs):
              "没依据时可以关心对方的打算、给假设性建议或问个具体问题。"]
     if re.search(r"上次|那次|上回|之前|还记得|那家|那杯",words):
         rules.append("计划、猜测和问句不能证明发生过。遇到错误前提请温和澄清，不补猜具体名称或经历。")
+    if any(written_task(m.body) for m in inputs):
+        rules.append("本轮要起草的材料须给出能直接复制的完整文字，单独要材料就选 text。"
+                     "缺少细节也先给可填写的稿件，未知项用【待填事项】一类占位，有依据的细节照实写。"
+                     "申诉稿写清申请复核的事项、经过、依据和诉求，清单则逐项列出要准备的材料。"
+                     "不虚构过错、证据或结果，不能只安慰或追问。另要声音时把口头回应和材料分开。")
+        if re.search("记录|凭证|证据|附件|截图|录音|录像",words):
+            rules.append("事实经过保留原有事项、时间与先后。材料名称逐字引用本人原话。"
+                         "不添加任何载体、附件、文件名、未提到的处理结果或额外诉求。")
     if no_invented_reason(inputs) and re.search("拒绝|婉拒|推掉|别给我揽|不想帮|不想去|回绝",words):
         rules.append("对方明确不许编理由。代拟婉拒只用「礼貌表达＋这件事我不能代做」一句，"
                      "不假设忙、没空、工作多，不接别的活。只输出可复制的成句，不加前言、评价或称呼。")
@@ -121,8 +154,8 @@ def requested_count(body):
     outside = QUOTES.sub("",body)
     if _REPORTED.search(outside) or declined(body):
         return None
-    together = re.search(r"同一条语音|合(?:在|成|到)一条语音",outside)
-    apart = re.search(r"(?:两|2)条语音|语音(?:分别|分开)发(?:两|2)条",outside)
+    together = re.search(rf"同一条语音|{_TOGETHER}语音|(?:语音|声音){_TOGETHER}(?:逐字|原样)?[读念说]",outside)
+    apart = re.search(rf"(?:两|2)条语音|语音(?:分别|分开)发(?:两|2)条|(?:语音|声音){_APART}(?:逐字|原样)?[读念说]",outside)
     if bool(together)!=bool(apart):
         return 1 if together else 2
     return None

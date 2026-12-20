@@ -5,13 +5,14 @@ from dataclasses import replace
 from hashlib import sha256
 
 from backend.services.chat_voice_instructions import (
-    QUOTES as _QUOTES, declined, mixed_inputs, requested_count, requested_spans, spoken_quotes, written_span,
+    COUNTED_READING, QUOTES as _QUOTES, declined, mixed_inputs, requested_count, requested_spans, spoken_quotes, written_span,
 )
 from backend.services.chat_voice_reply import Target, Targets, valid_span, reference_id, TARGET_KEYS
 
 
 _HISTORY = re.compile(r"(?:上(?:一)?轮|上(?:一)?条|刚才|之前|前面|那句|上次).*(?:读|念|复述)|(?:读|念).*(?:上轮|上一轮|上一条|那句|刚才|之前)")
-_READ = re.compile(r"(?:逐字|原样|照着|一字不差|原封不动).{0,8}(?:读|念|说)|(?:朗读|读出|念出|用语音读|读完[「『“])")
+_READ = re.compile(r"(?:逐字|原样|照着|一字不差|原封不动).{0,8}(?:读|念|说)|"
+                   rf"朗读|读出|念出|用语音读|读完[「『“]|{COUNTED_READING}")
 _REPORTED = re.compile(r"^(?:他|她|别人|朋友|同事|有人|对方|你)(?:说|让|叫|要|要求)|^(?:昨天|我昨天|以前|假如|如果)")
 _DIRECT = re.compile(r"(?:逐字读|逐字念|原样读|读出|用语音读)(?:出|一下)?[：:\s]*(.+?)(?=[，；,](?:再|同时|另|还)|$)", re.S)
 _VOICE = re.compile(r"语音|声音|想听|读|念|说声|说句")
@@ -160,6 +161,9 @@ def reference_hints(turn, history=()):
                      f"逐句写出全部 {len(hints)} 处台词，另有文字。")
         note += ("只写指定台词，不额外加昵称或祝福。文字信息另列完整稿，链接单独一条。检查每个 draft_positions 的实际正文都含对应原话。"
                  "发文字告知行程不等于约定日后提醒，未约定时 future 两项填无。")
+    elif len(turn.inputs)==1 and (count:=requested_count(turn.inputs[0].body)):
+        note = (f"若选语音，把指定原文按顺序完整写成 {count} 条 messages，逐字稿连起来与原文一致。"
+                "同一处原文只列一个目标，draft_positions 填全对应的稿位，不能漏掉后半段。")
     return "\n" + note + "若下列位置符合最后指令，逐项用作 voice_targets 并补 draft_positions：" + json.dumps(
         hints,ensure_ascii=False,separators=(",",":"))
 

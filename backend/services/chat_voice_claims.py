@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-from backend.services.chat_voice_instructions import QUOTES, no_invented_reason, reminder_directive
+from backend.services.chat_voice_instructions import QUOTES, no_invented_reason, reminder_directive, written_task
 from backend.services.chat_voice_decision import number
 from backend.utils.future_time_parser import parse_future_time
 
@@ -98,6 +98,26 @@ def unrequested_reminder(inputs, when, action):
     return bool(action and _REMINDER_ACTION.search(action) and not reminder_plan(inputs,when,action))
 
 
+_MATERIAL = re.compile(r"截图|录音|录像|照片|视频|复印件|处罚|处分|罚款|扣分")
+_ASSERTS = re.compile(r"附(?:件|上|有)?|依据[:为是]|证据[:为是]|核对|见下|已提交|已提供|"
+                      r"撤销|取消|撤回|更正|减轻|受到|作出|给予|相应|相关|对应")
+_OPTIONAL = re.compile(r"如有|若有|建议|可选|可(?:以)?附|需要|请附|无需|未附|不附|没附|不作|未受")
+_UNCONFIRMED = re.compile(r"没有|没[有找]?到|未提供|找不到|无相关|不存在|丢失|删掉|[?？]|如果|假如|"
+                          r"需要|建议|能否|能不能|不确定|不知道|并未|尚未|不涉及")
+
+
+def _unconfirmed_material(body, evidence):
+    """有记录不证明有截图，被批评也不证明受了处分。建议、待填项和举例不算事实。"""
+    for clause in _parts(re.sub(r"【[^】]*】", " ", body)):
+        if not _ASSERTS.search(clause) or _OPTIONAL.search(clause) or _UNCERTAIN.search(clause):
+            continue
+        for kind in set(_MATERIAL.findall(clause)):
+            latest = next((line for line in reversed(evidence) if kind in line), "")
+            if not latest or _UNCONFIRMED.search(latest) or "无"+kind in latest or "没"+kind in latest:
+                return True
+    return False
+
+
 def claim_issue(plan, items, targets, mapping, future):
     """调用方已逐字比对过目标及其位置。仅该位置是引文，其他气泡仍需逐项核实。"""
     literal = {n for t in targets.items if t.matched and t.kind=="verbatim" for n in mapping[t.ref]}
@@ -108,7 +128,10 @@ def claim_issue(plan, items, targets, mapping, future):
     no_more_work = any(_NO_MORE_WORK.search(s) for s in words)
     fiction = any(_FICTION.search(s) for s in words) and not authoring
     evidence = [QUOTES.sub("", m.content) for m in plan.history if m.role=="user"] + words
-    sources = [part for s in evidence for part in _parts(s) if not _NOT_EVIDENCE.search(part)]
+    clauses = [part for s in evidence for part in _parts(s)]
+    if not fiction and any(written_task(m.body) for m in inputs) and _unconfirmed_material(body, clauses):
+        return "unsupported_fact"
+    sources = [part for part in clauses if not _NOT_EVIDENCE.search(part)]
     recall = any(_ORDER_QUESTION.search(s) for s in words)
     for clause in _parts(body):
         if _UNCERTAIN.search(clause):

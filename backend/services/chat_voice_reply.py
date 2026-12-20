@@ -6,7 +6,9 @@ import json
 import re
 
 from backend.constants import MAX_MESSAGES_COUNT, MAX_SINGLE_MESSAGE_LENGTH
-from backend.services.chat_voice_instructions import mixed_inputs, mixed_request, requested_spans
+from backend.services.chat_voice_instructions import (
+    mixed_inputs, mixed_request, reading_request, requested_spans, written_task,
+)
 from backend.services.llm_service import Step5Output, Step5ParseError, parse_step5_output
 
 
@@ -340,8 +342,13 @@ def verify_requirement(plan, checked):
             return Requirement(recoverable=False)
         if _REPORT.search(m.body):
             continue
-        if (m.origin.reason=="verified" and m.origin.body_digest==sha256(m.body.encode()).digest()
-                and mixed_request(m.body) and requested_spans(m.body)):
+        trusted = m.origin.reason=="verified" and m.origin.body_digest==sha256(m.body.encode()).digest()
+        if trusted:
+            required |= written_task(m.body)
+            if len(inputs)==1 and (kind:=reading_request(m.body)):
+                proof = kind,(m.id,0,len(m.body))
+                continue
+        if trusted and mixed_request(m.body) and requested_spans(m.body):
             proof = "prefer_voice",(m.id,0,len(m.body))
             required = True
             continue

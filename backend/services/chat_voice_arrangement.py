@@ -9,7 +9,7 @@ from backend.services import chat_voice_processing as processing
 from backend.services.chat_voice_reply import STYLES, NOT_SPOKEN, decode_object, repeated
 from backend.services.chat_voice_targets import matches_positions, spoken_words, target_text
 from backend.services.chat_voice_history import read_only_history
-from backend.services.chat_voice_instructions import GREETING, mixed_inputs, requested_count
+from backend.services.chat_voice_instructions import GREETING, mixed_inputs, requested_count, written_task
 from backend.services.chat_voice_decision import verified_duration_claim
 from backend.services.chat_voice_claims import claim_issue
 
@@ -189,9 +189,10 @@ def _mixed_locations(plan, decision, items, mapping, voiced):
                 cursor = _GREETING_END.match(actual,cursor).end()
         if cursor!=len(actual):
             raise Rejected("mapping")
-    count = _count(plan,decision)
-    if count and len(voiced)!=count:
-        raise Rejected("mapping")
+
+
+_DOCUMENT = re.compile(r"【[^】]+】|(?:事项|经过|依据|诉求|申请人|证据|附件)[：:]|申请复核|"
+                       r"(?:^|\n)\s*(?:\d+[.、]|[一二三四五六七八九十]+、)")
 
 
 def _locations(plan, decision, items, mapping):
@@ -199,8 +200,20 @@ def _locations(plan, decision, items, mapping):
             or not matches_positions(plan,decision.targets,items,mapping)):
         raise Rejected("mapping")
     voiced = {n for n,m in enumerate(items,1) if m.type=="voice"}
-    if voiced and mixed_inputs(plan.turn.inputs):
-        _mixed_locations(plan,decision,items,mapping,voiced)
+    if voiced:
+        if decision.request.requires_text:
+            if len(voiced)==len(items):
+                raise Rejected("mapping")
+            if any(written_task(m.body) for m in plan.turn.inputs):
+                # 只有寒暄留在文字里，仍然无法复制材料。保留完整原稿走文字回退。
+                if any(_DOCUMENT.search(items[n-1].content) for n in voiced):
+                    raise Rejected("mapping")
+        if count:=_count(plan,decision):
+            positions = {n for group in mapping.values() for n in group}
+            if len(positions)!=count or not positions.issubset(voiced):
+                raise Rejected("mapping")
+        if mixed_inputs(plan.turn.inputs):
+            _mixed_locations(plan,decision,items,mapping,voiced)
     return tuple((t.ref,tuple(mapping[t.ref])) for t in _targets(decision))
 
 

@@ -89,7 +89,7 @@ async def internal(db, key, lock=False):
     if not key:
         return None
     stmt = select(AdminConfig).where(AdminConfig.config_key == key, AdminConfig.is_draft.is_(False))
-    rows = (await db.scalars(stmt.with_for_update() if lock else stmt)).all()
+    rows = (await db.scalars(stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt)).all()
     if len(rows) > 1:
         conflict()
     return rows[0] if rows else None
@@ -115,6 +115,9 @@ async def record(db, key, data, operator):
     if not obj:
         obj = AdminConfig(config_key=key, version=0, is_draft=False)
         db.add(obj)
+    if key.startswith("chat_voice_proof_"):
+        from backend.services.chat_voice_acceptance import continuous_pass
+        data = dict(data, passed_since=continuous_pass(obj,data))
     obj.config_value, obj.is_active, obj.updated_by = encode(data), True, operator
     obj.version += 1
     await db.flush()
@@ -122,28 +125,33 @@ async def record(db, key, data, operator):
 
 async def evidence_set(db, pub, lock=False):
     """一次取齐两项服务及四端证据。发布时锁定并绑定证据版本。"""
+    from backend.services.chat_voice_acceptance import accepted, binding, device_key, prompt_revision, reviewed_styles
     a, b = service_key(pub, "recording"), service_key(pub, "reply")
-    devices = {t:f"chat_voice_terminal_{pub.config.environment}_{t}" for t in TERMINALS}
+    devices = {t:device_key(pub.config.environment,t) for t in TERMINALS}
     keys = [key for key in (a, b, *devices.values()) if key]
     stmt = select(AdminConfig).where(AdminConfig.config_key.in_(keys), AdminConfig.is_draft.is_(False))
-    rows = (await db.scalars(stmt.with_for_update() if lock else stmt)).all()
+    rows = (await db.scalars(stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt)).all()
     data = {r.config_key:r for r in rows}
     if len(data) != len(rows):
         conflict()
     asr, tts = proof_value(data.get(a)), proof_value(data.get(b))
     styles = tts.get("styles")
     verified = frozenset(k for k,v in styles.items() if v is True) if isinstance(styles,dict) else frozenset()
+    prompt = await prompt_revision(db,lock) if tts.get("standard") is True else None
     results = {}
     for terminal, key in devices.items():
         device = proof_value(data.get(key))
+        scope = pub.config.terminals.get(terminal,TerminalScope())
+        recording = accepted(device,"recording",binding(terminal,"recording",data.get(a),None),scope.recording)
+        reply = accepted(device,"reply",binding(terminal,"reply",data.get(b),prompt),scope.reply)
+        # 未验收的端仍可展示服务试音结果，运行时还须该端通过并逐项核对。
+        eligible = reviewed_styles(device["reply"], tts, verified) if reply else verified
         results[terminal] = Verification(
-            pub.config.environment, terminal,
-            bool(a and device.get("recording") == a), bool(b and device.get("reply") == b),
-            device.get("private_recording") is True,
+            pub.config.environment, terminal, recording, reply, recording,
             pub.asr if asr.get("passed") is True else None,
             pub.tts if tts.get("standard") is True else None,
             pub.voice if tts.get("standard") is True else None,
-            STANDARD, EXPRESSIVE, MAPPING_VERSION, verified if tts.get("standard") is True else frozenset(),
+            STANDARD, EXPRESSIVE, MAPPING_VERSION, eligible if tts.get("standard") is True else frozenset(),
         )
     versions = {name:[k, data[k].version if k in data else 0]
                 for name,k in {"recording":a,"reply":b,**devices}.items()}
@@ -161,14 +169,14 @@ def missing_requirements(pub, v, side):
     issues = []
     if side == "recording":
         if not v.input_passed:
-            issues.append("采集及本人回放")
+            issues.append("采集及本人回放、网关和账号范围的验收记录")
         if not v.private_recording:
             issues.append("私有存储")
         if not pub.asr or v.asr != pub.asr:
             issues.append("识别授权及实测")
     else:
         if not v.output_passed:
-            issues.append("播放与恢复")
+            issues.append("播放与恢复、模型评审和账号范围的验收记录")
         if (not pub.voice or v.voice != pub.voice or not pub.tts
                 or v.tts != pub.tts or v.standard_model != STANDARD):
             issues.append("合成授权及同音色基线")
@@ -193,7 +201,7 @@ async def state(db, lock=False):
     # 首次保存也须串行。用锁定读取得通话源，避免沿用身份校验时的事务快照。
     voice = await read_published_voice(db, lock=lock)
     stmt = select(AdminConfig).where(AdminConfig.config_key == CONFIG_KEY).order_by(AdminConfig.version)
-    rows = (await db.scalars(stmt.with_for_update() if lock else stmt)).all()
+    rows = (await db.scalars(stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt)).all()
     active = [r for r in rows if r.is_active and not r.is_draft]
     drafts = [r for r in rows if r.is_draft]
     history = {r.version: r for r in rows if not r.is_draft}
@@ -252,6 +260,15 @@ async def valid_accounts(db, s, lock=False):
             raise Invalid(ids[i], f"账号 {i} 不存在或已禁用")
 
 
+def eligible_styles(config, checks):
+    enabled = [t for t,v in config.terminals.items() if v.reply.mode!="off"]
+    verified = [v.styles for t,v in checks.items() if v.output_passed and v.voice and v.tts
+                and v.expressive_model==EXPRESSIVE and v.mapping_version==MAPPING_VERSION and (not enabled or t in enabled)]
+    if enabled and len(verified)!=len(enabled):
+        return frozenset()
+    return frozenset().union(*verified) if not enabled else frozenset.intersection(*verified)
+
+
 async def inspect_draft(db, s, lock=False):
     old, new = values(s.live.config), values(s.draft)
     pub = s.candidate
@@ -279,13 +296,14 @@ async def inspect_draft(db, s, lock=False):
             dependencies[side] = versions[side]
             if not get_chat_voice_credentials(new[ref]):
                 missing.append(ref + " 未配置")
-    if not s.draft.enhancements.issubset(s.live.config.enhancements) or "tts_ref" in diff:
+    if s.draft.enhancements and (not s.draft.enhancements.issubset(s.live.config.enhancements)
+            or "tts_ref" in diff or any(k.endswith(".reply") and pair[1]["mode"]!="off" for k,pair in diff.items())):
         dependencies["reply"] = versions["reply"]
-        v = checks[TERMINALS[0]]
+        dependencies.update({t:versions[t] for t in TERMINALS})
+        allowed = eligible_styles(s.draft, checks)
         for style in sorted(s.draft.enhancements):
-            if (style not in v.styles or not v.voice or not v.tts or v.expressive_model != EXPRESSIVE
-                    or v.mapping_version != MAPPING_VERSION):
-                missing.append("enhancements." + style + " 未通过同音色与语气验证")
+            if style not in allowed:
+                missing.append("enhancements." + style + " 未通过同音色、语气或分端验证")
     stamp = digest([pub.version, s.revision, new, dependencies])
     return diff, missing, stamp
 
@@ -316,12 +334,12 @@ async def panel(db, writer):
                            expressive=voice.expressive) if voice else None,
                 polish=_is_switch_on(switch), window=CLIENT_TIMING["text_admission_reconcile_window_ms"] / 1000,
                 status=dict(asr=bool(s.live.asr), tts=bool(s.live.tts), recognized=bool(evidence.asr),
-                            compared=bool(evidence.voice and evidence.tts), styles=sorted(evidence.styles)))
+                            compared=bool(evidence.voice and evidence.tts), styles=sorted(eligible_styles(c, checks))))
     if writer:
         diff, missing, stamp = await inspect_draft(db, s)
-        candidate = await verification(db, s.candidate, TERMINALS[0])
+        candidate, _ = await evidence_set(db, s.candidate)
         info.update(revision=s.revision, draft=values(s.draft), missing=missing, diff=diff,
-                    eligible_styles=sorted(candidate.styles),
+                    eligible_styles=sorted(eligible_styles(s.draft, candidate)),
                     tested=bool(s.revision and not missing and s.checked.get("stamp") == stamp),
                     history=[0] + sorted(k for k in s.history if k < s.live.version) if s.live.version else [],
                     credentials={k: bool(get_chat_voice_credentials(k)) for k in ("chat_asr","chat_tts","doubao_s2s")})

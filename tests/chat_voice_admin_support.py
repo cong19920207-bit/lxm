@@ -70,14 +70,20 @@ async def admin_app(*, mysql=False, auth=False):
 
 
 async def provide_proofs(maker, *, terminals=svc.TERMINALS):
+    from backend.services import chat_voice_acceptance as acceptance
+    from backend.services.chat_voice_capabilities import Scope
     async with maker.begin() as db:
         pub = (await svc.state(db)).candidate
         a, b = [svc.service_key(pub, side) for side in svc.SIDES]
         await svc.record(db, a, {"passed": True}, "fixture")
         await svc.record(db, b, {"standard": True, "styles":{"gentle":True}}, "fixture")
+        actor = SimpleNamespace(id=1, username="fixture", role="super_admin", is_active=True, is_locked=False)
         for t in terminals:
-            await svc.record(db, "chat_voice_terminal_test_"+t,
-                             dict(recording=a, reply=b, private_recording=True), "fixture")
+            for side in svc.SIDES:
+                target = await acceptance.target(db,t,side)
+                await acceptance.register(db,actor,target,report_sha256=svc.digest(["fixture",t,side]),
+                                          scope=Scope(mode="all"),checks=acceptance.REQUIRED[side],
+                                          styles={"gentle"} if side=="reply" else set())
 
 
 async def bridge():
