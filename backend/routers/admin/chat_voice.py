@@ -12,8 +12,10 @@ from backend.services import chat_voice_admin as service
 from backend.services import chat_voice_trials as trials
 from backend.services.chat_voice_permissions import gate, WRITERS
 from backend.utils.admin_auth import log_operation
+from backend.routers.admin import chat_voice_ops
 
 router = APIRouter()
+router.include_router(chat_voice_ops.router)
 
 
 def failure(exc):

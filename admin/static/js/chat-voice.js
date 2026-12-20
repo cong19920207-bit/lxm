@@ -129,8 +129,8 @@
     } finally { busy=false; }
   }
   document.querySelectorAll('[data-pane]').forEach(tab=>tab.onclick=async()=>{
-    if (busy || service.busy() || !data) return;
-    if (dirty && tab.dataset.pane==='service') return message('请先保存修改或重新读取，试听只使用已保存的配置。',true);
+    if (busy || service.busy() || (!data && tab.dataset.pane==='service')) return;
+    if (dirty && tab.dataset.pane!=='config') return message('请先保存修改或重新读取，试听只使用已保存的配置。',true);
     document.querySelectorAll('[data-pane]').forEach(t=>{
       const selected=t===tab;
       t.setAttribute('aria-pressed',String(selected));
@@ -138,8 +138,13 @@
     });
     service.stop();
     if (tab.dataset.pane==='service') { message(''); await service.load(data); }
-    else await reload();
+    else if (tab.dataset.pane==='config') {if (!dirty) await reload();}
+    else {message('');await ChatVoiceOps.open(tab.dataset.pane);}
   });
-  $('refresh').onclick=()=>{ if (!busy && !service.busy() && (!dirty || confirm('放弃未保存的修改并重新读取？'))) reload(); };
+  $('refresh').onclick=()=>{
+    const key=document.querySelector('[data-pane][aria-pressed=true]').dataset.pane;
+    if (!['config','service'].includes(key)) return ChatVoiceOps.open(key);
+    if (!busy && !service.busy() && (!dirty || confirm('放弃未保存的修改并重新读取？'))) reload();
+  };
   reload();
 })();

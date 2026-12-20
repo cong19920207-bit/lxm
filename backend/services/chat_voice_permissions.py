@@ -12,6 +12,7 @@ OPERATIONS = {
     "prompt_edit": PROMPT,
     "polish": PROMPT,
     "conversation": SUPER + ("ops_admin", "observer"),
+    "records": SUPER + ("ops_admin", "observer", "tech_ops"),
     "faults": WRITERS + ("observer",),
     "playback": SUPER,
     "preauthorization": SUPER,

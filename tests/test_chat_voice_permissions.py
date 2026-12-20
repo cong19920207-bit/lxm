@@ -14,6 +14,7 @@ from tests.test_chat_voice_admin import ROLES, studio, credentials
 
 # 列顺序为超管、技术运维、AI 训练员、运营管理员、观察者。
 MATRIX = {
+    "records":"11011",
     "summary":"11111", "configuration":"11000", "prompt_preview":"10101", "prompt_edit":"10100",
     "polish":"10100", "conversation":"10011", "faults":"11001", "playback":"10000",
     "preauthorization":"10000", "alarm":"11000", "retry_cleanup":"11000",

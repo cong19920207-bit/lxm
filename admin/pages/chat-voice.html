@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
   <link rel="stylesheet" href="/admin/static/css/chat-voice.css">
   <link rel="stylesheet" href="/admin/static/css/chat-voice-listen.css">
+  <link rel="stylesheet" href="/admin/static/css/chat-voice-ops.css">
 </head>
 <body>
 <div id="sidebar-mount"></div>
@@ -17,16 +18,20 @@
       <nav aria-label="聊天语音消息">
         <button class="cv-tab" aria-pressed="true" data-pane="config">功能配置</button>
         <button class="cv-tab" aria-pressed="false" data-pane="service">服务与音色</button>
+        <button class="cv-tab" aria-pressed="false" data-pane="records" hidden>发送记录</button>
       </nav>
       <span id="summary"></span><button class="btn btn-default" id="refresh">重新读取</button>
     </div>
     <p id="message" role="status" aria-live="polite">正在读取配置…</p>
     <div id="config"></div>
     <div id="service" hidden></div>
+    <div id="records" class="voice-ops" hidden></div>
+    <dialog id="ops-detail" class="voice-ops"></dialog>
   </main>
 </div>
 <script src="/admin/static/js/admin-api.js?v=chat-voice-1"></script>
 <script src="/admin/static/js/chat-voice-listen.js"></script>
 <script src="/admin/static/js/chat-voice-service.js"></script>
+<script src="/admin/static/js/chat-voice-ops.js"></script>
 <script src="/admin/static/js/chat-voice.js"></script>
 </body></html>

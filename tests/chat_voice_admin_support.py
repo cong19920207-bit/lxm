@@ -19,6 +19,8 @@ from backend.models.admin_user import AdminUser
 from backend.models.memory_config import MemoryConfigHead
 from backend.models.agent_message import AgentMessage
 from backend.models.chat_lifecycle import ChatGeneration, ChatMessageState
+from backend.models import ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft
+from backend.models.chat_lifecycle import ChatGenerationMessage, ChatUserState, ChatResendQuota
 from backend.routers.admin import chat_voice, users, prompt_mgmt
 from backend.services import chat_voice_admin as svc
 from backend.utils.admin_auth import get_current_admin
@@ -33,7 +35,9 @@ async def admin_app(*, mysql=False, auth=False):
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
                 x.__table__ for x in (User, ConversationLog, ChatVoiceMessage, svc.AdminConfig, AdminOperationLog,
-                                      AgentMessage, ChatGeneration, ChatMessageState, AdminUser, MemoryConfigHead)]))
+                                      AgentMessage, ChatGeneration, ChatMessageState, AdminUser, MemoryConfigHead,
+                                      ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft, ChatGenerationMessage,
+                                      ChatUserState, ChatResendQuota)]))
         maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         voice = get_default_voice_call_config(dict(config_key="persona", version=2, content_sha256=PERSONA_HASH))
         voice["voice"].update(voice_id="S_synthetic", voice_version="test", speech_rate=10)
@@ -86,6 +90,9 @@ async def bridge():
         os.environ["DOUBAO_CHAT_"+name+"_ACCESS_KEY"] = "test-credential"
     async with admin_app() as (client, maker):
         await provide_proofs(maker, terminals=["desktop_chrome"])
+        if os.getenv("CHAT_OPS_BRIDGE"):
+            from tests.chat_ops_support import seed
+            await seed(maker)
         if os.environ.get("CHAT_PROMPT_BRIDGE")=="1":
             from backend.services.prompt_builder import SYSTEM_PROMPT_TEXT
             async with maker.begin() as db:

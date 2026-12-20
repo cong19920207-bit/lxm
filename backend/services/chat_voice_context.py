@@ -131,6 +131,7 @@ class TurnVoice:
     listening: ListeningState
     capability: Capabilities
     templates: dict = field(default_factory=dict, repr=False)
+    context_meta: dict = field(default_factory=dict, repr=False)
 
     def constraints(self):
         parts = []
@@ -160,7 +161,12 @@ class VoicePlan:
     budget_closed: bool = False
 
     def audit(self):
-        return {"ranges":[[str(m.id), 0, len(m.body)] for m in self.turn.inputs],
+        turn = self.turn
+        return {**turn.context_meta, "terminal": turn.terminal, "config_version": turn.capability.config_version,
+                "input_types": [m.message_type for m in turn.inputs],
+                "frequency": {"known": turn.usage.known, "distance": turn.usage.distance,
+                              "rounds": turn.usage.rounds, "last": turn.usage.last},
+                "ranges":[[str(m.id), 0, len(m.body)] for m in self.turn.inputs],
                 "dropped":list(self.dropped), "budget_closed":self.budget_closed,
                 "reply_reason":self.turn.capability.reply_reason, "restricted":self.turn.listening.restricted}
 
@@ -200,6 +206,10 @@ async def load_turn(sessions, handle, raw):
         ctx = ChatContext(uid, terminal, attempt.channel == "h5", False,
                           playback.get("can_play") is True, False, False, time_left)
         capability = decide(pub, ctx, await verification(db, pub, terminal))
+        config = getattr(raw, "config", None)
+        meta = dict(environment=environment(), model_id=getattr(config, "reply_model", None),
+                    prompt_version=getattr(getattr(config, "reply_settings", None), "version", None),
+                    level=getattr(raw, "round_context", {}).get("level"))
         return TurnVoice(attempt.group_id, attempt.operation, attempt.channel, terminal, tuple(inputs),
                          attempt.requirement, await usage(db, uid, raw.history_candidates),
-                         await read_listening(db, uid), capability)
+                         await read_listening(db, uid), capability, context_meta=meta)

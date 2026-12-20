@@ -1,0 +1,37 @@
+#cv nav {flex-wrap:wrap;gap:0 19px}
+#cv .cv-tab {white-space:nowrap}
+#cv .voice-ops {color:#25344a; font-size:14px}
+#cv .ops-filters {display:flex; flex-wrap:wrap; gap:12px;align-items:end}
+#cv .ops-filters label {display:grid;gap:4px;color:#53657d;font-size:13px;min-width:110px}
+#cv .ops-filters input,#cv .ops-filters select {width:145px}
+#cv .ops-filters details {width:100%}
+#cv .ops-filters summary,#cv .ops-section summary {color:#176ac1;cursor:pointer;margin:4px 0 10px}
+#cv .voice-ops button {cursor:pointer}
+#cv .voice-ops button:disabled {cursor:not-allowed}
+#cv .ops-link {color:#1167bb;border:0;background:none;padding:5px 2px;font-size:14px}
+#cv .ops-head {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+#cv .ops-head h2 {margin:0 auto 0 0}
+#cv .voice-ops th {white-space:nowrap}
+#cv .voice-ops td {max-width:270px;overflow-wrap:anywhere}
+#cv .ops-items {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;margin:12px 0}
+#cv .ops-item {padding:12px 14px;border-radius:7px;background:#f4f8fe;overflow-wrap:anywhere}
+#cv .ops-item b {font-size:18px}
+#cv .ops-item small {margin:2px 0;color:#50637d}
+#cv #ops-detail {width:min(1080px,94vw);max-height:90vh;margin:auto;padding:0;background:#f2f5fa;border:0;border-radius:12px;box-shadow:0 18px 64px #10244030}
+#cv #ops-detail::backdrop {background:#15264070}
+#cv #ops-detail>.ops-head {position:sticky;top:0;background:#fff;padding:14px 22px;border-bottom:1px solid #dee7f2;z-index:1}
+#cv #ops-detail section {margin:12px 16px}
+#cv .ops-section {border-top:1px solid #e8eef6;padding:12px 0}
+#cv .ops-section dl {display:grid;grid-template-columns:minmax(92px,auto) 1fr;gap:4px 16px;font-size:13px;overflow-wrap:anywhere}
+#cv .ops-section dt {color:#596579}
+#cv .ops-section dd {margin:0}
+#cv .ops-section dd dl {padding-left:12px;border-left:2px solid #e3ebf6}
+#cv .ops-source {white-space:pre-wrap;overflow-wrap:anywhere}
+#cv .ops-id {font-family:monospace;font-size:12px}
+#cv .ops-tag {display:inline-block;color:#147652;background:#e5f7ee;padding:2px 8px;border-radius:6px}
+#cv .ops-tag.warn {background:#fff0db}
+#cv .ops-tag.muted {color:#4d617b;background:#eef2f7}
+#cv .voice-ops table {min-width:660px}
+#cv .ops-section summary {font-size:15px;font-weight:600}
+#cv .ops-section summary::marker {color:#8094af}
+#cv .voice-ops form .btn {height:36px}

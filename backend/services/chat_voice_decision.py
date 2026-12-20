@@ -265,7 +265,8 @@ async def authorize(sessions, handle, plan, checked, *, safe, account_zone=None,
             .join(ConversationLog,ConversationLog.id==ChatGenerationMessage.conversation_id)
             .where(ChatGenerationMessage.generation_id==gid,ChatGenerationMessage.user_id==uid,
                    ConversationLog.user_id==uid).order_by(ChatGenerationMessage.ordinal))
-        attempt.delivery = {**attempt.delivery, "input": {**plan.audit(), "members": [
+        attempt.delivery = {**attempt.delivery, "draft_count": len(checked.business.messages) if checked.business else None,
+                            "input": {**plan.audit(), "members": [
             dict(id=mid, ordinal=n, included=bool(included), sort_seq=str(seq))
             for mid,n,included,seq in members]}}
         await db.flush()
