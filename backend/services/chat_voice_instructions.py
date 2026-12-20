@@ -71,7 +71,7 @@ _COPY_ONLY = re.compile(r"(?:别|不(?:要|用|许|能)?)(?:给我|替我|帮我
 _WRITING = re.compile(
     r"(?:然后|再|顺便)?(?:请|麻烦你|能不能|可以)?(?:帮我|帮忙|给我|替我)?"
     r"(?:写|拟|起草|列出?|整理)(?:一下|一份|个|份|一封)?"
-    r"(?:申诉(?:信|书|稿|理由|材料|清单)?|(?:材料|证据|准备|事项)?清单)(?:吧|吗|呀)?"
+    r"(?:(?:关于[^，。！？；\n]{1,24}的)?申诉(?:信|书|稿|理由|材料|清单)?|(?:材料|证据|准备|事项)?清单)(?:吧|吗|呀)?"
 )
 _APART = r"分(?:成)?(?:两|2)条"
 _TOGETHER = r"合(?:在|成|到)一条"
@@ -111,9 +111,18 @@ def reminder_directive(inputs):
 
 
 def delivery_request(inputs):
-    """普通聊天的正文校验和成功后的预约处理共用同一组原话。"""
-    bodies = (QUOTES.sub("", m.body) for m in inputs)
-    return mixed_inputs(inputs) or any(READ_REQUEST.search(s) or _SEND_PLAN.search(s) for s in bodies)
+    """朗读、口头问候和代拟材料都在本轮交付。本人另行约定或取消由 reminder_directive 判定。"""
+    if mixed_inputs(inputs):
+        return True
+    for item in inputs:
+        outside = QUOTES.sub("", item.body)
+        if READ_REQUEST.search(outside) or _SEND_PLAN.search(outside):
+            return True
+        if written_task(item.body) or reading_request(item.body):
+            return True
+        if not _REPORTED.search(outside) and _VOICE.search(outside) and _SAY.search(outside) and GREETING.search(outside):
+            return True
+    return False
 
 
 def no_invented_reason(inputs):
@@ -132,7 +141,13 @@ def reply_guidance(inputs):
                      "缺少细节也先给可填写的稿件，未知项用【待填事项】一类占位，有依据的细节照实写。"
                      "申诉稿写清申请复核的事项、经过、依据和诉求，清单则逐项列出要准备的材料。"
                      "不虚构过错、证据或结果，不能只安慰或追问。另要声音时把口头回应和材料分开。")
-        if re.search("记录|凭证|证据|附件|截图|录音|录像",words):
+        if "申诉" in words and re.search("记录|凭证|证据|附件|截图|录音|录像|截止|提交|扣分|处罚|处分",words):
+            rules.append("有具体事实的申诉直接写成一段简短信件。先点明要复核的事项，再照录本人给出的经过，"
+                         "最后请对方核对已有依据。保持提交时间与截止时间各自对应，材料名称沿用原词。"
+                         "有记录只表示可核对记录，不推测记录来自哪个系统或平台。被批评只请求复核批评。"
+                         "只有本人另有明说，才写具体载体、已附材料或受到的处理。照顾否定与更正，"
+                         "以最后确认的事实为准。已知事实足够时省略模板、示例和未提到的字段。")
+        elif re.search("记录|凭证|证据|附件|截图|录音|录像",words):
             rules.append("事实经过保留原有事项、时间与先后。材料名称逐字引用本人原话。"
                          "不添加任何载体、附件、文件名、未提到的处理结果或额外诉求。")
     if no_invented_reason(inputs) and re.search("拒绝|婉拒|推掉|别给我揽|不想帮|不想去|回绝",words):

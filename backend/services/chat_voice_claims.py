@@ -98,22 +98,105 @@ def unrequested_reminder(inputs, when, action):
     return bool(action and _REMINDER_ACTION.search(action) and not reminder_plan(inputs,when,action))
 
 
-_MATERIAL = re.compile(r"截图|录音|录像|照片|视频|复印件|处罚|处分|罚款|扣分")
-_ASSERTS = re.compile(r"附(?:件|上|有)?|依据[:为是]|证据[:为是]|核对|见下|已提交|已提供|"
-                      r"撤销|取消|撤回|更正|减轻|受到|作出|给予|相应|相关|对应")
-_OPTIONAL = re.compile(r"如有|若有|建议|可选|可(?:以)?附|需要|请附|无需|未附|不附|没附|不作|未受")
-_UNCONFIRMED = re.compile(r"没有|没[有找]?到|未提供|找不到|无相关|不存在|丢失|删掉|[?？]|如果|假如|"
-                          r"需要|建议|能否|能不能|不确定|不知道|并未|尚未|不涉及")
+_MEDIA = re.compile(r"截图|截屏|录音|录像|照片|视频|复印件")
+_SCORE = r"[0-9零〇一二两三四五六七八九十百]{1,4}"
+_POINTS = re.compile(rf"扣(?:了|除|的|除的)?({_SCORE})?分")
+_REVERSED_POINTS = re.compile(rf"({_SCORE})分的?扣除")
+_SANCTION = re.compile(r"处罚|处分|罚款|扣分|书面警告")
+_ASSERTS = re.compile(r"附|依据[:为是]|证据[:为是]|核对|复核|核算|见下|提交|提供|保留|显示|佐证|证明|"
+                      r"撤销|取消|撤回|更正|减轻|受到|遭到|作出|给予|相应|相关|对应|被|收到")
+_OPTIONAL = re.compile(r"如有|若有|建议|可选|可(?:以)?附|如需|请附|无需|不必|不用附|未附|未作为附件|不附|没附|不作|未受|仅供参考")
+_UNCONFIRMED = re.compile(r"没[有找留说]|未提供|找不到|无相关|不存在|丢失|弄丢|删掉|[?？]|如果|假如|"
+                          r"需要|建议|能否|能不能|不确定|不知道|并未|尚未|不涉及|别写|别加|不要写|未受|"
+                          r"(?:同学|朋友|他|她|别人)(?:说|有|提交|提供)")
+_ATTACHED = re.compile(r"(?:已|现|随信|随文|一并)(?:经)?附|附[上在于:]|附件[:为是]|随附|附(?:有)?提交|(?:见|作为)附件")
+_PAPER = re.compile(r"提交记录|提交凭证|提交回执|上交记录|交作业记录")
+_ORIGIN = re.compile(r"(?:教务|教学|作业|学校)?(?:系统|平台)|学习通|钉钉|邮箱")
+_DENIAL = re.compile(r"(?:没有|没被|并未|不存在|未曾|还没|未被|未保存)(?:任何|提交|保存|被|因此被|因[此为].{0,8}被)?$")
+_CLOCK = re.compile(r"(?:(?:周|星期)([一二三四五六日天]))?(凌晨|早上|上午|中午|下午|晚上)?"
+                    r"([0-9零〇一二两三四五六七八九十]{1,3})(?::(\d{2})|点(?:([0-9零〇一二两三四五六七八九十]{1,3})分|(半))?)")
+
+
+def _filing_time(clause):
+    """每句只对应一个明确时刻。多事件、举例及纠正前的陈述不拿来推算。"""
+    times = list(_CLOCK.finditer(clause))
+    if len(times)!=1 or re.search("记错|说错|误说|误报|误表述|并非|不是|如果|假如|举例|[?？]", clause):
+        return None
+    stamp = times[0]
+    day, period, hour, minute, mins, half = stamp.groups()
+    try:
+        hour = number(hour)
+        minute = 30 if half else number(minute or mins or "0")
+    except ValueError:
+        return None
+    if hour>23 or minute>=60:
+        return None
+    if period in ("下午", "晚上") and hour<12:
+        hour += 12
+    if "截止" in clause and not re.search(r"截止(?:时间)?前(?:的)?$", clause[:stamp.start()]):
+        role = "deadline"
+    elif re.search("提交|上交|交了|交的",clause):
+        role = "submitted"
+    else:
+        return None
+    return role, ("日" if day=="天" else day, hour*60+minute, bool(period or hour>12))
+
+
+def _changed_filing_time(body, current):
+    """只用当前组明确的提交和截止时间，不把上次申诉的时间带入本次。"""
+    facts = dict(fact for line in current if (fact:=_filing_time(line)))
+    if not facts:
+        return False
+    for clause in _parts(body.replace("\n", "。")):
+        fact = _filing_time(clause)
+        if fact and fact[0] in facts:
+            day, clock, absolute = fact[1]
+            old_day, old_clock, old_absolute = facts[fact[0]]
+            if day and old_day and day!=old_day:
+                return True
+            if clock!=old_clock and (absolute and old_absolute or clock%720!=old_clock%720):
+                return True
+        if "submitted" in facts and "deadline" in facts:
+            start, end = facts["submitted"], facts["deadline"]
+            if (start[0] and start[0]==end[0] and start[2] and end[2] and start[1]<=end[1]
+                    and re.search(r"(?<!未)(?<!没有)(?<!并未)(?:超出|超过|晚于)截止时间",clause)):
+                return True
+    return False
 
 
 def _unconfirmed_material(body, evidence):
-    """有记录不证明有截图，被批评也不证明受了处分。建议、待填项和举例不算事实。"""
-    for clause in _parts(re.sub(r"【[^】]*】", " ", body)):
-        if not _ASSERTS.search(clause) or _OPTIONAL.search(clause) or _UNCERTAIN.search(clause):
+    """核对具体的载体和处理。有记录不代表附上了记录，也不能用无关截图作证。"""
+    evidence = [_REVERSED_POINTS.sub(r"扣\1分", line) for line in evidence]
+    points = [m[1] for line in evidence if (m:=_POINTS.search(line)) and m[1]]
+    evidence = [_POINTS.sub("扣分", line) for line in evidence]
+    for part in _parts(re.sub(r"【[^】]*】", " ", body).replace("\n", "。")):
+        if _OPTIONAL.search(part) or _UNCERTAIN.search(part):
             continue
-        for kind in set(_MATERIAL.findall(clause)):
+        part = _REVERSED_POINTS.sub(r"扣\1分", part)
+        clause = _POINTS.sub("扣分", part)
+        if not _ASSERTS.search(clause):
+            continue
+        if _PAPER.search(clause) and (origin:=_ORIGIN.search(clause)):
+            if not any(origin[0] in line and _PAPER.search(line) and not _UNCONFIRMED.search(line) for line in evidence):
+                return True
+        for value in _POINTS.findall(part):
+            if value:
+                try:
+                    if not points or number(value)!=number(points[-1]):
+                        return True
+                except ValueError:
+                    return True
+        for kind in _MEDIA.findall(clause) + _SANCTION.findall(clause):
             latest = next((line for line in reversed(evidence) if kind in line), "")
+            if _DENIAL.search(clause.split(kind)[0]) and _DENIAL.search(latest.split(kind)[0]):
+                continue
             if not latest or _UNCONFIRMED.search(latest) or "无"+kind in latest or "没"+kind in latest:
+                return True
+            if _MEDIA.fullmatch(kind) and _PAPER.search(clause) and not re.search("提交|上交|交作业", latest):
+                return True
+        if _ATTACHED.search(clause) and not _MEDIA.search(clause) and (_PAPER.search(clause) or "见附件" in clause):
+            latest = next((line for line in reversed(evidence) if _PAPER.search(line) or "附件" in line), "")
+            if not _ATTACHED.search(latest) or _UNCONFIRMED.search(latest) or _OPTIONAL.search(latest):
                 return True
     return False
 
@@ -129,8 +212,11 @@ def claim_issue(plan, items, targets, mapping, future):
     fiction = any(_FICTION.search(s) for s in words) and not authoring
     evidence = [QUOTES.sub("", m.content) for m in plan.history if m.role=="user"] + words
     clauses = [part for s in evidence for part in _parts(s)]
-    if not fiction and any(written_task(m.body) for m in inputs) and _unconfirmed_material(body, clauses):
-        return "unsupported_fact"
+    if not fiction and any(written_task(m.body) for m in inputs):
+        if _unconfirmed_material(body, clauses):
+            return "unsupported_fact"
+        if any("申诉" in w for w in words) and _changed_filing_time(body, [p for w in words for p in _parts(w)]):
+            return "unsupported_fact"
     sources = [part for part in clauses if not _NOT_EVIDENCE.search(part)]
     recall = any(_ORDER_QUESTION.search(s) for s in words)
     for clause in _parts(body):

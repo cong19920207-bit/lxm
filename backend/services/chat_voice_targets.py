@@ -10,7 +10,9 @@ from backend.services.chat_voice_instructions import (
 from backend.services.chat_voice_reply import Target, Targets, valid_span, reference_id, TARGET_KEYS
 
 
-_HISTORY = re.compile(r"(?:上(?:一)?轮|上(?:一)?条|刚才|之前|前面|那句|上次).*(?:读|念|复述)|(?:读|念).*(?:上轮|上一轮|上一条|那句|刚才|之前)")
+# “之前说错了读书笔记的提交时间”里的名词不构成朗读请求。
+_HISTORY = re.compile(r"(?:上(?:一)?轮|上(?:一)?条|刚才|之前|前面|那句|上次).*(?:朗读|读(?!书笔记)|念|复述)|"
+                      r"(?:朗读|读(?!书笔记)|念).*(?:上轮|上一轮|上一条|那句|刚才|之前)")
 _READ = re.compile(r"(?:逐字|原样|照着|一字不差|原封不动).{0,8}(?:读|念|说)|"
                    rf"朗读|读出|念出|用语音读|读完[「『“]|{COUNTED_READING}")
 _REPORTED = re.compile(r"^(?:他|她|别人|朋友|同事|有人|对方|你)(?:说|让|叫|要|要求)|^(?:昨天|我昨天|以前|假如|如果)")
