@@ -152,18 +152,14 @@ async def cleanup(sessions, user_id, draft_id, *, storage=None):
         if (row.state not in TERMINAL or row.bound_message_id is not None or not row.object_key
                 or row.environment!=environment() or (row.cleanup_due and row.cleanup_due>now())):
             return
-        ref = media(row)
-        if await db.scalar(select(ChatVoiceMessage.audio_id).where(or_(
-                ChatVoiceMessage.audio_id==ref.audio_id, ChatVoiceMessage.object_key==ref.object_key
-        )).with_for_update()):
-            return
+        from backend.services.chat_voice_cleanup import register_draft, perform, Unconfirmed
         try:
-            store = storage or VoiceStorage.configured(row.environment)
-            await meter.storage_io(sessions,store,"delete",ref,ref)
-        except StorageError:
-            row.cleanup_due = now()+timedelta(minutes=1)
+            job=await register_draft(db,row)
+        except Unconfirmed:
+            row.cleanup_due=now()+timedelta(minutes=1)
             return
-        clear_media(row)
+        if job.due<=now() and not await perform(db,job,environment(),storage=storage):
+            row.cleanup_due=job.due
 
 
 async def cancel(sessions, user_id, draft_id, reason="cancelled", *, storage=None):
@@ -193,16 +189,6 @@ async def sweep(sessions=async_session_maker, *, storage=None):
         ids = (await db.execute(q.order_by(VoiceDraft.expires_at).limit(50))).all()
     for uid,did in ids:
         await cleanup(sessions,uid,did,storage=storage)
-
-
-async def run_cleanup():
-    while True:
-        try:
-            if environment()!="unconfigured":
-                await sweep()
-        except Exception:
-            logger.warning("chat_voice_draft_cleanup_deferred")
-        await asyncio.sleep(30)
 
 
 class Recording:

@@ -132,13 +132,13 @@ window.ChatVoiceOps=(()=>{
         tag(r.state,r.state!=='success')+'<small>'+word(r.reason||'—')+'</small>',btn(d.technical?'查看故障':'逐轮明细','data-detail="'+esc(r.generation)+'"')]);
       root.innerHTML='<section>'+filters(keys,selection)+'</section><section><div class="ops-head"><h2>'+
         (d.technical?'脱敏故障记录':'发送记录')+' · '+d.total+' 次尝试</h2>'+(!tech?btn('未受理与放弃','data-unsent'):'')+
-        (back?btn('返回用量与效果','data-back'):'')+'</div><p>'+esc(d.environment)+' · 北京时间 · 截至 '+stamp(d.as_of)+'</p>'+
+        (back?btn('返回'+back.textContent,'data-back'):'')+'</div><p>'+esc(d.environment)+' · 北京时间 · 截至 '+stamp(d.as_of)+'</p>'+
         (rows.length?table(['受理时间','追踪编号',...(d.technical?['阶段','模型','加工调用']:['用户要求','模型选择','实际交付']),'结果','操作'],rows):'<p>当前条件下没有记录。</p>')+
         '<div class="cv-actions">'+btn('上一页','data-prev '+(d.page<=1?'disabled':''))+'第 '+d.page+' 页'+btn('下一页','data-next '+(d.page*d.size>=d.total?'disabled':''))+'</div></section>';
       bindFilters(root,p=>{selection=p;open('records');});
       for(const [k,move] of [['prev',-1],['next',1]])root.querySelector('[data-'+k+']').onclick=()=>{selection.set('page',d.page+move);open('records');};
       root.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>detail(b.dataset.detail));
-      if(back)root.querySelector('[data-back]').onclick=back;
+      if(back)root.querySelector('[data-back]').onclick=()=>back.click();
       if(!tech)root.querySelector('[data-unsent]').onclick=async()=>{
         try{const data=await request('unsubmitted?'+selection);
           modal('未受理与放弃','<section><p>按查询日期列出最近 100 条有准备记录的请求。缺失结果只标未知。</p>'+
@@ -147,6 +147,6 @@ window.ChatVoiceOps=(()=>{
     });
   }
   const api={open,register,request,role,tech,base,esc,word,btn,tag,stamp,table,describe,modal,filters,bindFilters,block,labels,options,names,
-    drill(p){selection=new URLSearchParams(p);back=()=>document.querySelector('[data-pane="stats"]').click();document.querySelector('[data-pane="records"]').click();}};
+    drill(p,source='stats'){selection=new URLSearchParams(p);back=document.querySelector('[data-pane="'+source+'"]');document.querySelector('[data-pane="records"]').click();}};
   return api;
 })();

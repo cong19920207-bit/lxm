@@ -23,6 +23,8 @@ async def test_closed_for_new_output_does_not_revoke_owned_media(sessions):
         await conn.run_sync(migrate, "v11b_chat_voice_001")
         await conn.run_sync(migrate, "v11c_chat_listening_001")
         await conn.run_sync(migrate, "v11j_chat_view_001")
+        await conn.run_sync(migrate, "v11m_chat_meter_001")
+        await conn.run_sync(migrate, "v11o_chat_cleanup_001")
     async with sessions.begin() as db:
         initial = row(CONFIG_KEY, 5, config())
         db.add(initial)

@@ -81,7 +81,7 @@
       (d.items?'<section><h2>逐次核对 · '+d.total+' 笔</h2>'+table(['时间 / 编号','归属','资源','结果','用量','金额 / 依据','原请求或草稿'],
       d.items.map(i=>[stamp(i.at)+'<small>'+esc(i.call_id)+'</small>',i.testing?'测试':'正式',esc(types[i.kind])+
         '<small>'+word(i.model)+'</small>',word(i.outcome)+'<small>'+(i.elapsed_ms==null?'':esc(i.elapsed_ms)+' ms')+'</small>',
-        quantity(i),amount(i)+'<small>'+esc(i.basis||'')+'</small>',(i.generation?
+        quantity(i),amount(i)+'<small>'+esc(i.basis||'')+'</small>',(i.state?word(i.state)+(i.fallback?' · 技术回退':'')+'<br>':'')+(i.generation?
           btn('查看尝试','data-use="'+esc(i.generation)+'"')+'<small>'+esc(i.group)+'</small>':
           esc(i.subject))+(i.draft_state?'<small>'+word(i.draft_state)+'</small>':'')]))+
         '<div class="cv-actions">'+btn('上一页','data-turn="-1" '+(d.page<=1?'disabled':''))+' 第 '+d.page+' 页 '+

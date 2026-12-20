@@ -8,7 +8,7 @@ from backend.schemas.common import ApiResponse
 from backend.services import chat_voice_records as records
 from backend.services.chat_voice_permissions import gate
 from backend.services import chat_voice_access as access
-from backend.services import chat_voice_usage as usage
+from backend.services import chat_voice_usage as usage, chat_voice_cleanup as cleanup
 from backend.services import chat_voice_alerts as alerts, chat_voice_stats as stats
 from backend.utils.admin_auth import get_current_admin
 
@@ -58,6 +58,16 @@ async def stream(uid: int,mid: int,request: Request,admin=Depends(applicant),db=
 @router.get("/stats")
 async def summary(request: Request,admin=gate("summary"),db=Depends(get_db)):
     return ApiResponse.ok(await stats.report(db,request.query_params,admin.role))
+
+
+@router.get("/cleanup")
+async def cleanup_jobs(request: Request,admin=gate("retry_cleanup"),db=Depends(get_db)):
+    return ApiResponse.ok(await cleanup.panel(db,admin,request.query_params))
+
+
+@router.post("/cleanup/retry")
+async def retry(request: Request,admin=Depends(get_current_admin),db=Depends(get_db)):
+    return ApiResponse.ok(await cleanup.retry(db,admin,await body(request)))
 
 
 @router.get("/alerts")

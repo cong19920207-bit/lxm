@@ -69,7 +69,7 @@ def request(action, function, *args, **kwargs):
     return result
 
 
-async def storage_io(connection, store, action, ref, *args, playback=False, **kwargs):
+async def storage_io(connection, store, action, ref, *args, playback=False, local_transaction=False, **kwargs):
     """每次工作线程独立收集。外层超时后实际已发出的存储请求仍结算。"""
     events = []
     method = getattr(store,action)
@@ -92,13 +92,16 @@ async def storage_io(connection, store, action, ref, *args, playback=False, **kw
                 env = store.prefix.split("/")[1]
                 items = [entry(env,"playback" if x.get("playback") else "request",ref.audio_id,x) for x in events]
                 try:
-                    async with sessions.begin() as db:
-                        db.add_all(items)
+                    if local_transaction:
+                        connection.add_all(items)
+                    else:
+                        async with sessions.begin() as db:
+                            db.add_all(items)
                 except Exception:
                     logger.error("chat_voice_storage_meter_failed count=%d",len(items))
 
     sessions = async_sessionmaker(connection.bind) if isinstance(connection,AsyncSession) else connection
-    return await asyncio.shield(invoke())
+    return await invoke() if local_transaction else await asyncio.shield(invoke())
 
 
 def tariffs():
@@ -202,21 +205,26 @@ async def report(db, params, role, page, size):
         return data
     selection = rows[(page-1)*size:page*size]
     ids = {x.subject for x in selection if not x.testing}
-    drafts = {d.draft_id:d for d in await db.scalars(select(VoiceDraft).where(VoiceDraft.draft_id.in_(ids)))}
+    drafts = {d.draft_id:d for d in await db.execute(select(VoiceDraft.draft_id,VoiceDraft.state,
+        VoiceDraft.bound_message_id).where(VoiceDraft.draft_id.in_(ids),VoiceDraft.environment==env))}
     mids = [d.bound_message_id for d in drafts.values() if d.bound_message_id]
     attempts = {}
-    for a in await db.scalars(select(ChatGroupAttempt).where(
+    for a,g in await db.execute(select(ChatGroupAttempt,records.Gen).join(
+            records.Gen,records.Gen.generation_id==ChatGroupAttempt.generation_id).where(
             ChatGroupAttempt.generation_id.in_(ids) | ChatGroupAttempt.trigger_message_id.in_(mids))):
-        attempts[a.generation_id] = a
+        r=records.classify(a,g)
+        if r["environment"]!=env:
+            continue
+        attempts[a.generation_id] = r
         if a.trigger_message_id and a.operation=="send":
-            attempts[a.trigger_message_id] = a
+            attempts[a.trigger_message_id] = r
     details = []
     for item in selection:
         draft = drafts.get(item.subject)
-        a = None if item.testing else attempts.get(draft.bound_message_id if draft else item.subject)
+        a = {} if item.testing else attempts.get(draft.bound_message_id if draft else item.subject,{})
         details.append(dict(kind=item.kind,testing=item.testing,subject=item.subject,at=records.stamp(item.at),
             call_id=item.call_id,outcome=item.outcome,model=item.model,elapsed_ms=item.elapsed_ms,
-            quantity=item.quantity,unit=UNITS[item.kind],group=a.group_id if a else None,
-            generation=a.generation_id if a else None,draft_state=draft.state if draft else None,
+            quantity=item.quantity,unit=UNITS[item.kind],group=a.get("group"),state=a.get("state"),
+            fallback=bool(a.get("fallback")),generation=a.get("generation"),draft_state=draft.state if draft else None,
             **quote(item,rates)))
     return dict(data,total=len(rows),items=details)

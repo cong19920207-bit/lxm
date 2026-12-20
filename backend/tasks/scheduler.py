@@ -367,6 +367,8 @@ def start_scheduler(diary_hour: int = 0, diary_minute: int = 15) -> None:
         max_instances=1, coalesce=True,
     )
 
+    scheduler.add_job(_run_chat_voice_cleanup, trigger=IntervalTrigger(seconds=30),
+        id="chat_voice_cleanup", name="聊天语音撤权后清理", replace_existing=True,max_instances=1,coalesce=True)
     scheduler.add_job(_run_chat_voice_monitor, trigger=IntervalTrigger(minutes=5),
         id="chat_voice_monitor", name="聊天语音异常巡检", replace_existing=True,max_instances=1,coalesce=True)
 
@@ -510,6 +512,16 @@ async def _run_voice_retention():
             # Failed pages retain their cursor. A process restart starts a safe
             # idempotent sweep from zero, with no persistent config changes.
             logger.warning('voice.retention.%s_unavailable',kind)
+
+
+@fenced_scheduler
+async def _run_chat_voice_cleanup():
+    from backend.database import async_session_maker
+    from backend.services.chat_voice_cleanup import sweep
+    try:
+        await sweep(async_session_maker)
+    except Exception:
+        logger.error("chat_voice_cleanup_deferred")
 
 
 @fenced_scheduler

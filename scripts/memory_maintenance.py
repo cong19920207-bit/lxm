@@ -95,7 +95,13 @@ async def run(args):
         if not args.manifest or not args.authorization:raise ValueError('manifest_and_authorization_required')
         manifest,auth=read(args.manifest),read(args.authorization)
         if manifest['resources']!=cfg.get('resources',[]):raise ValueError('configured_resources_changed')
-        if action=='apply':return await runner.execute(manifest,auth)
+        if action=='apply':
+            # 语音清单包含实际存储绑定。切换部署环境后不能继续执行旧预览。
+            if manifest.get("chat_voice"):
+                from backend.services.chat_voice_admin import environment
+                if manifest["chat_voice"]["environment"]!=environment():
+                    raise ValueError("chat_voice_environment_changed")
+            return await runner.execute(manifest,auth)
         if action=='reconcile-source':
             from backend.services.memory_effective_config import resolve_effective_memory_config
             from backend.utils.memory_vector_client import MemoryVectorClient

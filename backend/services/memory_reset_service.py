@@ -63,6 +63,8 @@ class MemoryResetService:
             _,schema=await self._schema(db)
             fence=await db.get(MemoryRuntimeFence,self.environment_id)
             if not fence or fence.target_fingerprint!=self.target:raise MemoryControlError(20127,'reset_target_mismatch')
+            from backend.services.chat_voice_reset import inventory
+            voice=await inventory(db,schema)
         if any(set(r)!={'key','adapter','target'} or r['adapter'] not in self.adapters for r in resources):
             raise MemoryControlError(20126,'resource_not_allowlisted')
         if not self.environment_id.startswith('isolated:') and not {'vector-old','vector-new','redis','logs','container','objects'} <= {r['key'].split(':')[0] for r in resources}:
@@ -71,6 +73,8 @@ class MemoryResetService:
         value={'protocol_version':'s15-v1','environment_id':self.environment_id,'target_fingerprint':self.target.hex(),
             'schema':schema,'absent_planned_tables':sorted(set(POLICIES)-set(schema)),
             'resources':resources,'mixed_logs_leave_online_query':True}
+        if voice is not None:
+            value["chat_voice"]=voice
         return {**value,'manifest_hash':digest(value).hex()}
 
     def _authorize(self,manifest,auth):
@@ -94,10 +98,20 @@ class MemoryResetService:
         return run,fence
 
     @staticmethod
-    def _pk(table,row):return {c.name:row[c.name] for c in table.primary_key}
+    def _pk(table,row):return {c.name:canonical(row[c.name]) for c in table.primary_key}
 
     @staticmethod
-    def _where(table,pk):return and_(*(table.c[k]==v for k,v in pk.items()))
+    def _where(table,pk):
+        def restore(value):
+            if not isinstance(value,dict):
+                return value
+            if "$binary" in value:
+                return bytes.fromhex(value["$binary"])
+            if "$decimal" in value:
+                return Decimal(value["$decimal"])
+            readers={"date":date.fromisoformat,"datetime":datetime.fromisoformat}
+            return readers[value["$type"]](value["value"])
+        return and_(*(table.c[k]==restore(v) for k,v in pk.items()))
 
     @staticmethod
     def _preserved(name,row):
@@ -137,12 +151,15 @@ class MemoryResetService:
             if run.t0:return
             metadata,schema=await self._schema(db)
             if schema!=manifest['schema']:raise MemoryControlError(20127,'schema_changed')
+            from backend.services.chat_voice_reset import freeze,TABLES
+            staged=await freeze(db,run,manifest)
             captured=[]
             for name in ORDER:
                 if name not in metadata.tables or name in EVIDENCE:continue
                 table=metadata.tables[name]
                 rows=(await db.execute(select(table).order_by(*table.primary_key))).mappings().all()
-                if any(unsettled(name,r) for r in rows):raise MemoryControlError(20126,'unsettled_'+name)
+                if not (staged and name in TABLES) and any(unsettled(name,r) for r in rows):
+                    raise MemoryControlError(20126,'unsettled_'+name)
                 if name=='voice_capability_evidence':
                     # Existing evidence may contain provider diagnostics. A
                     # fixed-schema allowlist must be supplied before nonempty
@@ -208,6 +225,8 @@ class MemoryResetService:
                     await db.commit();return
                 pk=ids[index];row=(await db.execute(select(table).where(self._where(table,pk)).with_for_update())).mappings().first()
                 if row is None:raise MemoryControlError(20126,'fixed_row_missing_before_commit')
+                if name in ('chat_voice_cleanup','chat_voice_message','chat_voice_draft','chat_group_attempt') and unsettled(name,row):
+                    raise MemoryControlError(20126,'unsettled_'+name)
                 action=POLICIES[name]['action']
                 if selected(name,row):
                     if action in {'delete','selective_delete'}:await db.execute(delete(table).where(self._where(table,pk)))
@@ -340,6 +359,8 @@ class MemoryResetService:
         from backend.services.memory_reset_drain import MemoryResetDrainer
         await MemoryResetDrainer(self).terminate_unsent(run_id)
         await self._baseline(run_id,manifest)
+        from backend.services.chat_voice_reset import drain
+        await drain(self,run_id)
         for name in ORDER:
             if name not in EVIDENCE:await self._sql(run_id,name)
         for resource in manifest['resources']:await self._external(run_id,resource['key'])

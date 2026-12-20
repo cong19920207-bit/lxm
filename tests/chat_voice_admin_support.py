@@ -20,7 +20,7 @@ from backend.models.memory_config import MemoryConfigHead
 from backend.models.agent_message import AgentMessage
 from backend.models.chat_lifecycle import ChatGeneration, ChatMessageState, ChatLifecycleEffect, ChatSubmission
 from backend.models import ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft
-from backend.models import VoiceGrant, VoiceAudit, VoiceAlert, VoiceUsage
+from backend.models import VoiceGrant, VoiceAudit, VoiceCleanup, VoiceAlert, VoiceUsage
 from backend.models.chat_lifecycle import ChatGenerationMessage, ChatUserState, ChatResendQuota
 from backend.routers.admin import chat_voice, users, prompt_mgmt
 from backend.services import chat_voice_admin as svc
@@ -38,7 +38,7 @@ async def admin_app(*, mysql=False, auth=False):
                 x.__table__ for x in (User, ConversationLog, ChatVoiceMessage, svc.AdminConfig, AdminOperationLog,
                                       AgentMessage, ChatGeneration, ChatMessageState, ChatLifecycleEffect, ChatSubmission, AdminUser, MemoryConfigHead,
                                       ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft, ChatGenerationMessage,
-                                      ChatUserState, ChatResendQuota, VoiceGrant, VoiceAudit, VoiceAlert, VoiceUsage)]))
+                                      ChatUserState, ChatResendQuota, VoiceGrant, VoiceAudit, VoiceCleanup, VoiceAlert, VoiceUsage)]))
         maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         voice = get_default_voice_call_config(dict(config_key="persona", version=2, content_sha256=PERSONA_HASH))
         voice["voice"].update(voice_id="S_synthetic", voice_version="test", speech_rate=10)
@@ -96,9 +96,28 @@ async def bridge():
         if os.getenv("CHAT_OPS_BRIDGE"):
             from tests.chat_ops_support import seed
             from backend.services.chat_voice_storage import VoiceStorage
-            VoiceStorage.configured = lambda env: VoiceStorage(None,env)
-            VoiceStorage.read = lambda self,ref,interval:b"local fixture"
             await seed(maker)
+            from tests.test_chat_voice_storage import Bucket
+            from tests.chat_voice_support import resource
+            from backend.services import chat_voice_alerts as alerts, chat_voice_cleanup as cleanup
+            from backend.services.chat_voice_storage import revoke
+            from uuid import uuid4
+            store=VoiceStorage(Bucket(),"test")
+            VoiceStorage.configured=lambda env:store
+            store.bucket.fail_delete=True
+            for mid in (5,6):
+                f=store.upload("user",b"local")
+                async with maker.begin() as db:
+                    m=ConversationLog(id=mid,user_id=2,role="user",content="测试",message_type="voice",sort_seq=mid)
+                    db.add(m)
+                    await db.flush()
+                    db.add(resource(m,audio_id=f.audio_id,object_key=f.object_key,byte_size=f.byte_size,sha256=f.sha256))
+                    await db.flush()
+                    await revoke(db,2,f.audio_id)
+                    await alerts.note(db,"missing",str(uuid4()))
+                await cleanup.sweep(maker,storage=store)
+            store.bucket.fail_delete=False
+            VoiceStorage.read = lambda self,ref,interval:b"local fixture"
         if os.environ.get("CHAT_PROMPT_BRIDGE")=="1":
             from backend.services.prompt_builder import SYSTEM_PROMPT_TEXT
             async with maker.begin() as db:

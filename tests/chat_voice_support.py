@@ -14,7 +14,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from backend.database import Base
-from backend.models import VoiceUsage, ChatVoiceMessage, ConversationLog, User
+from backend.models import VoiceUsage, VoiceCleanup, ChatVoiceMessage, VoiceDraft, ChatGroupAttempt, ChatSendIntent, ConversationLog, User
 from backend.services.memory_reset_policy import POLICIES
 
 
@@ -29,7 +29,7 @@ def seed_legacy(conn):
     meta = sa.MetaData()
     for name in POLICIES:
         if name not in {"chat_voice_message", "chat_voice_listening", "chat_send_intent", "chat_group_attempt", "chat_voice_draft",
-                        "chat_voice_admin_grant", "chat_voice_admin_audit", "chat_voice_usage", "chat_voice_alert"}:
+                        "chat_voice_admin_grant", "chat_voice_admin_audit", "chat_voice_usage", "chat_voice_alert", "chat_voice_cleanup"}:
             Base.metadata.tables[name].to_metadata(meta)
     table = meta.tables["conversation_log"]
     for constraint in list(table.constraints):
@@ -78,7 +78,8 @@ async def voice_db(monkeypatch):
     async with isolated_db() as engine:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
-                User.__table__, ConversationLog.__table__, ChatVoiceMessage.__table__, VoiceUsage.__table__]))
+                User.__table__, ConversationLog.__table__, ChatVoiceMessage.__table__, VoiceUsage.__table__,
+                VoiceCleanup.__table__, VoiceDraft.__table__, ChatGroupAttempt.__table__, ChatSendIntent.__table__]))
             await conn.execute(User.__table__.insert(), [
                 dict(id=i, username=f"test{i}", password_hash="synthetic") for i in (1, 2)
             ])

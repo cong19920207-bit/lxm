@@ -220,28 +220,18 @@ async def revoke(db, user_id: int, audio_id: str):
     if row.availability == "available":
         row.availability, row.cleanup_status = "revoked", "pending"
         await db.flush()
+        from backend.services.chat_voice_cleanup import register_message
+        await register_message(db,row)
 
 
 async def delete_revoked(sessions, storage, user_id: int, audio_id: str) -> bool:
-    async with sessions() as db:
-        row = await db.scalar(_owned(user_id, audio_id))
-        if not row or row.availability != "revoked":
-            raise AccessDenied()
-        if row.cleanup_status == "deleted":
-            return True
-        ref = _ref(row)
-    try:
-        await storage_io(sessions, storage, "delete", ref, ref)
-        result = "deleted"
-    except StorageError:
-        result = "failed"
+    from backend.services.chat_voice_cleanup import Job,perform
     async with sessions.begin() as db:
-        row = await db.scalar(_owned(user_id, audio_id).with_for_update())
-        if not row or row.availability != "revoked" or _ref(row) != ref:
+        job=await db.scalar(select(Job).where(Job.audio==audio_id,Job.owner==user_id,
+            Job.kind=="message",Job.reset_id.is_(None)).with_for_update())
+        if not job or job.invalidated or storage.prefix!="chat-voice/"+job.environment+"/":
             raise AccessDenied()
-        if row.cleanup_status != "deleted":
-            row.cleanup_status = result
-        return row.cleanup_status == "deleted"
+        return await perform(db,job,job.environment,storage=storage)
 
 
 class VoiceAccess:

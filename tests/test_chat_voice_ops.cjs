@@ -108,6 +108,23 @@ async function main() {
         assert.equal(await stats.locator('select[name=terminal]').inputValue(),'iphone_safari')
       }
       if(role==='ai_trainer')assert.equal(await page.locator('#stats [data-drill]').count(),0)
+      const manager=['super_admin','tech_ops'].includes(role)
+      assert.equal(await tab('cleanup').isVisible(),manager)
+      if(manager){
+        await tab('cleanup').click()
+        const root=page.locator('#cleanup')
+        await root.locator('[data-review]').first().click()
+        await page.locator('#cleanup-action button').click()
+        await root.locator('[role=status]').waitFor()
+        const before=await root.locator('[data-clean]').count()
+        assert.equal(before,role==='super_admin'?2:1)
+        await root.locator('[data-clean]').first().click()
+        await page.locator('#cleanup-action select').selectOption('存储已恢复')
+        await page.locator('#cleanup-action button').click()
+        await root.getByText('本次处理结果为 已删除。').waitFor()
+        assert.equal(await root.locator('[data-clean]').count(),before-1)
+        assert(!((await root.innerHTML()).includes('.mp3')))
+      }
       await page.close()
       console.log('PASS',role)
     }
