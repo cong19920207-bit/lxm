@@ -234,7 +234,7 @@ NOT_SPOKEN = re.compile(r"(?i)https?://|www\.|[\w.-]+\.(?:com|cn|org|net)\b|\x60
 
 
 def permit(checked, request, targets, *, capability, restricted, safe, budget_closed=False,
-           action_failed=False):
+           action_failed=False, plan=None):
     """只有事务内已核实的证据能传入。业务解析成功本身不授予合成或文字许可。"""
     kind = request.voice_request
     if checked.business is None:
@@ -247,6 +247,14 @@ def permit(checked, request, targets, *, capability, restricted, safe, budget_cl
         return Permission("status","history_unresolved")
     if targets.status=="verbatim_mismatch":
         return Permission("failed","verbatim_mismatch",True)
+    if plan is not None:
+        from backend.services.chat_voice_claims import claim_issue
+        from backend.services.chat_voice_targets import matches_positions
+        mapping = {t.ref:t.draft_positions for t in targets.items if t.matched}
+        if matches_positions(plan, targets, checked.business.messages, mapping):
+            issue = claim_issue(plan, checked.business.messages, targets, mapping, checked.business.future)
+            if issue:
+                return Permission("failed",issue,True)
     if kind=="unknown" or not request.recoverable:
         if request.text_allowed:
             return Permission("text","verified_text_only",text_allowed=True)

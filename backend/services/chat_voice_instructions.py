@@ -55,6 +55,67 @@ def mixed_inputs(inputs):
     return mixed_request("，".join(bodies))
 
 
+READ_REQUEST = re.compile(r"朗读|复述|逐字|照读|照着念|(?:原样|用语音)[读念]|(?:读|念).{0,12}(?:上一?轮|上一条|那句)|"
+                   r"(?:上一?轮|上一条|那句|之前说的).{0,12}(?:读|念)")
+_SEND_PLAN = re.compile(r"(?:日程|行程|提醒|时间表|安排).{0,12}(?:发我|发给我|列出来|打字|文字|照读)|"
+                        r"(?:整理|复述|列出|告诉我|打字|用文字|写下|发我).{0,12}(?:日程|行程|时间表|安排)")
+_ASK = re.compile(r"(?:提醒|叫醒|喊|联系|通知|找)我|叫我(?:起床|起来|出门)|(?:到时|到点|点|分钟后)叫我|"
+                  r"(?:设置|设个|设一个|定个|帮我设|帮我定).{0,6}(?:预约|提醒|闹钟)|"
+                  r"(?:预约|提醒|闹钟).{0,8}(?:改期|改到|改成)|(?:改期|改到|改成).{0,8}(?:预约|提醒|闹钟)")
+_CANCEL_REMINDER = re.compile(r"(?:取消|清空|删除).{0,8}(?:预约|提醒|闹钟)|(?:预约|提醒|闹钟).{0,8}(?:取消|清空|删除)|"
+                              r"(?:不需要|不必|不用|不要|别)(?:再|给我|帮我|到时|定时|设置)*(?:提醒|叫醒|喊|联系|通知|叫|找)我?")
+_REPORT_ACTION = re.compile(r"(?:他|她|别人|同事|朋友|对方|有人|昨天我|之前我|你刚才)(?:刚才|刚|曾经)?(?:说|让|叫|要求|问|会提醒)|"
+                            r"(?:如果|假如|举例|翻译|转述|模拟)|(?:我自己|我来|我会|我去)(?:定|设|提醒)|"
+                            r"(?:帮我写|文案|例句|原文|这句话|这句|代写|帮我回|提醒我自己)")
+_COPY_ONLY = re.compile(r"(?:别|不(?:要|用|许|能)?)(?:给我|替我|帮我|乱)?(?:编造?|捏造|找|瞎编)(?:任何)?(?:理由|借口|原因)")
+
+
+def reminder_directive(inputs):
+    """按当前组顺序只取最后一项联系指令。引文、转述和用户自己的动作不构成授权。"""
+    result = (None, "")
+    for item in inputs:
+        outside = QUOTES.sub(" ", item.body)
+        for clause in _CLAUSE.findall(outside):
+            if _REPORT_ACTION.search(clause) or READ_REQUEST.search(clause):
+                continue
+            if _CANCEL_REMINDER.search(clause):
+                result = ("cancel", clause)
+            elif _ASK.search(clause):
+                result = ("request", clause)
+    return result
+
+
+def delivery_request(inputs):
+    """普通聊天的正文校验和成功后的预约处理共用同一组原话。"""
+    bodies = (QUOTES.sub("", m.body) for m in inputs)
+    return mixed_inputs(inputs) or any(READ_REQUEST.search(s) or _SEND_PLAN.search(s) for s in bodies)
+
+
+def no_invented_reason(inputs):
+    return any(_COPY_ONLY.search(QUOTES.sub("", m.body)) for m in inputs)
+
+
+def reply_guidance(inputs):
+    """本轮的受控提示不带用户正文。坐标、原文及履约核对仍独立执行。"""
+    words = "，".join(QUOTES.sub("", m.body) for m in inputs)
+    rules = ["主动接话也只用有依据的事实。别编附近店铺、查到的推荐或评价，也别假装和用户线下见过。"
+             "没依据时可以关心对方的打算、给假设性建议或问个具体问题。"]
+    if re.search(r"上次|那次|上回|之前|还记得|那家|那杯",words):
+        rules.append("计划、猜测和问句不能证明发生过。遇到错误前提请温和澄清，不补猜具体名称或经历。")
+    if no_invented_reason(inputs) and re.search("拒绝|婉拒|推掉|别给我揽|不想帮|不想去|回绝",words):
+        rules.append("对方明确不许编理由。代拟婉拒只用「礼貌表达＋这件事我不能代做」一句，"
+                     "不假设忙、没空、工作多，不接别的活。只输出可复制的成句，不加前言、评价或称呼。")
+    elif no_invented_reason(inputs):
+        rules.append("代拟时只写本人明确给出的内容，不能擅加理由或接下新任务。")
+    if reminder_directive(inputs)[0] == "request":
+        rules.append("只按本人明确要求的时间和事项填写 future，相对时间用阿拉伯数字加分钟后、小时后或天后。"
+                     "时间不清先问。不要声称已设置成功。")
+    else:
+        rules.append("复述行程、发送提醒文字和朗读引文都只在本轮交付。没有约定主动联系时 future 两项填无，"
+                     "正文也不能承诺日后提醒、叫醒或已设置。")
+    return "".join(rules)
+
+
 def requested_count(body):
     """只识别用户明确指定的合并或分条。没有指定时允许模型自由拆合。"""
     outside = QUOTES.sub("",body)

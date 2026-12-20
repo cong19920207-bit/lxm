@@ -269,7 +269,7 @@ async def authorize(sessions, handle, plan, checked, *, safe, account_zone=None,
         listening = await read_listening(db,uid,now=now)
         request = verify_requirement(plan,checked)
         targets = await revalidate(db,uid,plan,match_targets(plan,checked))
-        permission = permit(checked,request,targets,capability=turn.capability,
+        permission = permit(checked,request,targets,plan=plan,capability=turn.capability,
             restricted=listening.restricted,safe=safe,budget_closed=plan.budget_closed,
             action_failed=evidence["outcome"]=="unconfirmed")
         save_permission(attempt,checked,request,targets,permission,listening=listening,evidence=evidence)

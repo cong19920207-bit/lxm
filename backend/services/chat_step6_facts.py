@@ -11,7 +11,7 @@ from backend.models.chat_lifecycle import ChatGeneration as Gen, ChatUserState
 from backend.models.memory_control import MemoryOperation
 from backend.services.chat_step6 import Input, local_date
 from backend.services.chat_step6_window import digest, invalid, reference, sources, statements
-from backend.services.chat_voice_instructions import QUOTES, mixed_inputs
+from backend.services.chat_voice_instructions import READ_REQUEST, delivery_request, reminder_directive
 from backend.services.memory_runtime_service import MemoryControlError
 from backend.utils.character_knowledge_validate import build_doc_id, validate_key, validate_value
 
@@ -19,11 +19,7 @@ from backend.utils.character_knowledge_validate import build_doc_id, validate_ke
 _DAY = re.compile(r"(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?|([下本这]?)(?:周|星期)([一二三四五六日天])|今天|昨天|明天|后天")
 _CHANGE = re.compile(r"^(?:我(?:的)?)?(.{0,25}?)(?:改到|改成|改为|变成|调整到|推迟到|提前到|是)(.+?)了?(?:[,，]不是(.+))?[。！!]?$")
 _RETRACT = re.compile(r"不去|取消|改[为成到]|改期|作废|不要了|弄错|说错|不再|并非|不是|更正|调整到|推迟到|提前到")
-_READ = re.compile(r"朗读|复述|逐字|照读|照着念|(?:原样|用语音)[读念]|(?:读|念).{0,12}(?:上一?轮|上一条|那句)|"
-                   r"(?:上一?轮|上一条|那句|之前说的).{0,12}(?:读|念)")
-_QUOTED = re.compile(r'[「」『』“”"‘’\x60]|原文[：:]|' + _READ.pattern)
-_APPOINTMENT = re.compile(r"(?:提醒|叫醒|喊|联系)我|(?:设置|取消|清空|删除|改期|改到|改成).{0,8}(?:预约|提醒|闹钟)|"
-                          r"(?:预约|提醒|闹钟).{0,8}(?:取消|清空|删除|改期|改到|改成)|别再提醒|不用提醒")
+_QUOTED = re.compile(r'[「」『』“”"‘’\x60]|原文[：:]|' + READ_REQUEST.pattern)
 _AMBIGUOUS = re.compile(r"听不清|没听清|不确定|没听到|听错|可能|也许|好像|[？?]|如果|假如")
 
 
@@ -34,10 +30,7 @@ def explicit_cancel(material):
 
 def delivery_only(material):
     """引用与分项交付本身没有预约含义。引号内的话不能提供预约或取消依据。"""
-    outside = [QUOTES.sub("",m.body) for m in material.current]
-    if not (mixed_inputs(material.current) or any(_READ.search(s) for s in outside)):
-        return False
-    return not any(_APPOINTMENT.search(s) for s in outside)
+    return delivery_request(material.current) and reminder_directive(material.current)[0] is None
 
 
 def _clean(text):

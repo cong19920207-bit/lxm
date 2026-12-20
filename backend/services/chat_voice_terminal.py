@@ -26,7 +26,8 @@ def classify(reason, data, detail=None):
     elif code not in DENIED and reason=="deadline_exceeded":
         code = reason
     elif code in ("invalid_business","invalid_structure","invalid_delivery","processing_invalid",
-                  "mode_invalid","not_readable","content_invalid","delivery_claim","listening_claim"):
+                  "mode_invalid","not_readable","content_invalid","delivery_claim","listening_claim",
+                  "unsupported_fact","reminder_claim","extra_commitment"):
         code = "model_invalid"
     elif code=="action_unverified":
         code = "intent_unknown"

@@ -158,7 +158,7 @@ def reference_hints(turn, history=()):
             count = count or 1
             note += (f"若选语音，messages 至少 {count+1} 项，其中 {count} 条声音原稿，"
                      f"逐句写出全部 {len(hints)} 处台词，另有文字。")
-        note += ("只写指定台词，文字信息另列完整稿，链接单独一条。检查每个 draft_positions 的实际正文都含对应原话。"
+        note += ("只写指定台词，不额外加昵称或祝福。文字信息另列完整稿，链接单独一条。检查每个 draft_positions 的实际正文都含对应原话。"
                  "发文字告知行程不等于约定日后提醒，未约定时 future 两项填无。")
     return "\n" + note + "若下列位置符合最后指令，逐项用作 voice_targets 并补 draft_positions：" + json.dumps(
         hints,ensure_ascii=False,separators=(",",":"))

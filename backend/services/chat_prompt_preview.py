@@ -142,7 +142,7 @@ def decide(case,plan,checked):
         outcome = "default_applied" if kind=="default" and time_reason!="default" else "applied"
     request = verify_requirement(plan,checked)
     targets = match_targets(plan,checked)
-    permission = permit(checked,request,targets,capability=plan.turn.capability,restricted=restricted,
+    permission = permit(checked,request,targets,plan=plan,capability=plan.turn.capability,restricted=restricted,
                         safe=True,budget_closed=plan.budget_closed,action_failed=outcome=="unconfirmed" and case!="replay")
     evidence = dict(verified=action,restricted=restricted,trigger=trigger.message_id if trigger else None,
         time_source=time_reason,outcome={"replay":"deduplicated","expired":"expired"}.get(case,outcome),

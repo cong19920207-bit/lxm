@@ -18,6 +18,7 @@ from backend.services.memory_prompt_builder import PromptBudgetExceeded, check_f
 from backend.services.memory_token_budget import measure_rendered_budget, validate_bound_counter
 from backend.services.user_short_term_emotion_service import read_for_prompt
 from backend.services.chat_voice_context import TurnVoice, VoicePlan
+from backend.services.chat_voice_instructions import reply_guidance
 from backend.services.chat_voice_prompt import Template
 
 
@@ -263,17 +264,24 @@ async def _freeze(raw, counter):
     # 历史定位只交给主对话，检索和路由继续接收原来的完整轮次。
     # 历史原句提示只支持上一轮。优先装下完整轮次和真实 ID，坐标可以独立舍弃。
     hint = reference_hints(raw.voice,rounds[-1].messages) if raw.voice and rounds and not closed else ""
-    variants = [(i,text,note) for i,text in viable for note in ((hint,"") if hint and text else ("",))]
+    # 先保留完整历史和可核验的来源。附加提示只能使用剩余预算，不能挤掉事实依据。
+    guidance = reply_guidance(raw.voice.inputs) if raw.voice and not closed else ""
+    variants = [(i,text,note,"") for i,text in viable for note in ((hint,"") if hint and text else ("",))]
+    if guidance:
+        # 只为历史最完整的方案多计一个候选，避免为每个历史长度重复计数。
+        variants.insert(0, (*variants[0][:3], guidance))
 
-    def with_history(index, text, note):
+    def with_history(index, text, note, rule):
         candidate = {**modules, "recent_chat": text}
+        if rule:
+            candidate["chat_voice"] += "\n" + rule
         if raw.voice and text and not closed:
             refs = "、".join(str(m.id) for r in rounds[index:] for m in r.messages)
             candidate["chat_voice"] += "\n最近对话逐行对应的消息 ID（只可引用）：" + refs + note
         return candidate
 
     full_counts = await counter.count_many(compose(with_history(*variant)) for variant in variants)
-    for (i, text, note), total in zip(variants, full_counts, strict=True):
+    for (i, text, note, rule), total in zip(variants, full_counts, strict=True):
         if total + 64 + reserve <= total_limit:
             break
     else:
@@ -283,7 +291,9 @@ async def _freeze(raw, counter):
     history = SharedHistory(selected, text, tuple(m.id for m in messages), hashlib.sha256(text.encode()).hexdigest(),
                             counts[i], local_time(messages[0].created_at) if messages else None,
                             local_time(messages[-1].created_at) if messages else None, raw.voice is not None)
-    modules = with_history(i, text, note)
+    modules = with_history(i, text, note, rule)
+    if guidance and not rule:
+        dropped += ("reply_guidance",)
     if hint and not note:
         dropped += ("history_hints",)
     background = {k: modules[k] for k in ("persona","relationship","emotion","time_activity","user_nickname") if modules[k]}

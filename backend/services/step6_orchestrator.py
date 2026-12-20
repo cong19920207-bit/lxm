@@ -192,9 +192,11 @@ async def _step6_pipeline(snapshot: Step6Snapshot, *, writer=None) -> dict:
         future_time, future_action = snapshot.future_time_natural, snapshot.future_action
         if snapshot.chat_material:
             from backend.services.chat_step6_facts import delivery_only, explicit_cancel
+            from backend.services.chat_voice_claims import unrequested_reminder
             material = snapshot.chat_material
             # “无”会清空旧预约，单独传入时间也会触发写入。只读轮须同时跳过这两个字段。
-            if delivery_only(material) or (material.previous and future_action=="无" and not explicit_cancel(material)):
+            if (delivery_only(material) or unrequested_reminder(material.current, future_time, future_action)
+                    or (material.previous and future_action=="无" and not explicit_cancel(material))):
                 future_time = future_action = None
         svc = RelationshipService(db)
         await svc.update_relationship_from_step6(
