@@ -88,7 +88,7 @@ class Delivery:
         except Rejected:
             raise Refused("verbatim_mismatch") from None
         try:
-            _confirm(plan,arr.items,self.checked,decision)
+            _confirm(plan,arr.items,self.checked,decision,dict(arr.target_map))
         except Rejected as error:
             raise Refused(str(error)) from None
         has_voice = any(m.type=="voice" for m in arr.items)

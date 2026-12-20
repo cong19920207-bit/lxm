@@ -118,6 +118,19 @@ def test_cannot_substitute_the_written_topic_for_the_voice_targets():
     assert d.request.voice_request=="prefer_voice" and d.request.requires_text
 
 
+@pytest.mark.parametrize("commands",[
+    ("用语音恭喜我，再把明天上午十点前确认入职的提醒和链接用文字发我。",),
+    ("用语音恭喜我。","明天上午十点前确认入职的提醒和链接用文字发我。")])
+def test_written_clause_cannot_become_a_target_when_congratulation_is_free_form(commands):
+    deadline = "明天上午十点前确认入职"
+    start = commands[-1].index(deadline)
+    item = dict(request_item(start,start+len(deadline),2),message_id=200+len(commands))
+    _,_,d = setup("恭喜你呀！",deadline,"https://example.com/confirm",context=plan(*commands),
+                  kind="prefer_voice",voice_targets=[item])
+    assert d.targets.status=="unverified" and not d.permission.voice
+    assert not any(t.matched for t in d.targets.items)
+
+
 @mysql
 @pytest.mark.asyncio
 async def test_only_requested_lines_are_synthesized_and_committed(case,cap,monkeypatch):
@@ -215,6 +228,34 @@ def test_no_guessing_ambiguous_or_inaccessible_history():
 
 @mysql
 @pytest.mark.asyncio
+@pytest.mark.parametrize("words,voice_source",[
+    ("我周三不去。",False),("我周三不去。",True),("两小时别发语音",False),("接下来两小时我只发文字。",True)])
+async def test_verified_previous_turn_reaches_one_voice_message_without_changing_listening(
+        case,cap,monkeypatch,words,voice_source):
+    from tests.test_chat_voice_history import fixture,read
+    from backend.models import ChatVoiceListening
+    from sqlalchemy import select
+    handle,ctx,src = await fixture(case,body=words,command=HISTORY,voice=voice_source)
+    ctx = replace(ctx,turn=replace(ctx.turn,capability=cap,terminal="desktop_chrome"))
+    assert src.message_type==("voice" if voice_source else "text")
+    monkeypatch.setattr(synth,"current_capability",AsyncMock(return_value=cap))
+    checked = read(ctx,src)
+    d = await authorize(case[0],handle,ctx,checked,safe=True)
+    assert d.targets.items[0].source_message_id==src.id and d.listening["outcome"]=="none"
+    selected = await arr.prepare_delivery(case[0],handle,ctx,checked,d,{},AsyncMock(return_value=(True,"")))
+    attempt = synth.Attempt(case[0],handle,ctx,d,selected)
+    provider = Provider(1400)
+    clips = await synth.synthesize(attempt,client=provider,storage=case[1])
+    assert [call[2] for call in provider.calls]==[words]
+    assert await commit(Delivery(attempt,checked,clips,True))=="success"
+    final = (await check(case,attempt,["voice"],history=1))["final"]
+    assert final["voice_satisfied"] and final["complete_targets"]==1
+    async with case[0]() as db:
+        assert await db.scalar(select(ChatVoiceListening)) is None
+
+
+@mysql
+@pytest.mark.asyncio
 async def test_past_disable_words_are_read_only_even_with_a_false_model_action(case):
     from tests.test_chat_voice_history import fixture
     line = "两小时别发语音"
@@ -238,6 +279,25 @@ def test_history_hints_distinguish_active_state_from_quoted_words():
         assert ("当前禁听仍生效" if restricted else "当前无有效禁听") in hint
         assert "两小时" not in hint and '"source_message_id":91' in hint
     assert not reference_hints(plan(HISTORY,channel="open").turn,past)
+
+
+@pytest.mark.parametrize("body,count",[
+    ("用同一条语音说「早安」和「晚安」，行程发文字。",1),
+    ("请用两条语音分别说「早安」和「晚安」，行程发文字。",2),
+    ("请用语音说「恭喜你，面试过啦！」，再把入职提醒和链接用文字发我。",1)])
+def test_mixed_target_coordinates_cannot_replace_missing_message_bodies(body,count):
+    ctx = plan(body)
+    hint = reference_hints(ctx.turn)
+    assert "messages" in hint and "content" in hint and f"{count} 条声音原稿" in hint
+    assert "早安" not in hint and "恭喜你" not in hint
+    assert not reference_hints(plan(body,channel="open").turn)
+    missing = json.loads(hint[hint.index("[{"):])
+    for i,item in enumerate(missing):
+        item["draft_positions"] = [min(i+1,count)]
+    _,_,decision = setup(PLAN,context=ctx,kind="prefer_voice",voice_targets=missing)
+    assert decision.targets.status=="unverified" and not decision.permission.voice
+    assert len(decision.targets.items)==len(missing)
+    assert not any(target.matched for target in decision.targets.items)
 
 
 @pytest.mark.asyncio
@@ -307,3 +367,118 @@ async def test_voice_polish_request_is_bounded_and_does_not_enable_reasoning():
         result=await proc.dispatch(checked,choice.permission,datetime.utcnow()+timedelta(seconds=70),
                                    AsyncMock(return_value="测试稿"),client=client)
     assert result.calls==len(sent)==1 and sent[0]["thinking"]=={"type":"disabled"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path",["direct","voice"])
+async def test_mixed_draft_positions_do_not_authorize_other_words_in_a_position(path):
+    original = setup("早安，晚安，明天上午十点","去图书馆。",context=plan(BOTH),
+                     kind="prefer_voice",path=path)
+    links = {"t1":[1],"t2":[1]}
+    leaked = packed(voice("早安，晚安，明天上午十点"),text("去图书馆。"),target_map=links)
+    selected = await reviewed(original,leaked if path=="voice" else None)
+    assert [(m.type,m.content) for m in selected.items]==[("text","早安，晚安，明天上午十点"),("text","去图书馆。")]
+    tampered = replace(selected,items=(arr.Item("voice",selected.items[0].content),selected.items[1]))
+    with pytest.raises(arr.Rejected):
+        arr.final_script(original[0],original[-1],tampered,1)
+    if path=="voice":
+        corrected = await reviewed(original,packed(voice("早安，晚安"),text(PLAN),target_map=links))
+        assert corrected.source=="processed" and arr.final_script(original[0],original[-1],corrected,1)=="早安，晚安"
+
+
+@pytest.mark.asyncio
+async def test_mixed_instructions_in_two_messages_and_later_correction():
+    ctx = plan("用语音说早安和晚安。","明天上午十点去图书馆的行程用文字发我。")
+    ts = [request_item(4,6),request_item(7,9,2)]
+    bundle = setup("早安呀！","晚安啦。",PLAN,context=ctx,kind="prefer_voice",path="direct",voice_targets=ts)
+    selected = await reviewed(bundle)
+    assert [(m.type,m.content) for m in selected.items]==[("voice","早安呀！"),("voice","晚安啦。"),("text",PLAN)]
+    assert bundle[-1].request.requires_text
+    changed = setup("早安","晚安",PLAN,context=plan(BOTH,"算了，还是打字吧。"),
+                    kind="prefer_voice",path="direct",voice_targets=ts)
+    assert all(m.type=="text" for m in (await reviewed(changed)).items)
+
+
+@pytest.mark.asyncio
+async def test_congratulation_and_copyable_info_do_not_need_a_fabricated_literal_target():
+    from tests.test_chat_voice_arrangement import LINK
+    command = "请用声音恭喜我，再把明天上午十点前确认入职的提醒和链接用文字发我。"
+    hello,reminder = "恭喜你，面试过啦！","明天上午十点前确认入职。"
+    original = setup(hello,reminder,LINK,context=plan(command),kind="prefer_voice")
+    assert original[-1].targets.status=="none"
+    ok = await reviewed(original,packed(voice(hello),text(reminder),text(LINK)))
+    assert ok.source=="processed" and not ok.target_map
+    assert arr.final_script(original[0],original[-1],ok,1)==hello
+    for wrong in (packed(text(hello),voice(reminder),text(LINK)),
+                  packed(voice(hello+reminder),text(LINK)),packed(voice(hello),text(reminder))):
+        result = await reviewed(original,wrong)
+        assert result.source=="original" and all(m.type=="text" for m in result.items)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("voice_line,allowed",[
+    ("早安呀～晚安呀～",True),("早安呀，晚安啦！",True),
+    ("早安呀～明天十点晚安呀～",False),("早安呀～晚安，明天见",False)])
+async def test_merged_greeting_can_keep_particles_without_reading_the_itinerary(voice_line,allowed):
+    cmd="用同一条语音说「早安」和「晚安」，行程发文字。"
+    bundle=setup(voice_line,PLAN,context=plan(cmd),kind="prefer_voice",path="direct")
+    selected=await reviewed(bundle)
+    assert [m.type for m in selected.items]==["voice" if allowed else "text","text"]
+    if allowed:
+        assert arr.final_script(bundle[0],bundle[-1],selected,1)==voice_line
+        assert dict(selected.target_map)=={"t1":(1,),"t2":(1,)}
+
+
+@pytest.mark.asyncio
+async def test_greeting_pause_can_change_but_a_range_or_negation_cannot():
+    ctx = plan("用同一条语音说「早安」和「晚安」，行程发文字。")
+    original = setup("早安呀～晚安呀～",PLAN,context=ctx,kind="prefer_voice")
+    proposed = packed(voice("早安呀。晚安呀。"),text(PLAN),target_map={"t1":[1],"t2":[1]})
+    result = await reviewed(original,proposed)
+    assert result.source=="processed" and arr.final_script(ctx,original[-1],result,1)=="早安呀。晚安呀。"
+    for before,after in [("三～五人","三。五人"),("不～去","不去"),("早安～别去","早安去")]:
+        assert not arr.preserved([arr.Item("text",before)],[arr.Item("voice",after)])
+
+
+@pytest.mark.asyncio
+async def test_preserve_explicit_grouping_when_processing_an_eligible_original():
+    for command,original,proposed,links in [
+        ("用同一条语音说「早安」和「晚安」，行程发文字。",("早安，晚安",PLAN),
+         (voice("早安"),voice("晚安"),text(PLAN)),{"t1":[1],"t2":[2]}),
+        ("请用两条语音分别说「早安」和「晚安」，行程发文字。",("早安","晚安",PLAN),
+         (voice("早安，晚安"),text(PLAN)),{"t1":[1],"t2":[1]})]:
+        bundle = setup(*original,context=plan(command),kind="prefer_voice")
+        selected = await reviewed(bundle,packed(*proposed,target_map=links))
+        assert selected.source=="original"
+        assert [m.content for m in selected.items if m.type=="voice"]==list(original[:-1])
+        assert selected.items[-1].type=="text"
+
+
+def test_earlier_quotation_cannot_switch_the_speaker_or_use_a_repeated_occurrence():
+    words = "我周三不去。"
+    command = "请把我之前说的「"+words+"」原样读一遍。"
+    past = (HistoryMessage(91,"user","知道了",None,1),HistoryMessage(92,"assistant",words,None,2))
+    target = dict(message_id=201,span=[0,len(command)],kind="verbatim",draft_positions=[1],
+                  source_message_id=92,source_role="assistant",source_span=[0,len(words)])
+    checked = inspect_reply(response(words,voice_targets=[target]))
+    assert match_targets(plan(command,history=past),checked).status=="unresolved"
+    mine = replace(past[0],content=words)
+    valid = inspect_reply(response(words,voice_targets=[dict(target,source_message_id=91,source_role="user")]))
+    assert match_targets(plan(command,history=(mine,past[1])),valid).status=="verified"
+    repeated = replace(mine,id=90,content=words*2)
+    assert match_targets(plan(command,history=(repeated,mine,past[1])),valid).status=="unresolved"
+
+
+@pytest.mark.asyncio
+async def test_quoted_listening_claim_is_read_only_and_cannot_cover_an_extra_claim():
+    words = "接下来两小时我只发文字。"
+    past = (HistoryMessage(91,"user",words,None,1,"voice"),HistoryMessage(92,"assistant","好的。",None,2))
+    ctx = plan(HISTORY,history=past)
+    original = setup(words,context=ctx,kind="prefer_voice",path="direct")
+    selected = await reviewed(original)
+    assert selected.items and arr.final_script(ctx,original[-1],selected,1)==words
+    assert original[-1].listening["outcome"]=="none"
+    target = dict(message_id=201,span=[0,len(HISTORY)],kind="verbatim",draft_positions=[1],
+                  source_message_id=91,source_role="user",source_span=[0,len(words)])
+    extra = setup(words,"已恢复语音",context=ctx,kind="prefer_voice",path="direct",voice_targets=[target])
+    assert not (await reviewed(extra)).items

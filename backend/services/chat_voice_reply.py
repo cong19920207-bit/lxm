@@ -6,7 +6,7 @@ import json
 import re
 
 from backend.constants import MAX_MESSAGES_COUNT, MAX_SINGLE_MESSAGE_LENGTH
-from backend.services.chat_voice_instructions import mixed_request, requested_spans
+from backend.services.chat_voice_instructions import mixed_inputs, mixed_request, requested_spans
 from backend.services.llm_service import Step5Output, Step5ParseError, parse_step5_output
 
 
@@ -324,7 +324,7 @@ def verify_requirement(plan, checked):
         return Requirement(recoverable=False)
     request = checked.get("voice_request") or "unknown"
     proof = None
-    required = False
+    required = mixed_inputs(inputs) and any(requested_spans(m.body) for m in inputs)
     for m in inputs:
         if not m.origin or m.origin.group_id != plan.turn.group_id:
             return Requirement(recoverable=False)

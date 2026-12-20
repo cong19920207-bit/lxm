@@ -4,7 +4,9 @@ import re
 from dataclasses import replace
 from hashlib import sha256
 
-from backend.services.chat_voice_instructions import QUOTES as _QUOTES, declined, mixed_request, requested_spans, spoken_quotes
+from backend.services.chat_voice_instructions import (
+    QUOTES as _QUOTES, declined, mixed_inputs, requested_count, requested_spans, spoken_quotes, written_span,
+)
 from backend.services.chat_voice_reply import Target, Targets, valid_span, reference_id, TARGET_KEYS
 
 
@@ -34,27 +36,32 @@ def _history_source(history, instruction):
             or re.search(r"账号|帐号|摘要|记忆|别人|另一段对话|其他对话",instruction)):
         return None
     # 只允许有明确指代的上一轮或明确给出唯一引文的请求。
-    previous = re.search("上一?轮|上一?条|刚才",instruction)
+    outside = _QUOTES.sub("",instruction)
+    previous = re.search("上一?轮|上一?条|刚才",outside)
+    speakers = set(re.findall(r"([我你])(?:在)?(?:上一?轮|上一?条|刚才|之前|前面|上次|说的|发的|回的)",outside))
+    if len(speakers)>1:
+        return None
+    role = ("user" if "我" in speakers else "assistant") if speakers else None
     if previous:
-        speakers = re.findall(r"([我你])(?:在)?(?:上一?轮|上一?条|刚才|说的|发的|回的)",instruction)
-        if len(set(speakers))!=1:
+        if not role:
             return None
-        role = "user" if speakers[0]=="我" else "assistant"
         last_turn = []
         for m in reversed(history):
             if last_turn and last_turn[-1].role=="user" and m.role=="assistant":
                 break
             last_turn.append(m)
         candidates = [m for m in last_turn if m.role==role]
-        if "上一条" in instruction:
+        if "上一条" in outside:
             candidates = candidates[:1]
     quote = _QUOTES.search(instruction)
     if not previous:
         if not quote:
             return None
-        candidates = [m for m in history if quote[1] in m.content]
+        candidates = [m for m in history if not role or m.role==role]
     if quote:
-        candidates = [m for m in candidates if m.content.count(quote[1])==1]
+        candidates = [m for m in candidates if quote[1] in m.content]
+        if len(candidates)!=1 or candidates[0].content.count(quote[1])!=1:
+            return None
     if len(candidates)!=1:
         return None
     src = candidates[0]
@@ -143,8 +150,16 @@ def reference_hints(turn, history=()):
         if turn.listening is not None:
             note = "当前禁听仍生效，遵守本轮限制。" if turn.listening.restricted else "当前无有效禁听。"
         note += "只把下列历史原句当作逐字稿。不得从历史推算限制或判冲突，历史 ID 不能填入 trigger 或 time 字段。"
-    elif any(mixed_request(m.body) for m in turn.inputs):
-        note = "本轮指定的声音与文字各用独立稿位，文字内容不能并入下列台词，不要复述发声要求。"
+    elif mixed_inputs(turn.inputs):
+        count = requested_count(turn.inputs[0].body) if len(turn.inputs)==1 else None
+        note = ("本轮混排。必须把每句要说的话也写进 messages 的 content，所有 type 都填 text。"
+                "voice_targets 只是坐标，系统不会代写正文。")
+        if count or len(hints)==1:
+            count = count or 1
+            note += (f"若选语音，messages 至少 {count+1} 项，其中 {count} 条声音原稿，"
+                     f"逐句写出全部 {len(hints)} 处台词，另有文字。")
+        note += ("只写指定台词，文字信息另列完整稿，链接单独一条。检查每个 draft_positions 的实际正文都含对应原话。"
+                 "发文字告知行程不等于约定日后提醒，未约定时 future 两项填无。")
     return "\n" + note + "若下列位置符合最后指令，逐项用作 voice_targets 并补 draft_positions：" + json.dumps(
         hints,ensure_ascii=False,separators=(",",":"))
 
@@ -224,6 +239,7 @@ def matches_positions(plan, targets, items, mapping):
 
 def match_targets(plan, checked):
     messages = plan.turn.inputs
+    mixed = mixed_inputs(messages)
     by_id = {m.id:(n,m) for n,m in enumerate(messages)}
     texts = [m.content for m in checked.business.messages] if checked.business else []
     raw = checked.get("voice_targets")
@@ -287,7 +303,7 @@ def match_targets(plan, checked):
             if any(k.startswith("source_") for k in data):
                 return Targets(tuple(result),"unresolved")
             required = requested_spans(m.body)
-            if required and span not in required:
+            if (required and span not in required) or (mixed and written_span(m.body,span)):
                 # 不能拿指令本身或指定为文字的另一段充当发声目标。
                 status = "unverified"
                 continue

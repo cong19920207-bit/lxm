@@ -9,7 +9,7 @@ from backend.services import chat_voice_processing as processing
 from backend.services.chat_voice_reply import STYLES, NOT_SPOKEN, decode_object, repeated
 from backend.services.chat_voice_targets import matches_positions, spoken_words, target_text
 from backend.services.chat_voice_history import read_only_history
-from backend.services.chat_voice_instructions import mixed_request
+from backend.services.chat_voice_instructions import GREETING, mixed_inputs, requested_count
 from backend.services.chat_voice_decision import verified_duration_claim
 
 
@@ -48,8 +48,10 @@ def _targets(decision):
     return tuple(t for t in decision.targets.items if t.matched)
 
 
-def _mixed(plan):
-    return any(mixed_request(m.body) for m in plan.turn.inputs)
+def _count(plan, decision):
+    ids = {t.message_id for t in _targets(decision)}
+    if len(ids)==1:
+        return next((requested_count(m.body) for m in plan.turn.inputs if m.id in ids),None)
 
 
 def voice_prompt(plan, decision, inputs):
@@ -59,10 +61,14 @@ def voice_prompt(plan, decision, inputs):
     context = dict(relationship=inputs.get("level_name"), nickname=inputs.get("user_hobby_name"),
                    history=[dict(role=m.role, content=m.content) for m in read_only_history(plan,decision.targets)])
     constraints = dict(text_allowed=decision.permission.text_allowed, style=decision.permission.style,
-                       targets=targets, only_target_audio=_mixed(plan),
+                       targets=targets, only_target_audio=bool(targets) and mixed_inputs(plan.turn.inputs),
                        preserve="原意、完整事实与原文中的可复制信息",
                        max_items=5, max_seconds=30, total_seconds=60,
                        estimated_seconds=round(sum(len(m["content"]) for m in messages)*8/30, 1))
+    if count:=_count(plan,decision):
+        constraints["指定台词的语音条数"] = count
+    if not targets and mixed_inputs(plan.turn.inputs):
+        constraints["混排要求"] = "口头回应发语音。时间、提醒和可复制信息保留文字，链接单列。不生成 target_map。"
     sections = (("只读语境", context), ("只读约束 VOICE_PLAN_JSON", constraints), ("待发原稿 MESSAGES_JSON", messages))
     from backend.services.chat_prompt_governance import VOICE, extra
     return VOICE_RULES + extra(getattr(plan.turn, "templates", {}).get(VOICE)) + "".join("\n"+name+" "+json.dumps(value,ensure_ascii=False) for name,value in sections)
@@ -150,28 +156,50 @@ def _parse(raw, voice, plan, decision):
 
 
 
-def _locations(plan, decision, items, mapping, original=None):
+_WRITTEN_DETAIL = re.compile(r"今天|明天|后天|星期|周[一二三四五六日天]|上午|下午|晚上|凌晨|"
+                             r"[零〇一二两三四五六七八九十百]+[点时日号月]|截止|链接|网址|地址|提醒")
+
+
+def _mixed_locations(plan, decision, items, mapping, voiced):
+    if len(voiced)==len(items):
+        raise Rejected("mapping")
+    assigned = [m for m in items if m.type=="voice"]
+    if not mapping and decision.targets.status=="none":
+        # 例如用声音祝贺，另发确认时间和链接。未指定原句时不能捏造台词位置。
+        if (not any(m.type=="text" and (_COPY.search(m.content) or NOT_SPOKEN.search(m.content)) for m in items)
+                or any(_COPY.search(m.content) or _WRITTEN_DETAIL.search(m.content) for m in assigned)):
+            raise Rejected("mapping")
+        return
+    spoken = {n for positions in mapping.values() for n in positions}
+    if voiced!=spoken:
+        raise Rejected("mapping")
+    # 稿位证明台词在哪里，不能给同一位置的行程、链接或其他文字授予朗读许可。
+    targets = _targets(decision)
+    required = [spoken_words(target_text(plan,t)) for t in targets]
+    actual = "".join(spoken_words(m.content) for m in assigned)
+    if actual!="".join(required):
+        # 非逐字问候可以带句尾语气词。只在已核准的问候之后接受，不能全局清除正文或数字间的符号。
+        cursor = 0
+        for t,words in zip(targets,required):
+            if not actual.startswith(words,cursor):
+                raise Rejected("mapping")
+            cursor += len(words)
+            if t.kind=="requested" and GREETING.fullmatch(words):
+                cursor = _GREETING_END.match(actual,cursor).end()
+        if cursor!=len(actual):
+            raise Rejected("mapping")
+    count = _count(plan,decision)
+    if count and len(voiced)!=count:
+        raise Rejected("mapping")
+
+
+def _locations(plan, decision, items, mapping):
     if (mapping.keys()!={t.ref for t in _targets(decision)}
             or not matches_positions(plan,decision.targets,items,mapping)):
         raise Rejected("mapping")
-    if _mixed(plan) and any(m.type=="voice" for m in items):
-        spoken = {n for positions in mapping.values() for n in positions}
-        if (not any(m.type=="text" for m in items)
-                or any(m.type=="voice" and n not in spoken for n,m in enumerate(items,1))):
-            raise Rejected("mapping")
-        if original:
-            # 既要验证指定台词确实进入语音，也要防止其余文字被拼进同一段语音。
-            selected = {n for t in _targets(decision) for n in t.draft_positions}
-            source = [m for n,m in enumerate(original,1) if n not in selected]
-            kept = [m for n,m in enumerate(items,1) if n not in spoken]
-            if source and not preserved(source,kept):
-                raise Rejected("mapping")
-            if not source:
-                # 原稿未将文字单列时，不能把包含目标词的整段话都视为语音台词。
-                required = "".join(spoken_words(target_text(plan,t)) for t in _targets(decision))
-                assigned = "".join(spoken_words(m.content) for n,m in enumerate(items,1) if n in spoken)
-                if not kept or assigned!=required:
-                    raise Rejected("mapping")
+    voiced = {n for n,m in enumerate(items,1) if m.type=="voice"}
+    if voiced and mixed_inputs(plan.turn.inputs):
+        _mixed_locations(plan,decision,items,mapping,voiced)
     return tuple((t.ref,tuple(mapping[t.ref])) for t in _targets(decision))
 
 
@@ -189,6 +217,8 @@ def final_script(plan, decision, arrangement, position):
 
 
 # 只允许能复核的轻量口语改写。没有把握的表达回退整稿，不用相似度阈值放过一个否定字。
+_GREETING_END = re.compile(r"[呀啦呢哦啊嘛哈]{0,2}[～~]?")
+_GREETING_PAUSE = re.compile(r"((?:"+GREETING.pattern+r")[呀啦呢哦啊嘛哈]{0,2})[～~](?=$|"+GREETING.pattern+r")")
 _PARTICLE = re.compile(r"[呀啦呢哦啊嘛哈]+(?=[，。！？、,!?；;\s]|$)")
 _PAUSE = re.compile(r"[\s，。！、,!；;]+")
 _WORDS = (
@@ -205,7 +235,9 @@ _COPY = re.compile(r"(?:https?://|www\.)[^\s，。！？、）】]+|[\w.+-]+@[\w
 
 
 def _spoken_form(messages):
-    body = "".join(_PARTICLE.sub("",m.content.strip()) for m in messages)
+    # 仅将问候之间或句尾的拖音符视为停顿。保留范围、数字和其他词之间的波浪号。
+    phrases = (_GREETING_PAUSE.sub(r"\1。",m.content.strip()) for m in messages)
+    body = "".join(_PARTICLE.sub("",phrase) for phrase in phrases)
     # “不，去”和“不去”的停顿不能视为等价。
     body = _PAUSE.sub("", re.sub(r"(?<=[不没别无])[，,。！!；;]+", "\0", body))
     for pattern, replacement in _WORDS:
@@ -233,12 +265,17 @@ def preserved(original, items):
     return True
 
 
-def _confirm(plan, items, checked, decision):
-    for m in items:
+def _confirm(plan, items, checked, decision, mapping):
+    # 调用前已逐字核对关联位置。引用里的收听状态只属原文，其他稿位仍须核实承诺。
+    quoted = {n for t in _targets(decision) if t.kind=="verbatim" and t.source_message_id is not None
+              for n in mapping[t.ref]}
+    for n,m in enumerate(items,1):
         if not m.content.strip() or len(m.content)>MAX_SINGLE_MESSAGE_LENGTH or _ILLEGAL.search(m.content):
             raise Rejected("content_invalid")
         if _PROMISE.search(m.content):
             raise Rejected("delivery_claim")
+        if n in quoted:
+            continue
         for expr, action in ((_DISABLE,"disable"), (_RESTORE,"restore")):
             for claim in expr.finditer(m.content):
                 outcome = decision.listening.get("outcome")
@@ -269,9 +306,8 @@ async def review(plan, checked, decision, outcome, safety):
                 raise Rejected("wrong_path")
             items, provided = _parse(outcome.raw,voice,plan,decision)
             # 文字协议不允许加工模型提供新对应表。
-            locations = _locations(plan,decision,items,provided if voice else dict(
-                (ref,list(pos)) for ref,pos in mapping),original)
-            _confirm(plan,items,checked,decision)
+            locations = _locations(plan,decision,items,provided if voice else dict(mapping))
+            _confirm(plan,items,checked,decision,dict(locations))
             if not preserved(original,items):
                 raise Rejected("changed_content")
             if not (await safety(items))[0]:
@@ -280,7 +316,7 @@ async def review(plan, checked, decision, outcome, safety):
         except Rejected as e:
             reason = str(e)
     try:
-        _confirm(plan,original,checked,decision)
+        _confirm(plan,original,checked,decision,dict(mapping))
         if not (await safety(original))[0]:
             raise Rejected("unsafe")
     except Rejected as e:
@@ -291,7 +327,7 @@ async def review(plan, checked, decision, outcome, safety):
         # 直读有明确的整轮选择。加工失败后只有单项或能由原稿关系确定的项可直接送合成。
         direct = permit.route=="direct"
         matched = {p for _,positions in mapping for p in positions}
-        if _mixed(plan):
+        if mixed_inputs(plan.turn.inputs):
             eligible = matched if len(matched)<len(original) else set()
         else:
             eligible = set(range(1,len(original)+1)) if direct or len(original)==1 else matched
@@ -300,7 +336,13 @@ async def review(plan, checked, decision, outcome, safety):
             style = _style(plan,permit.style)
             selected = tuple(Item("voice",m.content,style) if n in eligible else m
                              for n,m in enumerate(original,1))
-            return Arrangement("original",reason,selected,mapping)
+            try:
+                _locations(plan,decision,selected,dict(mapping))
+            except Rejected as error:
+                if reason not in _TECHNICAL:
+                    reason = str(error)
+            else:
+                return Arrangement("original",reason,selected,mapping)
         if permit.route=="process" and reason in _TECHNICAL:
             return Arrangement("original",reason,original,mapping,reason)
         if not permit.text_allowed:

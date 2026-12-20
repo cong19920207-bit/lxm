@@ -189,18 +189,19 @@ async def _step6_pipeline(snapshot: Step6Snapshot, *, writer=None) -> dict:
             )
             return write_result
 
-        future_action = snapshot.future_action
-        if snapshot.chat_material and snapshot.chat_material.previous and future_action == "无":
-            # 旧候选中的清空请求不能清除当前预约。仅接受当轮本人明确的取消。
-            from backend.services.chat_step6_facts import explicit_cancel
-            if not explicit_cancel(snapshot.chat_material):
-                future_action = None
+        future_time, future_action = snapshot.future_time_natural, snapshot.future_action
+        if snapshot.chat_material:
+            from backend.services.chat_step6_facts import delivery_only, explicit_cancel
+            material = snapshot.chat_material
+            # “无”会清空旧预约，单独传入时间也会触发写入。只读轮须同时跳过这两个字段。
+            if delivery_only(material) or (material.previous and future_action=="无" and not explicit_cancel(material)):
+                future_time = future_action = None
         svc = RelationshipService(db)
         await svc.update_relationship_from_step6(
             relationship=relationship,
             step6_output=step6_output,
             round_id=snapshot.round_id,
-            future_time_natural=snapshot.future_time_natural,
+            future_time_natural=future_time,
             future_action=future_action,
             future_clear_slot=snapshot.future_clear_slot,
         )

@@ -113,6 +113,46 @@ async def audit(case, turn):
 
 @mysql
 @pytest.mark.asyncio
+@pytest.mark.parametrize("body,action,when",[
+    ("请用语音原样读我上一轮说的那句。","无","无"),
+    ("请用语音原样读我上一轮说的那句。","两小时别发语音","明天上午十点"),
+    ("请用两条语音分别说「早安」和「晚安」，明天上午十点去图书馆的行程用文字发我。","去图书馆","明天上午十点"),
+    ("用声音说早安和晚安，明天上午十点去图书馆的行程用文字发我。","无","无"),
+])
+async def test_reading_and_formatting_do_not_create_or_clear_an_appointment(case,monkeypatch,body,action,when):
+    from sqlalchemy import select
+    writer, remote = await runtime(case,monkeypatch)
+    turn = await completed(case,body)
+    snap = snapshot(turn)
+    snap.future_action, snap.future_time_natural = action, when
+    await run(monkeypatch,writer,snap,"沟通-偏好-语音：用户两小时别发语音")
+    assert not remote.calls
+    async with case[0]() as db:
+        rel = await db.scalar(select(Relationship).where(Relationship.user_id==1))
+        assert (rel.future_timestamp,rel.future_action)==(1900000000,"保留旧预约")
+
+
+def test_read_aloud_does_not_accept_role_or_user_facts_from_the_previous_turn():
+    command = Input(2,2,DAY,"g","请用语音原样读我上一轮说的那句。")
+    output, proofs, _ = facts.screen(1,Material("g",(command,)),Output(
+        UserSettings="沟通-偏好-语音：用户两小时别发语音",CharacterPurpose="不再发语音",
+        CharacterPrivateSettings=CAT+"已经提醒",RelationDescription="关系变好"))
+    assert not proofs
+    assert output.UserSettings==output.CharacterPurpose==output.CharacterPrivateSettings==output.RelationDescription=="无"
+
+
+@pytest.mark.parametrize("request_body,read_only",[
+    ("请用语音读「明天提醒我办卡」，再发文字说明。",True),
+    ("请用语音读「明天提醒我办卡」。",True),
+    ("把我上一轮说的那句读一遍。再帮我取消明天的提醒。",False),
+    ("用语音说早安，行程发文字。另外明早八点提醒我带伞。",False),
+    ("明天八点提醒我带伞。",False),("今天降温了。",False)])
+def test_unquoted_scheduling_requests_keep_the_normal_path(request_body,read_only):
+    assert facts.delivery_only(Material("g",(Input(1,1,DAY,"g",request_body),))) is read_only
+
+
+@mysql
+@pytest.mark.asyncio
 async def test_dedupe_sources_one_model_one_relationship_no_old_side_effects(case,monkeypatch):
     writer, remote = await runtime(case,monkeypatch)
     a = await failed(case, "我养了一只猫，我喜欢红茶，叫我老板，记得鼓励我")
