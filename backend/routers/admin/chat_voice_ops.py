@@ -7,6 +7,8 @@ from backend.models import ConversationLog, ChatVoiceMessage
 from backend.schemas.common import ApiResponse
 from backend.services import chat_voice_records as records
 from backend.services.chat_voice_permissions import gate
+from backend.services import chat_voice_access as access
+from backend.utils.admin_auth import get_current_admin
 
 
 def private(response: Response):
@@ -14,6 +16,41 @@ def private(response: Response):
 
 
 router = APIRouter(dependencies=[Depends(private)])
+
+
+async def body(request):
+    try:
+        item=await request.json()
+    except ValueError:
+        return {}
+    return item if isinstance(item,dict) else {}
+
+
+async def applicant(admin=Depends(get_current_admin),db=Depends(get_db)):
+    if admin.role!="super_admin":
+        await access.denied(db,admin,"access","restricted",None)
+    return admin
+
+
+@router.get("/access")
+async def grants(request: Request,admin=gate("preauthorization"),db=Depends(get_db)):
+    return ApiResponse.ok(await access.panel(db,admin,request.query_params))
+
+
+@router.post("/access")
+async def change_grant(request: Request,admin=Depends(applicant),db=Depends(get_db)):
+    return ApiResponse.ok(await access.change(db,admin,await body(request)))
+
+
+@router.post("/access/issue")
+async def issue(request: Request,admin=Depends(applicant),db=Depends(get_db)):
+    return ApiResponse.ok(await access.issue(db,admin,await body(request),request))
+
+
+@router.get("/access/read/{uid}/{mid}")
+async def stream(uid: int,mid: int,request: Request,admin=Depends(applicant),db=Depends(get_db)):
+    data,headers,status=await access.read(db,admin,uid,mid,request)
+    return Response(data,media_type="audio/mpeg",status_code=status,headers=headers)
 
 
 @router.get("/records")

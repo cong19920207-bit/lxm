@@ -1,7 +1,8 @@
 """隔离后台的专用请求和两类私有音频引用。"""
 from datetime import datetime, timedelta
 from uuid import uuid4
-from backend.models import ChatGroupAttempt, ConversationLog, ChatVoiceMessage
+from backend.models import ChatGroupAttempt, ConversationLog
+from backend.models.admin_user import AdminUser
 from backend.models.chat_lifecycle import ChatGeneration, ChatGenerationMessage
 from tests.chat_voice_support import resource
 
@@ -34,6 +35,7 @@ def example():
 async def seed(maker):
     now=datetime.utcnow()
     async with maker.begin() as db:
+        db.add_all([AdminUser(id=i,username="review"+str(i),role="super_admin",password_hash="fixture") for i in [1,3]])
         db.add(ChatGeneration(generation_id=GID,user_id=1,timing_config_version="test",accepted_at=now,
             deadline_at=now+timedelta(minutes=3),state="success",phase="terminal",state_revision=2,round_id=RID,
             commit_marker=str(uuid4()),decision_at=now,commit_evidence_kind="atomic_decision",terminal_at=now,

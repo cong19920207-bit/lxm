@@ -1,7 +1,7 @@
 """S15 显式表清单。未登记的表禁止清理。"""
 import re
 RELATIONSHIP_FIELDS=('relation_description','user_description','character_purpose','character_attitude','future_timestamp','future_action')
-PRESERVE=('admin_config admin_users ai_diary feed_comment feed_like feed_post life_plan life_plan_outline login_log '
+PRESERVE=('chat_voice_admin_grant chat_voice_admin_audit admin_config admin_users ai_diary feed_comment feed_like feed_post life_plan life_plan_outline login_log '
     'relationship_growth_log relationship_level_history user_api_keys user_timeline_seq users voice_capability_evidence '
     'voice_metric_daily voice_quota_account voice_usage_ledger world_state worldview_event worldview_snapshot '
     'memory_runtime_fence memory_reset_run memory_reset_item memory_use_item chat_resend_quota memory_config_head memory_config_publish').split()

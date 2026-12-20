@@ -30,7 +30,8 @@ async function main() {
         }
         const response=await new Promise(resolve=>{
           queue.push(resolve);
-          bridge.stdin.write(JSON.stringify({path:path+url.search,method:req.method(),auth:req.headers().authorization,body:req.postData()})+'\n');
+          bridge.stdin.write(JSON.stringify({path:path+url.search,method:req.method(),auth:req.headers().authorization,
+            ticket:req.headers()['x-chat-admin-ticket'],body:req.postData()})+'\n');
         });
         const contentType=path.endsWith('.css')?'text/css':path.endsWith('.js')?'application/javascript':
           path.endsWith('.html')?'text/html; charset=utf-8':'application/json';
@@ -42,6 +43,7 @@ async function main() {
       await page.goto('http://test/admin/pages/chat-voice.html');
       await page.waitForSelector('#config h2');
       const tab=k=>page.locator('[data-pane="'+k+'"]')
+      assert.equal(await tab('access').isVisible(),role==='super_admin')
       assert.equal(await tab('records').isVisible(),role!=='ai_trainer')
       if(role!=='ai_trainer'){
         await tab('records').click()
@@ -58,12 +60,38 @@ async function main() {
           await dlg.getByText('专用原文1').waitFor()
         }
         assert(!(await dlg.innerHTML()).includes('never-disclose'))
+        if(role==='super_admin'){
+          await dlg.locator('[data-play]').first().click()
+          await dlg.getByText('你没有当前环境的播放预授权。').waitFor()
+          await page.evaluate(async()=>{
+            const r=await fetch('/api/admin/chat-voice/access',{method:'POST',headers:{Authorization:'Bearer peer'},
+              body:JSON.stringify({action:'grant',admin_id:1,environment:'test',reason:'授权范围调整'})})
+            if(!r.ok)throw Error('peer grant')
+            window.Audio=class{constructor(src){this.src=src} async play(){} pause(){} load(){} removeAttribute(){}}
+          })
+          for(const mid of [1,2]){
+            await dlg.locator('[data-message="'+mid+'"]').click()
+            await dlg.locator('select[name=reason]').selectOption('用户反馈核查')
+            await dlg.getByText('申请并播放').click()
+            await dlg.getByText('正在播放').waitFor()
+            await dlg.locator('[data-stop]').click()
+          }
+        }else assert.equal(await dlg.locator('[data-play]').count(),0)
         await dlg.locator('[data-close]').click()
         await page.locator('#records select[name=state]').selectOption('failed')
         await page.locator('#records form').getByText('查询').click()
         await page.getByText('当前条件下没有记录。').waitFor()
         await page.locator('[data-clear]').click()
         await page.locator('[data-detail]').waitFor()
+        if(role==='super_admin'){
+          await tab('access').click()
+          await page.locator('[data-change="3"]').click()
+          await page.locator('#grant-change select').selectOption('安全复核')
+          await page.getByText('确认变更').click()
+          await page.locator('[data-change="3"][data-mode="revoke"]').waitFor()
+          assert.equal(await page.getByText('实际读取',{exact:true}).count()>=2,true)
+          assert.equal(await page.locator('[data-change="1"][data-mode="grant"]').count(),0)
+        }
       }
       await page.close()
       console.log('PASS',role)

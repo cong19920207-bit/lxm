@@ -20,6 +20,7 @@ from backend.models.memory_config import MemoryConfigHead
 from backend.models.agent_message import AgentMessage
 from backend.models.chat_lifecycle import ChatGeneration, ChatMessageState
 from backend.models import ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft
+from backend.models import VoiceGrant, VoiceAudit
 from backend.models.chat_lifecycle import ChatGenerationMessage, ChatUserState, ChatResendQuota
 from backend.routers.admin import chat_voice, users, prompt_mgmt
 from backend.services import chat_voice_admin as svc
@@ -37,7 +38,7 @@ async def admin_app(*, mysql=False, auth=False):
                 x.__table__ for x in (User, ConversationLog, ChatVoiceMessage, svc.AdminConfig, AdminOperationLog,
                                       AgentMessage, ChatGeneration, ChatMessageState, AdminUser, MemoryConfigHead,
                                       ChatGroupAttempt, ChatVoiceListening, ChatSendIntent, VoiceDraft, ChatGenerationMessage,
-                                      ChatUserState, ChatResendQuota)]))
+                                      ChatUserState, ChatResendQuota, VoiceGrant, VoiceAudit)]))
         maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         voice = get_default_voice_call_config(dict(config_key="persona", version=2, content_sha256=PERSONA_HASH))
         voice["voice"].update(voice_id="S_synthetic", voice_version="test", speech_rate=10)
@@ -53,6 +54,8 @@ async def admin_app(*, mysql=False, auth=False):
 
         async def identity(request: Request):
             role = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if role=="peer":
+                return SimpleNamespace(role="super_admin", username="review3", id=3, is_active=True)
             return SimpleNamespace(role=role, username=role, id=1 if role=="super_admin" else 2, is_active=True)
 
         app = FastAPI()
@@ -92,6 +95,9 @@ async def bridge():
         await provide_proofs(maker, terminals=["desktop_chrome"])
         if os.getenv("CHAT_OPS_BRIDGE"):
             from tests.chat_ops_support import seed
+            from backend.services.chat_voice_storage import VoiceStorage
+            VoiceStorage.configured = lambda env: VoiceStorage(None,env)
+            VoiceStorage.read = lambda self,ref,interval:b"local fixture"
             await seed(maker)
         if os.environ.get("CHAT_PROMPT_BRIDGE")=="1":
             from backend.services.prompt_builder import SYSTEM_PROMPT_TEXT
@@ -106,7 +112,8 @@ async def bridge():
                 response = dict(status=200, body=path.read_text())
             else:
                 r = await client.request(req["method"], req["path"], content=req["body"],
-                                         headers={"Authorization": req["auth"], "Content-Type":"application/json"})
+                                         headers={"Authorization": req["auth"], "Content-Type":"application/json",
+                                                  "X-Chat-Admin-Ticket":req.get("ticket","")})
                 response = dict(status=r.status_code, body=r.text)
             print("BRIDGE" + json.dumps(response), flush=True)
 

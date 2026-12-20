@@ -144,4 +144,5 @@ PET_MANAGED_TABLE_NAMES = PET_MANAGED_TABLE_NAMES | PET_LIFECYCLE_TABLE_NAMES
 from backend.models.pet_health import PetJobHealth
 PET_MANAGED_TABLE_NAMES = PET_MANAGED_TABLE_NAMES | {'pet_job_health'}
 from backend.models.pet_text_visibility import PetTextVisibility
+from backend.models.chat_voice_access import VoiceGrant, VoiceAudit
 PET_MANAGED_TABLE_NAMES = PET_MANAGED_TABLE_NAMES | {'pet_text_visibility'}
