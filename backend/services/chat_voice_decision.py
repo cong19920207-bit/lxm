@@ -11,7 +11,7 @@ from backend.services import chat_lifecycle as life
 from backend.services.chat_voice_listening import Timing, apply_listening, read_listening
 from backend.services.chat_voice_origin import group_origins
 from backend.services.chat_voice_reply import (
-    Permission, Requirement, Targets, permit, save_permission, valid_span, verify_requirement,
+    Permission, Requirement, Targets, permit, reference_id, save_permission, valid_span, verify_requirement,
 )
 from backend.services.chat_voice_targets import match_targets
 from backend.services.chat_voice_history import revalidate
@@ -109,7 +109,7 @@ def parse_time(kind, source, words, sentence):
 
 
 def _source(inputs, checked, prefix):
-    mid = checked.get(prefix+"_message_id")
+    mid = reference_id(checked.get(prefix+"_message_id"))
     span = checked.get(prefix+"_span")
     if type(mid) is not int or mid not in inputs or not valid_span(span):
         return None,"invalid_reference"
@@ -193,6 +193,19 @@ def verify_action(inputs, checked):
         return trigger,None,"verified","invalid_time"
     timing = parse_time(kind,when,words,body)
     return trigger,timing,"verified",kind if timing else "invalid_time"
+
+
+def verified_duration_claim(words, turn, checked, outcome):
+    """只核对回复所承诺的时长，不根据回复设置或延长实际限制。"""
+    if not _DURATION.search(words):
+        return True
+    if outcome!="applied":
+        return False
+    trigger,timing,_,kind = verify_action({m.id:m for m in turn.inputs},checked)
+    if not trigger or kind!="duration" or not timing:
+        return False
+    claimed = parse_time("duration",trigger,words,words)
+    return bool(claimed and claimed.duration==timing.duration)
 
 
 async def _settle(db, uid, turn, checked, now, account_zone):

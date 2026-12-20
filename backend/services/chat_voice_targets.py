@@ -1,14 +1,16 @@
 """只从正式输入和本轮已获准的完整历史定位目标。不得按模型提供的 ID 任意查库。"""
+import json
 import re
+from dataclasses import replace
 from hashlib import sha256
 
-from backend.services.chat_voice_reply import Target, Targets, valid_span, TARGET_KEYS
+from backend.services.chat_voice_instructions import QUOTES as _QUOTES, declined, mixed_request, requested_spans, spoken_quotes
+from backend.services.chat_voice_reply import Target, Targets, valid_span, reference_id, TARGET_KEYS
 
 
 _HISTORY = re.compile(r"(?:上(?:一)?轮|上(?:一)?条|刚才|之前|前面|那句|上次).*(?:读|念|复述)|(?:读|念).*(?:上轮|上一轮|上一条|那句|刚才|之前)")
-_READ = re.compile(r"(?:逐字|原样|照着|一字不差|原封不动).{0,8}(?:读|念|说)|(?:朗读|读出|念出|用语音读)")
+_READ = re.compile(r"(?:逐字|原样|照着|一字不差|原封不动).{0,8}(?:读|念|说)|(?:朗读|读出|念出|用语音读|读完[「『“])")
 _REPORTED = re.compile(r"^(?:他|她|别人|朋友|同事|有人|对方|你)(?:说|让|叫|要|要求)|^(?:昨天|我昨天|以前|假如|如果)")
-_QUOTES = re.compile(r"""[「『“‘"]([^」』”’"]+)[」』”’"]""")
 _DIRECT = re.compile(r"(?:逐字读|逐字念|原样读|读出|用语音读)(?:出|一下)?[：:\s]*(.+?)(?=[，；,](?:再|同时|另|还)|$)", re.S)
 _VOICE = re.compile(r"语音|声音|想听|读|念|说声|说句")
 
@@ -20,22 +22,24 @@ def _slice(body, span):
     return value if value.strip() else None
 
 
-def _history(history, instruction, data):
-    """对“上一轮”按角色和顺序消歧。无唯一指代时拒绝泄露候选。"""
-    mid, role = data.get("source_message_id"), data.get("source_role")
-    if (type(mid) is not int or role not in ("user","assistant") or not _HISTORY.search(instruction)
-            or not re.search("念|读|复述",instruction)):
-        return None
-    candidates = [m for m in history if m.role==role]
-    if not candidates:
+def _trusted(turn,m):
+    return bool(m.origin and m.origin.reason=="verified" and m.origin.group_id==turn.group_id
+                and m.origin.message_id==m.id and m.origin.body_digest==sha256(m.body.encode()).digest()
+                and not _REPORTED.search(m.body) and not declined(m.body))
+
+
+def _history_source(history, instruction):
+    """先按本人指令定位，不使用模型返回的 ID 选择消息。"""
+    if (not _HISTORY.search(instruction) or not re.search("念|读|复述",instruction)
+            or re.search(r"账号|帐号|摘要|记忆|别人|另一段对话|其他对话",instruction)):
         return None
     # 只允许有明确指代的上一轮或明确给出唯一引文的请求。
     previous = re.search("上一?轮|上一?条|刚才",instruction)
     if previous:
-        last_role = "user" if re.search("我(?:在)?(?:上一?轮|上一?条|刚才)|我说|我发",instruction) else (
-            "assistant" if re.search("你(?:在)?(?:上一?轮|上一?条|刚才)|你说|你发|你回",instruction) else None)
-        if last_role is None or last_role!=role:
+        speakers = re.findall(r"([我你])(?:在)?(?:上一?轮|上一?条|刚才|说的|发的|回的)",instruction)
+        if len(set(speakers))!=1:
             return None
+        role = "user" if speakers[0]=="我" else "assistant"
         last_turn = []
         for m in reversed(history):
             if last_turn and last_turn[-1].role=="user" and m.role=="assistant":
@@ -51,21 +55,104 @@ def _history(history, instruction, data):
         candidates = [m for m in history if quote[1] in m.content]
     if quote:
         candidates = [m for m in candidates if m.content.count(quote[1])==1]
-    if len(candidates)!=1 or candidates[0].id!=mid or candidates[0].role!=role:
+    if len(candidates)!=1:
         return None
-    value = _slice(candidates[0].content,data.get("source_span"))
-    if not quote and "那句" in instruction and len(re.findall(r"[^。！？\n\s]+(?:[。！？\n]|$)",candidates[0].content))>1:
+    src = candidates[0]
+    if not quote and "那句" in instruction and len(re.findall(r"[^。！？\n\s]+(?:[。！？\n]|$)",src.content))>1:
         return None
-    if value != (quote[1] if quote else candidates[0].content):
+    value = quote[1] if quote else src.content
+    start = src.content.index(value)
+    return src, (start,start+len(value))
+
+
+def _history(history,instruction,data):
+    found = _history_source(history,instruction)
+    if not found:
         return None
-    return value
+    src,span = found
+    if (src.id!=reference_id(data.get("source_message_id")) or src.role!=data.get("source_role")
+            or not valid_span(data.get("source_span")) or span!=tuple(data["source_span"])):
+        return None
+    return _slice(src.content,data["source_span"])
+
+
+_PREVIOUS = re.compile(r"(?:请|帮我|把|再|用语音|用声音|原样|逐字|朗读|读|念)*"
+                       r"[我你](?:上一?轮|上一?条|刚才)(?:说|发|回)?(?:的)?那(?:句|条)(?:话)?"
+                       r"(?:用语音|用声音|原样|逐字|朗读|读|念|一遍|一下)*[。！]?")
+
+
+def _single_reference(plan, checked):
+    """仅在单一指令、唯一原句且全部稿位逐字一致时恢复。显式冲突或缺证标记不可覆盖。"""
+    if (len(plan.turn.inputs)!=1 or plan.budget_closed or checked.unsafe_structure
+            or not checked.business or "voice_targets" in checked.fields):
+        return None
+    m, = plan.turn.inputs
+    if not _trusted(plan.turn,m):
+        return None
+    item = dict(message_id=m.id, kind="verbatim",
+                draft_positions=list(range(1,len(checked.business.messages)+1)))
+    if _PREVIOUS.fullmatch(m.body) and (found:=_history_source(plan.history,m.body)):
+        src,span = found
+        return dict(item,span=[0,len(m.body)],source_message_id=src.id,source_role=src.role,source_span=list(span))
+    quotes = list(_QUOTES.finditer(m.body))
+    if (len(quotes)==1 and _READ.search(m.body[:quotes[0].start(1)])
+            and not m.body[quotes[0].end():].strip("。！ ")):
+        return dict(item,span=list(quotes[0].span(1)))
+    return None
+
+
+def _literal_positions(plan,checked,texts):
+    """缺少整个目标表时，只从明确指定的原字和唯一原稿位置恢复。拒绝部分推测。"""
+    if (len(plan.turn.inputs)!=1 or plan.budget_closed or checked.unsafe_structure
+            or "voice_targets" in checked.fields or not texts):
+        return []
+    m, = plan.turn.inputs
+    if _READ.search(m.body) or _HISTORY.search(m.body):
+        return []
+    entries = []
+    for start,end in requested_spans(m.body):
+        literal = m.body[start:end]
+        hits = [i for i,body in enumerate(texts,1) if literal in body]
+        if len(hits)!=1 or texts[hits[0]-1].count(literal)!=1:
+            return []
+        entries.append(dict(message_id=m.id,kind="requested",span=[start,end],draft_positions=hits))
+    return entries
+
+
+def reference_hints(turn, history=()):
+    """仅向普通聊天提供本次已入包内容的精确坐标，不把正文或授权交给提示词。"""
+    hints = []
+    for m in turn.inputs:
+        if not _trusted(turn,m):
+            continue
+        if history:
+            if _PREVIOUS.fullmatch(m.body) and (found:=_history_source(history,m.body)):
+                src,span = found
+                hints.append(dict(message_id=m.id,span=[0,len(m.body)],kind="verbatim",
+                                  source_message_id=src.id,source_role=src.role,source_span=span))
+        elif not _HISTORY.search(m.body):
+            quotes = _QUOTES.findall(m.body)
+            literal = bool(_READ.search(m.body) and quotes)
+            spans = spoken_quotes(m.body) if literal else requested_spans(m.body)
+            for span in spans:
+                hints.append(dict(message_id=m.id,span=span,kind="verbatim" if literal else "requested"))
+    if not hints:
+        return ""
+    note = ""
+    if history:
+        if turn.listening is not None:
+            note = "当前禁听仍生效，遵守本轮限制。" if turn.listening.restricted else "当前无有效禁听。"
+        note += "只把下列历史原句当作逐字稿。不得从历史推算限制或判冲突，历史 ID 不能填入 trigger 或 time 字段。"
+    elif any(mixed_request(m.body) for m in turn.inputs):
+        note = "本轮指定的声音与文字各用独立稿位，文字内容不能并入下列台词，不要复述发声要求。"
+    return "\n" + note + "若下列位置符合最后指令，逐项用作 voice_targets 并补 draft_positions：" + json.dumps(
+        hints,ensure_ascii=False,separators=(",",":"))
 
 
 def _verbatim(body, span, value):
     # 不允许仅取“周三不去”中的“周三”或“去”作为被指定的原句。
-    quote = [match for match in _QUOTES.finditer(body) if _VOICE.search(body[:match.start()])]
-    if quote:
-        return any(match.span(1)==tuple(span) for match in quote)
+    if _QUOTES.search(body):
+        return tuple(span) in spoken_quotes(body) and bool(_VOICE.search(body[:span[0]]))
     match = _DIRECT.search(body)
     return bool(match and match.span(1)==tuple(span) and match[1]==value)
 
@@ -141,6 +228,10 @@ def match_targets(plan, checked):
     texts = [m.content for m in checked.business.messages] if checked.business else []
     raw = checked.get("voice_targets")
     raw = raw if isinstance(raw,list) else []
+    if not raw and (single:=_single_reference(plan,checked)):
+        raw = [single]
+    if not raw:
+        raw = _literal_positions(plan,checked,texts)
     result, links, previous, end = [], set(), (-1,-1), 0
     status = "verified" if raw else "none"
     missing = set()
@@ -157,7 +248,7 @@ def match_targets(plan, checked):
         if not isinstance(data,dict) or data.keys()-TARGET_KEYS:
             status = "unverified"
             continue
-        mid, kind = data.get("message_id"), data.get("kind")
+        mid, kind = reference_id(data.get("message_id")), data.get("kind")
         if type(mid) is not int or mid not in by_id or kind not in ("verbatim","requested"):
             if kind=="verbatim":
                 return Targets(tuple(result),"unresolved")
@@ -167,8 +258,7 @@ def match_targets(plan, checked):
         if n<=cancelled_before:
             return Targets((),"unresolved")
         value = _slice(m.body,data.get("span"))
-        if (not value or not m.origin or m.origin.reason!="verified" or m.origin.group_id!=plan.turn.group_id
-            or m.origin.body_digest!=sha256(m.body.encode()).digest() or _REPORTED.search(m.body)
+        if (not value or not _trusted(plan.turn,m)
             or not any(_VOICE.search(row.body) and not _REPORTED.search(row.body) for row in messages)):
             if kind=="verbatim":
                 return Targets(tuple(result),"unresolved")
@@ -184,17 +274,23 @@ def match_targets(plan, checked):
             if _HISTORY.search(m.body):
                 instruction = value
                 value = _history(plan.history,instruction,data)
-                if (not value or data.get("source_status") or plan.budget_closed
+                if (not value or "source_status" in data or plan.budget_closed
                         or _history(plan.history,m.body,data)!=value
                         or re.search("别读|不要读|不用读|别念|不要念|不用念",m.body[:span[0]]+m.body[span[1]:])
                         or _QUOTES.match(m.body) or len(_QUOTES.findall(m.body))>1):
                     return Targets(tuple(result),"unresolved")
-                src_id,src_role,src_span = data["source_message_id"],data["source_role"],tuple(data["source_span"])
+                src_id,src_role,src_span = reference_id(data["source_message_id"]),data["source_role"],tuple(data["source_span"])
             elif any(k.startswith("source_") for k in data) or not _verbatim(m.body,span,value):
                 return Targets(tuple(result),"unresolved")
             missing.discard(mid)
-        elif any(k.startswith("source_") for k in data):
-            return Targets(tuple(result),"unresolved")
+        else:
+            if any(k.startswith("source_") for k in data):
+                return Targets(tuple(result),"unresolved")
+            required = requested_spans(m.body)
+            if required and span not in required:
+                # 不能拿指令本身或指定为文字的另一段充当发声目标。
+                status = "unverified"
+                continue
         positions = data.get("draft_positions")
         valid = (isinstance(positions,list) and bool(positions)
                  and all(type(p) is int and 1<=p<=len(texts) for p in positions)
@@ -219,8 +315,14 @@ def match_targets(plan, checked):
     for m in messages[cancelled_before+1:]:
         if not _VOICE.search(m.body) or _REPORTED.search(m.body):
             continue
-        quoted = list(_QUOTES.finditer(m.body))
-        if _READ.search(m.body) and any((m.id,q.span(1)) not in links for q in quoted) and not _HISTORY.search(m.body):
+        if not _HISTORY.search(m.body) and _trusted(plan.turn,m):
+            for span in requested_spans(m.body):
+                if (m.id,span) not in links:
+                    status = "unverified"
+                    # 保留独立可核实的目标分母。缺稿位不分配语音，也不伪造完成证据。
+                    result.append(Target("",m.id,span,"requested",(),False))
+        quoted = spoken_quotes(m.body)
+        if _READ.search(m.body) and any((m.id,span) not in links for span in quoted) and not _HISTORY.search(m.body):
             return Targets(tuple(result),"unresolved")
         if len(quoted)>1 and sum(item.message_id==m.id for item in result)<len(quoted):
             status = "unverified"
@@ -234,6 +336,9 @@ def match_targets(plan, checked):
             if re.search(r"(?:和|与|及|、)$",m.body[:item.span[0]]) and not any(
                     other.message_id==m.id and other.span[1]<=item.span[0] for other in result):
                 status = "unverified"
+    if any(not t.ref for t in result):
+        result.sort(key=lambda t:(by_id[t.message_id][0],t.span))
+        result = [replace(t,ref="t"+str(i)) for i,t in enumerate(result,1)]
     targets = Targets(tuple(result),status)
     if checked.business and result and not matches_positions(plan,targets,checked.business.messages,
                                         {t.ref:t.draft_positions for t in result}):

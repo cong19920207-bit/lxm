@@ -169,8 +169,11 @@ async def memory_prompt(plan,checked,case):
 async def model_call(prompt, selected, key):
     model = selected.model_id if key == gov.STEP5 else runtime.LITE_MODEL if key==gov.MEMORY else runtime.get_volc_model()
     settings = selected.model_settings() if key==gov.STEP5 else {}
+    if key==gov.VOICE:
+        settings = {"thinking_enabled":False}
     result = await llm_client.chat_completion(prompt,model=model,single_attempt=True,thinking=settings.get("thinking_enabled"),
-          reasoning_effort=settings.get("reasoning_effort","default"),web_search_enabled=settings.get("web_search_enabled",False))
+          reasoning_effort=settings.get("reasoning_effort","default"),web_search_enabled=settings.get("web_search_enabled",False),
+          **({"timeout_sec":30} if key==gov.VOICE else {}))
     if result.get("model") != model:
         raise gov.Invalid("返回型号与测试型号不一致")
     from backend.utils.ark_reply_options import search_count

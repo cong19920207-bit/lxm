@@ -65,7 +65,10 @@ async def dispatch(checked, permission, deadline, build, *, client=llm_client, c
             seconds = remaining(path,deadline,clock())
             if seconds<=0:
                 return Processing(path,"insufficient_time")
-            envelope = await client.chat_completion(prompt,single_attempt=True,timeout_sec=seconds,before_send=sending)
+            # 语音加工只做编排与润色，避免隐式思考耗尽合成前的时间。文字保持原调用设置。
+            options = {"thinking": False} if path=="voice" else {}
+            envelope = await client.chat_completion(prompt,single_attempt=True,timeout_sec=seconds,
+                                                     before_send=sending, **options)
             choices = envelope.get("choices")
             if not isinstance(choices,list) or len(choices)!=1:
                 return Processing(path,"invalid_envelope",calls)

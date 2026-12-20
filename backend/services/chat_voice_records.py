@@ -75,11 +75,11 @@ def classify(a, g):
         match = "unknown" if req == "unknown" else "na"
     elif g.state not in ("success", "failed"):
         match = "unsettled"
-    elif info.get("status") == "unverified" or (g.state == "success" and (
-            not items or any(t["ref"] not in results for t in targets))):
-        match = "unverified"
     elif g.state != "success":
         match = "none"
+    elif (info.get("status") == "unverified" or not items
+          or any(t["ref"] not in results for t in targets)):
+        match = "unverified"
     elif req == "voice_only":
         match = "full" if voices == len(items) and complete==len(targets) else "partial" if voices else "none"
     elif targets:

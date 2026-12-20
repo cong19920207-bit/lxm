@@ -4,10 +4,9 @@ import logging
 
 from backend.models import ChatGroupAttempt, ChatVoiceMessage
 from backend.services import chat_lifecycle as life, chat_voice_synthesis as synth
-from backend.services.chat_voice_arrangement import _confirm, Rejected
+from backend.services.chat_voice_arrangement import _confirm, _locations, Rejected
 from backend.services.chat_voice_history import still_readable
 from backend.services.chat_voice_reply import TECHNICAL
-from backend.services.chat_voice_targets import matches_positions
 from backend.services.chat_voice_timing import mark
 
 log = logging.getLogger(__name__)
@@ -84,10 +83,12 @@ class Delivery:
             raise Refused(permission.reason)
         if not await still_readable(db,uid,plan,decision.targets):
             raise Refused("history_unresolved")
-        if not matches_positions(plan,decision.targets,arr.items,dict(arr.target_map)):
-            raise Refused("verbatim_mismatch")
         try:
-            _confirm(arr.items,self.checked,decision)
+            _locations(plan,decision,arr.items,dict(arr.target_map))
+        except Rejected:
+            raise Refused("verbatim_mismatch") from None
+        try:
+            _confirm(plan,arr.items,self.checked,decision)
         except Rejected as error:
             raise Refused(str(error)) from None
         has_voice = any(m.type=="voice" for m in arr.items)
@@ -175,9 +176,11 @@ class Delivery:
                                     all(messages[n-1].type=="voice" for n in ids))))
         complete = sum(t["complete"] for t in targets)
         mode = a.decision.request.voice_request
-        if mode=="voice_only":
-            satisfied = all(m.type=="voice" for m in messages)
-        elif targets or a.decision.targets.status=="unverified":
+        if a.decision.targets.status=="unverified":
+            satisfied = False
+        elif mode=="voice_only":
+            satisfied = all(m.type=="voice" for m in messages) and complete==len(targets)
+        elif targets:
             satisfied = a.decision.targets.status=="verified" and complete==len(targets)
         else:
             satisfied = any(m.type=="voice" for m in messages)

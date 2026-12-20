@@ -1,10 +1,12 @@
 """普通聊天专用的 Step5 原始检查及交付判定。这里没有任何模型或合成调用。"""
 from dataclasses import asdict, dataclass, field
 from collections import Counter
+from hashlib import sha256
 import json
 import re
 
 from backend.constants import MAX_MESSAGES_COUNT, MAX_SINGLE_MESSAGE_LENGTH
+from backend.services.chat_voice_instructions import mixed_request, requested_spans
 from backend.services.llm_service import Step5Output, Step5ParseError, parse_step5_output
 
 
@@ -170,6 +172,13 @@ def valid_span(span):
             and 0 <= span[0] < span[1])
 
 
+def reference_id(value):
+    """只接受正整数及其无歧义的十进制写法。原始返回和类型异常仍按原值审计。"""
+    if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,18}", value):
+        value = int(value)
+    return value if type(value) is int and 0 < value < 2**63 else None
+
+
 @dataclass(frozen=True)
 class Requirement:
     voice_request: str = "unknown"
@@ -270,6 +279,8 @@ def permit(checked, request, targets, *, capability, restricted, safe, budget_cl
         return fallback("processing_invalid")
     if not capability.can_reply:
         return fallback("unavailable")
+    if targets.status=="unverified" and not any(t.matched for t in targets.items):
+        return fallback("not_readable")
     if not processing and any(NOT_SPOKEN.search(m.content) for m in checked.business.messages):
         return fallback("not_readable")
     return Permission("process" if processing else "direct","selected",text_allowed=allow_text,
@@ -320,6 +331,11 @@ def verify_requirement(plan, checked):
         if m.origin.reason!="verified" and m.origin.channel!="open":
             return Requirement(recoverable=False)
         if _REPORT.search(m.body):
+            continue
+        if (m.origin.reason=="verified" and m.origin.body_digest==sha256(m.body.encode()).digest()
+                and mixed_request(m.body) and requested_spans(m.body)):
+            proof = "prefer_voice",(m.id,0,len(m.body))
+            required = True
             continue
         for part in _SENTENCE.finditer(m.body):
             text = part[0].strip()

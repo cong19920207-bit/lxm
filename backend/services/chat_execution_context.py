@@ -232,7 +232,11 @@ async def _freeze(raw, counter):
 
     await check_fixed_module_budgets(modules, limits, counter)
     if raw.voice:
-        extras = [("references", raw.voice.references()), ("usage", raw.voice.usage.render())]
+        from backend.services.chat_voice_targets import reference_hints
+        extras = [("references", raw.voice.references())]
+        if positions := reference_hints(raw.voice):
+            extras.append(("target_hints", positions.lstrip("\n")))
+        extras.append(("usage", raw.voice.usage.render()))
         if cues := raw.voice.cue_block():
             extras.append(("cues", cues))
         base = modules["chat_voice"]
@@ -257,15 +261,19 @@ async def _freeze(raw, counter):
     counts = (*histories, 0)
     viable = [(i, text) for i, text in enumerate(suffixes) if counts[i] <= limits["recent_chat"]]
     # 历史定位只交给主对话，检索和路由继续接收原来的完整轮次。
-    def with_history(index, text):
+    # 历史原句提示只支持上一轮。优先装下完整轮次和真实 ID，坐标可以独立舍弃。
+    hint = reference_hints(raw.voice,rounds[-1].messages) if raw.voice and rounds and not closed else ""
+    variants = [(i,text,note) for i,text in viable for note in ((hint,"") if hint and text else ("",))]
+
+    def with_history(index, text, note):
         candidate = {**modules, "recent_chat": text}
         if raw.voice and text and not closed:
             refs = "、".join(str(m.id) for r in rounds[index:] for m in r.messages)
-            candidate["chat_voice"] += "\n最近对话逐行对应的消息 ID（只可引用）：" + refs
+            candidate["chat_voice"] += "\n最近对话逐行对应的消息 ID（只可引用）：" + refs + note
         return candidate
 
-    full_counts = await counter.count_many(compose(with_history(i, text)) for i, text in viable)
-    for (i, text), total in zip(viable, full_counts, strict=True):
+    full_counts = await counter.count_many(compose(with_history(*variant)) for variant in variants)
+    for (i, text, note), total in zip(variants, full_counts, strict=True):
         if total + 64 + reserve <= total_limit:
             break
     else:
@@ -275,7 +283,9 @@ async def _freeze(raw, counter):
     history = SharedHistory(selected, text, tuple(m.id for m in messages), hashlib.sha256(text.encode()).hexdigest(),
                             counts[i], local_time(messages[0].created_at) if messages else None,
                             local_time(messages[-1].created_at) if messages else None, raw.voice is not None)
-    modules = with_history(i, text)
+    modules = with_history(i, text, note)
+    if hint and not note:
+        dropped += ("history_hints",)
     background = {k: modules[k] for k in ("persona","relationship","emotion","time_activity","user_nickname") if modules[k]}
     plan = VoicePlan(raw.voice, tuple(messages), dropped, closed) if raw.voice else None
     return ChatExecutionContext(raw, history, MappingProxyType(modules), MappingProxyType(background),

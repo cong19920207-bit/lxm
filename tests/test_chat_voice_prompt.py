@@ -28,7 +28,7 @@ def test_shared_sources_and_rollback_compatibility():
     assert prompt.derive(version.text,8).text==version.text
     assert replies.resolve(legacy,7).content==legacy
     assert prompt.derive(SYSTEM_PROMPT_TEXT,0).audit()["rendered_digest"] == (
-        "bc4783888a013545f8337c876125b079773aaa91d5cf4d6df2234d8e4e15af16")
+        "d44ea76860c88158fc145d223909c807f2f88f76ac59a41456c91ecced789e08")
 
 
 @pytest.mark.asyncio
