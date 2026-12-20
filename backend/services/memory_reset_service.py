@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from sqlalchemy import MetaData, and_, delete, inspect, select, update, null
 from backend.models.memory_backfill import MemoryResetRun,MemoryResetItem
 from backend.models.memory_control import MemoryRuntimeFence
-from backend.services.memory_reset_policy import POLICIES,ORDER,selected,updates,unsettled
+from backend.services.memory_reset_policy import INDEPENDENT_TABLES,POLICIES,ORDER,selected,updates,unsettled
 from backend.services.memory_runtime_service import MemoryControlError
 
 REQUIRED_SEALS=('public_entry','direct_backend','openapi','admin','voice_gateway_callbacks','all_writers_workers',
@@ -31,8 +31,33 @@ def canonical(value):
     return value
 
 
+def _encoded(value):
+    return json.dumps(canonical(value),ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
+
+
 def digest(value):
-    return hashlib.sha256(json.dumps(canonical(value),ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).digest()
+    return hashlib.sha256(_encoded(value)).digest()
+
+
+async def _independent_snapshot(db, table):
+    """Same digest as digest(all rows ordered by PK), without retaining visitor IDs or media data."""
+    if POLICIES[table.name] != {'action': 'preserve', 'changed': ()}:
+        raise MemoryControlError(20126, 'independent_policy_changed')
+    result = await db.stream(select(table).order_by(*table.primary_key))
+    checksum = hashlib.sha256(b'[')
+    count = 0
+    try:
+        async for row in result.mappings():
+            if unsettled(table.name, row):
+                raise MemoryControlError(20126, 'unsettled_' + table.name)
+            if count:
+                checksum.update(b',')
+            checksum.update(_encoded(row))
+            count += 1
+    finally:
+        await result.close()
+    checksum.update(b']')
+    return count, checksum.digest()
 
 
 class MemoryResetService:
@@ -157,6 +182,13 @@ class MemoryResetService:
             for name in ORDER:
                 if name not in metadata.tables or name in EVIDENCE:continue
                 table=metadata.tables[name]
+                if name in INDEPENDENT_TABLES:
+                    count, checksum = await _independent_snapshot(db, table)
+                    db.add(MemoryResetItem(run_id=run_id, kind='resource', resource_key='sql:'+name,
+                        state='pending', fixed_scope={'table': name, 'columns': list(table.c.keys())},
+                        before_count=count, preserve_digest_before=checksum))
+                    captured.append([name, checksum.hex(), count])
+                    continue
                 rows=(await db.execute(select(table).order_by(*table.primary_key))).mappings().all()
                 if not (staged and name in TABLES) and any(unsettled(name,r) for r in rows):
                     raise MemoryControlError(20126,'unsettled_'+name)
@@ -213,6 +245,15 @@ class MemoryResetService:
                 if item is None or item.state=='confirmed':return
                 if self._metadata is None:self._metadata,_=await self._schema(db)
                 table=self._metadata.tables[name]
+                if name in INDEPENDENT_TABLES:
+                    count, checksum = await _independent_snapshot(db, table)
+                    if count != item.before_count or checksum != item.preserve_digest_before:
+                        raise MemoryControlError(20126, 'preserved_values_changed')
+                    item.after_count = count
+                    item.preserve_digest_after = item.result_digest = checksum
+                    item.state = 'confirmed'
+                    await db.commit()
+                    return
                 ids=item.fixed_scope['ids'];index=(item.cursor or {}).get('index',0)
                 if index>=len(ids):
                     rows=(await db.execute(select(table).order_by(*table.primary_key))).mappings().all()
@@ -343,9 +384,18 @@ class MemoryResetService:
     async def _verify_sql(self,db,run_id):
         metadata,_=await self._schema(db)
         items=(await db.scalars(select(MemoryResetItem).where(MemoryResetItem.run_id==run_id,MemoryResetItem.kind=='resource'))).all()
+        expected = {'sql:'+name for name in INDEPENDENT_TABLES.intersection(metadata.tables)}
+        if not expected.issubset({item.resource_key for item in items}):
+            raise MemoryControlError(20126, 'reset_resources_unverified')
         for item in items:
             if not item.resource_key.startswith('sql:'):continue
             table=metadata.tables[item.fixed_scope['table']]
+            if table.name in INDEPENDENT_TABLES:
+                count, checksum = await _independent_snapshot(db, table)
+                if (item.state != 'confirmed' or count != item.before_count
+                        or checksum != item.preserve_digest_before or checksum != item.result_digest):
+                    raise MemoryControlError(20126, 'post_t0_write_detected')
+                continue
             rows=(await db.execute(select(table).order_by(*table.primary_key))).mappings().all()
             if item.state!='confirmed' or digest(rows)!=item.result_digest:
                 raise MemoryControlError(20126,'post_t0_write_detected')

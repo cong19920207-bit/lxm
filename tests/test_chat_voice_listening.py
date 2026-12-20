@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from backend.models import ChatVoiceListening, ConversationLog
 from backend.services.chat_voice_listening import Source, Timing, apply_listening, read_listening
 from backend.services.memory_reset_policy import ORDER
-from backend.services.memory_reset_service import MemoryResetService
+from backend.services.memory_reset_service import MemoryControlError, MemoryResetService
 from tests.chat_voice_support import isolated_db, migrate, seed_legacy, voice_db
 
 pytestmark = pytest.mark.asyncio
@@ -141,8 +141,15 @@ async def test_policy_after_chain(mysql, monkeypatch):
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         async with sessions.begin() as db:
             await apply_listening(db, 1, "g", "disable", src(1), now=at(10))
+        service = MemoryResetService(sessions, "isolated:voice", b"v"*32)
+        async with sessions() as db:
+            # v11c 缺少正式语音的首次查看时间，不能提前放行 S15。
+            with pytest.raises(MemoryControlError, match="schema_columns_not_allowlisted"):
+                await service._schema(db)
+        async with engine.begin() as conn:
+            await conn.run_sync(migrate, "v11j_chat_view_001")
         async with sessions() as db:
             assert (await read_listening(db, 1, now=at(10))).expires_at == at(10,30)
-            _, schema = await MemoryResetService(sessions, "isolated:voice", b"v"*32)._schema(db)
+            _, schema = await service._schema(db)
             assert "chat_voice_listening" in schema
             assert ORDER.index("chat_voice_listening") < ORDER.index("conversation_log")

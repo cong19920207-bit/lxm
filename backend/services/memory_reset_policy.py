@@ -5,6 +5,38 @@ PRESERVE=('chat_voice_alert chat_voice_usage chat_voice_admin_grant chat_voice_a
     'relationship_growth_log relationship_level_history user_api_keys user_timeline_seq users voice_capability_evidence '
     'voice_metric_daily voice_quota_account voice_usage_ledger world_state worldview_event worldview_snapshot '
     'memory_runtime_fence memory_reset_run memory_reset_item memory_use_item chat_resend_quota memory_config_head memory_config_publish').split()
+
+# S15 只重置聊天与记忆。以下表由各自业务管理到期和删除，逐表核对全行内容，
+# 不把访客、请求等主键另存到长期维护记录。新表不能按前缀继承此规则。
+INDEPENDENT_TABLES = frozenset("""
+    bgm_asset bgm_catalog bgm_operation bgm_processing_slot bgm_track
+    entry_copy_group
+
+    feed_image_attempt feed_image_batch feed_image_item feed_image_origin
+    feed_image_request feed_image_stage feed_pin feed_pin_order feed_publication
+    feed_video_admission feed_video_asset feed_video_draft_request feed_video_edit
+    feed_video_selection feed_video_submission feed_video_task feed_video_upload
+
+    h5_star_action h5_tarot_gate h5_visitor_activation h5_visitor_chat_fact
+    h5_visitor_cohort_day h5_visitor_coverage h5_visitor_day h5_visitor_device
+    h5_visitor_event h5_visitor_visit
+
+    pet_absence pet_account_lifecycle pet_activity pet_admin_audit pet_admin_operation
+    pet_budget_entry pet_budget_mutex pet_config_draft_revision pet_config_head
+    pet_config_version pet_diagnostic_payload pet_display_entry pet_fact_event
+    pet_fact_request pet_formal_text pet_generation_task pet_interaction pet_job_health
+    pet_photo_asset pet_photo_delete_job pet_profile pet_request_attempt pet_resource
+    pet_return pet_rule_job pet_rule_snapshot pet_snapshot pet_state pet_task_candidate
+    pet_text_source pet_text_visibility pet_view_session
+
+    star_account_fence star_account_sign star_activity_count star_activity_receipt
+    star_admin_receipt star_audit star_config_version star_operation star_personal_message
+    star_public_day star_public_version star_sky_snapshot star_tarot_card star_tarot_day_use
+    star_tarot_deck star_tarot_draw star_task star_task_attempt star_trial star_wish
+    star_wish_day_actor star_wish_day_count star_wish_rate_event star_wish_receipt
+""".split())
+PRESERVE.extend(sorted(INDEPENDENT_TABLES))
+
 DELETE=('chat_voice_cleanup agent_aware_queue agent_message emotion_log chat_group_attempt chat_send_intent chat_voice_draft chat_voice_message chat_voice_listening conversation_log memory user_short_term_emotion '
     'voice_call_create_idempotency voice_memory_trace chat_submission_message chat_message_state chat_generation_message').split()
 NULLS={

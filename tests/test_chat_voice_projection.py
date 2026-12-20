@@ -29,7 +29,7 @@ FALLBACK = "这一条改为文字"
 NORMAL = "正常提醒"
 
 
-async def build(case,cap,monkeypatch,*,input_kind="mixed",output_kind="mixed"):
+async def build(case,cap,monkeypatch,*,input_kind="mixed",output_kind="mixed",visitor_reference=None):
     uid=str(uuid4())
     from backend.services.chat_voice_origin import H5Submission
     from backend.services import chat_service
@@ -37,7 +37,8 @@ async def build(case,cap,monkeypatch,*,input_kind="mixed",output_kind="mixed"):
         await submit(case,"先发的文字")
     data=dict(content="我在这里") if input_kind=="text" else dict(voice_draft_id=(await recording(case,uid,INPUT)).draft_id)
     async with case[0]() as db:
-        ad=await chat_service.submit(1,db,"send",uid,None,submission_origin=H5Submission(1,uid),**data)
+        ad=await chat_service.submit(1,db,"send",uid,None,submission_origin=H5Submission(1,uid),
+                                     visitor_reference=visitor_reference,**data)
     h,ctx=await start(case,ad)
     ctx=replace(ctx,turn=replace(ctx.turn,capability=cap))
     monkeypatch.setattr(synth,"current_capability",AsyncMock(return_value=cap))
