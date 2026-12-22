@@ -158,6 +158,14 @@ class TurnVoice:
     templates: dict = field(default_factory=dict, repr=False)
     context_meta: dict = field(default_factory=dict, repr=False)
 
+    @property
+    def fact_check_enabled(self):
+        return self.templates.get("fact_check_enabled") is True
+
+    @property
+    def voice_consistency_enabled(self):
+        return self.templates.get("voice_consistency_enabled") is True
+
     def constraints(self):
         parts = []
         if self.listening.restricted:
@@ -188,6 +196,8 @@ class VoicePlan:
     def audit(self):
         turn = self.turn
         return {**turn.context_meta, "terminal": turn.terminal, "config_version": turn.capability.config_version,
+                "fact_check_enabled":turn.fact_check_enabled,
+                "voice_consistency_enabled":turn.voice_consistency_enabled,
                 "input_types": [m.message_type for m in turn.inputs],
                 "frequency": {"known": turn.usage.known, "distance": turn.usage.distance,
                               "rounds": turn.usage.rounds, "last": turn.usage.last},

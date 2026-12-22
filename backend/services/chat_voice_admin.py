@@ -17,7 +17,7 @@ from backend.models import AdminConfig, User
 from backend.services.chat_client_timing import CLIENT_TIMING
 from backend.services.chat_voice_capabilities import (
     CONFIG_KEY, EXPRESSIVE, MAPPING_VERSION, STANDARD, ChatVoiceConfig, Published, Terminal,
-    TerminalScope, Verification, read_published_voice,
+    TerminalScope, Verification, read_published_voice, runtime_view,
 )
 from backend.services.step5_5_service import STEP5_5_SWITCH_CONFIG_KEY, _is_switch_on
 from backend.utils.admin_auth import log_operation
@@ -108,6 +108,48 @@ def proof_value(item):
         except (TypeError, ValueError):
             pass
     return {}
+
+
+@dataclass(frozen=True)
+class ReplyCheck:
+    name: str
+    label: str
+    default: bool
+
+    @property
+    def key(self):
+        return f"chat_{self.name}_enabled"
+
+    def state(self, item):
+        enabled = proof_value(item).get("enabled")
+        return {"enabled": enabled if type(enabled) is bool else self.default,
+                "version": item.version if item else 0}
+
+
+REPLY_CHECKS = {
+    "fact-check": ReplyCheck("fact_check", "普通聊天事实校验", False),
+    "voice-consistency": ReplyCheck("voice_consistency", "语音加工一致性校验", False),
+}
+
+
+async def change_reply_check(db, admin, check, body):
+    if (not isinstance(body, dict) or set(body) != {"version", "enabled"}
+            or type(body["version"]) is not int or type(body["enabled"]) is not bool):
+        raise Invalid(check.name, f"请提交有效版本和{check.label}开关")
+    # 与普通聊天配置共用编辑锁，串行化首次创建。此开关不改变语音草稿或发布版本。
+    from backend.services.step5_reply_config import lock_edits
+    await lock_edits(db)
+    before = check.state(await internal(db, check.key, lock=True))
+    if before["version"] != body["version"]:
+        conflict()
+    if before["enabled"] == body["enabled"]:
+        return before
+    await record(db, check.key, {"enabled": body["enabled"]}, admin.username)
+    after = {"enabled": body["enabled"], "version": before["version"] + 1}
+    note = ("开启" if after["enabled"] else "关闭") + check.label
+    await log_operation(db, admin, "chat_voice", check.name, note,
+                        before_value=encode(before), after_value=encode(after))
+    return after
 
 
 async def record(db, key, data, operator):
@@ -335,6 +377,12 @@ async def panel(db, writer):
                 polish=_is_switch_on(switch), window=CLIENT_TIMING["text_admission_reconcile_window_ms"] / 1000,
                 status=dict(asr=bool(s.live.asr), tts=bool(s.live.tts), recognized=bool(evidence.asr),
                             compared=bool(evidence.voice and evidence.tts), styles=sorted(eligible_styles(c, checks))))
+    for check in REPLY_CHECKS.values():
+        info[check.name] = check.state(await internal(db, check.key))
+    trial = runtime_view(s.live).preview_scope
+    if trial:
+        info["local_preview"] = {"all": True} if trial.mode == "all" else {
+            "account": trial.accounts[0] if writer else None}
     if writer:
         diff, missing, stamp = await inspect_draft(db, s)
         candidate, _ = await evidence_set(db, s.candidate)
@@ -347,6 +395,8 @@ async def panel(db, writer):
 
 
 async def change(db, admin, action, body):
+    if action in REPLY_CHECKS:
+        return await change_reply_check(db, admin, REPLY_CHECKS[action], body)
     extras = {"draft": {"config"}, "rollback": {"direction", "target_version"},
               "test": set(), "publish": {"confirm"}}
     if action not in extras or not isinstance(body, dict):

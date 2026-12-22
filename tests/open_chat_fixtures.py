@@ -93,7 +93,7 @@ async def api_case(mysql_sessions,monkeypatch):
     build=AsyncMock(return_value='frozen prompt fixture')
     monkeypatch.setattr(chat_memory_pipeline,'build_main_prompt',build)
     monkeypatch.setattr(chat_memory_pipeline,'call_main_model',model)
-    polish=AsyncMock(return_value=None);step6=AsyncMock();post=AsyncMock()
+    polish=AsyncMock(return_value=None);step6=AsyncMock(return_value={"counts": {}, "items": []});post=AsyncMock()
     monkeypatch.setattr(chat,'execute_step5_5',polish);monkeypatch.setattr(chat,'execute_step6',step6)
     monkeypatch.setattr(chat,'_post_bundle_success_tasks',post)
     # Drain the real async effect runners before the MySQL fixture performs its

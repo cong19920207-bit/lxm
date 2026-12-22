@@ -4,43 +4,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>聊天语音消息 · 林小梦管理后台</title>
-  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=e7539a80a8c9">
-  <link rel="stylesheet" href="/admin/static/css/chat-voice.css">
+  <link rel="stylesheet" href="/admin/static/css/admin-common.css?v=chat-voice-2">
+  <link rel="stylesheet" href="/admin/static/css/chat-voice.css?v=4">
   <link rel="stylesheet" href="/admin/static/css/chat-voice-listen.css">
-  <link rel="stylesheet" href="/admin/static/css/chat-voice-ops.css">
+  <link rel="stylesheet" href="/admin/static/css/chat-voice-ops.css?v=2">
 </head>
-<body>
+<body class="chat-voice-page">
 <div id="sidebar-mount"></div>
+<div id="nav-shade" hidden></div>
 <div class="admin-content">
   <div id="header-mount"></div>
   <main id="cv">
     <div class="cv-bar">
-      <nav aria-label="聊天语音消息">
-        <button class="cv-tab" aria-pressed="true" data-pane="config">功能配置</button>
-        <button class="cv-tab" aria-pressed="false" data-pane="service">服务与音色</button>
-        <button class="cv-tab" aria-pressed="false" data-pane="records" hidden>发送记录</button>
-        <button class="cv-tab" aria-pressed="false" data-pane="stats" hidden>用量与效果</button>
-        <button class="cv-tab" aria-pressed="false" data-pane="access" hidden>播放授权与审计</button>
-        <button class="cv-tab" aria-pressed="false" data-pane="cleanup" hidden>异常与清理</button>
-      </nav>
-      <span id="summary"></span><button class="btn btn-default" id="refresh">重新读取</button>
+      <h1 id="pane-title" tabindex="-1"></h1>
+      <span id="summary"></span>
+      <button class="btn btn-default" id="refresh">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>
+        重新读取
+      </button>
     </div>
-    <p id="message" role="status" aria-live="polite">正在读取配置…</p>
-    <div id="config"></div>
+    <p id="message" role="status" aria-live="polite"></p>
+    <div id="config" hidden></div>
     <div id="service" hidden></div>
     <div id="records" class="voice-ops" hidden></div>
     <div id="stats" class="voice-ops" hidden></div>
+    <div id="usage" class="voice-ops" hidden></div>
     <div id="access" class="voice-ops" hidden></div>
     <div id="cleanup" class="voice-ops" hidden></div>
-    <dialog id="ops-detail" class="voice-ops"></dialog>
+    <dialog id="ops-detail" class="voice-ops" aria-labelledby="ops-title"></dialog>
   </main>
 </div>
-<script src="/admin/static/js/admin-api.js?v=chat-voice-1"></script>
+<script src="/admin/static/js/admin-api.js?v=chat-voice-2"></script>
 <script src="/admin/static/js/chat-voice-listen.js"></script>
-<script src="/admin/static/js/chat-voice-service.js"></script>
-<script src="/admin/static/js/chat-voice-ops.js"></script>
-<script src="/admin/static/js/chat-voice-stats.js"></script>
-<script src="/admin/static/js/chat-voice-access.js"></script>
-<script src="/admin/static/js/chat-voice-cleanup.js"></script>
-<script src="/admin/static/js/chat-voice.js"></script>
+<script src="/admin/static/js/chat-voice-service.js?v=2"></script>
+<script src="/admin/static/js/chat-voice-ops.js?v=2"></script>
+<script src="/admin/static/js/chat-voice-stats.js?v=2"></script>
+<script src="/admin/static/js/chat-voice-access.js?v=2"></script>
+<script src="/admin/static/js/chat-voice-cleanup.js?v=2"></script>
+<script src="/admin/static/js/chat-voice.js?v=4"></script>
 </body></html>

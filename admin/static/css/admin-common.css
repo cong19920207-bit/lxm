@@ -178,7 +178,7 @@ a:hover {
 }
 .star-nav-icon::before, .report-nav-icon::before, .feed-image-nav-icon::before, .pet-nav-icon::before { content: attr(data-icon); }
 .pet-nav-icon { margin-inline-end: 4px; }
-.daily-star-group .menu-group-title {
+.daily-star-group .menu-group-title, .chat-voice-menu .menu-group-title {
   width: 100%;
   background: transparent;
   border: 0;
@@ -187,13 +187,17 @@ a:hover {
   line-height: inherit;
   text-align: left;
 }
-.daily-star-group .menu-group-title:hover { background: rgba(255,255,255,.08); }
-.daily-star-group .menu-group-label, .daily-star-group .menu-sub {
+.daily-star-group .menu-group-title:hover, .chat-voice-menu .menu-group-title:hover { background: rgba(255,255,255,.08); }
+.daily-star-group .menu-group-label, .daily-star-group .menu-sub,
+.chat-voice-menu .menu-group-label, .chat-voice-menu .menu-sub {
   display: flex;
   gap: 6px;
   align-items: center;
 }
-.daily-star-group :focus-visible { outline: 2px solid #b8ceff; outline-offset: -3px; }
+.daily-star-group :focus-visible, .chat-voice-menu :focus-visible { outline: 2px solid #b8ceff; outline-offset: -3px; }
+.chat-voice-menu .menu-sub { gap: 10px; padding-block: 10px; }
+.chat-voice-menu.expanded > .menu-group-title { color: white; }
+.chat-voice-menu .menu-sub.active { background: #1262ba; }
 
 /* ─── 2. 数据卡片 ─── */
 .stat-card {

@@ -6,7 +6,7 @@
     granted:'已授权',revoked:'已撤销',issued:'已签发',denied:'拒绝',read_failed:'读取失败'});
   Object.assign(ops.labels,{actor:'操作人 ID',object_ref:'对象引用',action:'动作',result:'结果'});
   Object.assign(ops.options,{action:['grant','revoke','preset','issue','read'],result:['granted','revoked','issued','denied','read','read_failed']});
-  let params=new URLSearchParams(),playing=null;
+  let params=new URLSearchParams(),playing=null,view='accounts';
   function stop(){
     const audio=playing;
     playing=null;
@@ -21,16 +21,17 @@
   register('access',async(root,current)=>{
     const data=await request('access?'+params);
     if(!current())return;
-    root.innerHTML='<section><h2>真实音频预授权 · '+esc(data.environment)+'</h2>'+
+    root.innerHTML='<section data-result="accounts"><h2>真实音频预授权　'+esc(data.environment)+' 环境</h2>'+
       '<p>另一名有效超管可以授权。名单内仍需逐条申请，撤销后旧凭证失效。单超管仅支持受控预置。</p>'+
       table(['账号','状态','授权人','授权事由','生效时间','撤销时间','操作'],data.accounts.map(a=>[
-        esc(a.name)+' · '+a.id,tag(a.listed&&a.enabled?'已授权':'未授权',!a.enabled)+(a.pending?' 待补记':''),
-        a.by===0?'受控预置':esc(a.by||'—'),esc(a.reason||'—'),stamp(a.granted),a.revoked?stamp(a.revoked):'—',
+        esc(a.name)+' · '+a.id,tag(a.listed&&a.enabled?'已授权':'未授权',!a.listed||!a.enabled)+(a.pending?' 待补记':''),
+        a.by===0?'受控预置':esc(a.by||'—'),esc(a.reason||'—'),a.granted?stamp(a.granted):'—',a.revoked?stamp(a.revoked):'—',
         a.listed||a.id!==data.actor&&a.enabled&&!a.pending?btn(a.listed?'撤销':'授权','data-change="'+a.id+'" data-mode="'+(a.listed?'revoke':'grant')+'"'):'—']))+
-      '<div id="grant-change"></div></section><section><h2>专属审计</h2>'+ops.filters(['actor','environment','object_ref','action','result','start','end'],params)+
+      '<div id="grant-change"></div></section><section data-result="audit">'+ops.filters(['start','end','actor','action','object_ref','result','environment'],params)+
       '<p>北京时间，按最新时间列出前 200 条。可缩小时间范围查询。</p>'+
-      table(['操作人','时间','环境','对象引用','动作','事由','结果'],data.events.map(x=>[x.actor,stamp(x.at),esc(x.environment),
-        esc(x.object_ref),word(x.action),esc(x.reason),word(x.result)]))+'</section>';
+      (data.events.length?table(['操作人','时间','环境','对象引用','动作','事由','结果'],data.events.map(x=>[x.actor,stamp(x.at),esc(x.environment),
+        esc(x.object_ref),word(x.action),esc(x.reason),word(x.result)])):'<p>当前条件下没有审计记录。</p>')+'</section>';
+    ops.views(root,{accounts:'授权名单',audit:'审计记录'},view,key=>{view=key;});
     ops.bindFilters(root,p=>{params=p;ops.open('access');});
     root.querySelectorAll('[data-change]').forEach(b=>b.onclick=()=>{
       const panel=root.querySelector('#grant-change'),id=Number(b.dataset.change),mode=b.dataset.mode;

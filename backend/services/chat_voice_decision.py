@@ -235,6 +235,7 @@ async def _settle(db, uid, turn, checked, now, account_zone):
     return proof
 
 
+@life.retry_deadlocks
 async def authorize(sessions, handle, plan, checked, *, safe, account_zone=None, clock=None):
     """单独提交已确认的动作。合成、主回复提交或后续失败均不能回滚这笔决定。"""
     turn = plan.turn

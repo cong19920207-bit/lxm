@@ -113,6 +113,23 @@ async def audit(case, turn):
 
 @mysql
 @pytest.mark.asyncio
+@pytest.mark.parametrize("voice", [False, True])
+async def test_rephrased_fact_keeps_bound_user_source_and_no_history_copy(case, monkeypatch, voice):
+    writer, remote = await runtime(case, monkeypatch)
+    await completed(case, "我喜欢喝花茶。")
+    turn = await completed(case, "我养了一只小狗。", voice=voice)
+    report = await run(monkeypatch, writer, snapshot(turn),
+                       "生活-宠物-小狗：用户饲养了一只小狗", TEA+"用户喜欢喝花茶")
+    assert report["counts"]["user"] == len(remote.calls) == 1
+    assert remote.calls[0]["fields"]["content"] == "生活-宠物-小狗：用户养了一只小狗"
+    records = (await audit(case, turn))["facts"]
+    success, = [r for r in records if r.get("result") == "confirmed"]
+    assert success["origin"] == "current" and success["sources"] == [turn[1].current[0].message_id]
+    assert [r["reason"] for r in records if r.get("reason")] == ["unproven"]
+
+
+@mysql
+@pytest.mark.asyncio
 @pytest.mark.parametrize("body,action,when",[
     ("请用语音原样读我上一轮说的那句。","无","无"),
     ("请用语音原样读我上一轮说的那句。","两小时别发语音","明天上午十点"),

@@ -176,7 +176,11 @@ class ChatTrace:
                  "provider_usage":list(self.observed.usage) or None,
                  "usage_status":"reported" if self.observed.usage else "not_provided"}
         if getattr(self.raw, "voice_template", None) and getattr(handle, "reply_version", None):
+            templates = self.raw.config.reply_settings.templates
             trace["step5_at_claim"] = {"version":handle.reply_version[1],
+                                       "templates":templates.get("versions", {}),
+                                       "fact_check_enabled":templates.get("fact_check_enabled") is True,
+                                       "voice_consistency_enabled":templates.get("voice_consistency_enabled") is True,
                                        "environment_model":self.raw.config.reply_model}
         try:
             # Bound optional SQL work and leave the original commit reserve alone.

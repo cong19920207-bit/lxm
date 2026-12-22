@@ -82,8 +82,8 @@ async def check_user(db, user_id, lock=False):
 async def create(db, user_id, body, *, sessions=None):
     env = environment()
     pub = await load_published(env, sessions or async_session_maker)
-    await guard_business_write(db)
     await check_user(db, user_id, lock=True)
+    await guard_business_write(db)
     ctx = ChatContext(user_id, body.terminal, True, body.can_record, False,
                       body.notice_accepted, body.mic_authorized)
     proof = await verification(db, pub, body.terminal)

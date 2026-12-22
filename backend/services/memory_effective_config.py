@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from types import MappingProxyType
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -18,7 +19,12 @@ from backend.config import LITE_MODEL
 from backend.services.step5_reply_config import CHARACTER_MODEL, TURBO_MODEL, ReplyConfig
 from backend.services.memory_config_schema import DEFAULT_ROUTER, ROUTER_KEY, MemoryQueryRouterConfig
 
-TARGET_COLLECTION = "new_lxm_memory_long_collection"
+# 本机 Docker 已独立启用测试库。按部署身份固定目标，不能用待校验的库名自行授权。
+TARGET_COLLECTION = (
+    "test_memory_long_collection"
+    if os.getenv("MEMORY_RUNTIME_ENVIRONMENT_ID", "").strip() == "local-docker:lxmfor"
+    else "new_lxm_memory_long_collection"
+)
 PROVIDER_KEYS = {"dashvector": "vector_db_config", "embedding": "third_party:embedding", "rerank": "third_party:rerank"}
 CONFIG_KEYS = ("vector_retrieval_config", "prompt_token_config", ROUTER_KEY, *PROVIDER_KEYS.values())
 _FIELDS = {
@@ -165,7 +171,7 @@ def _request_profiles(reply_model, encoder, rerank_model):
         'timeouts_ms': {'text_total': 180000, 'rewrite_stage': 45000, 'retrieval_stage': 45000,
                         'rewrite_call': 20000, 'embedding_call': 8000, 'vector_query': 4000,
                         'rerank_call': 8000, 'retry_backoff': 250, 'validation_reserve': 4250,
-                        'use_lock': 2000, 'handoff': 5000, 'reply_call': 60000,
+                        'use_lock': 2000, 'handoff': 5000, 'reply_call': 60000, 'step5_reply_call': 90000,
                         'commit_prepare_reserve': 5000, 'voice_writer': 20000},
         'failed_call_max_retry': 1, 'route_concurrency': 4,
     })

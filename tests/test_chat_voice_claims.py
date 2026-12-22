@@ -1,5 +1,7 @@
 """M11 原错例与成对对照。仅用合成文本，不调用远端。"""
+from dataclasses import replace
 from datetime import datetime
+from functools import partial
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -17,10 +19,11 @@ from tests.test_chat_voice_admission import case
 from tests.test_chat_voice_arrangement import setup, reviewed, packed, voice, text
 from tests.test_chat_voice_decision import mysql, prepare, submit
 from tests.test_chat_voice_facts import completed, run, runtime, snapshot
-from tests.test_chat_voice_reply import plan, response
+from tests.test_chat_voice_reply import plan as make_plan, response
 from tests.test_chat_voice_terminal import read
 
 pytestmark = pytest.mark.asyncio
+plan = partial(make_plan, fact_check=True)
 
 NIGHT = "用语音说晚安，顺便聊聊明天。"
 RECALL = "对了，上次咱们去那家店，你点的那杯叫什么来着？我想照着点。"
@@ -144,7 +147,6 @@ async def test_only_an_actual_user_statement_supports_an_order():
 
 
 async def test_optional_guidance_keeps_the_original_history_and_stays_out_of_retrieval(monkeypatch):
-    from dataclasses import replace
     from tests.test_chat_voice_context import sample, Counter, freeze
     counter = Counter()
     async with counter._client:
@@ -172,6 +174,7 @@ async def test_optional_guidance_keeps_the_original_history_and_stays_out_of_ret
 async def test_bad_main_reply_stops_before_processing_storage_and_effects(case,monkeypatch,words,reply,issue):
     submission = await submit(case,words)
     handle, ctx = await prepare(case,submission)
+    ctx = replace(ctx,turn=replace(ctx.turn, templates={"fact_check_enabled": True}))
     raw = SimpleNamespace(round_context={},persona=SimpleNamespace(text="测试"))
     monkeypatch.setattr(chat_memory_pipeline,"read_main_context",AsyncMock(return_value=raw))
     monkeypatch.setattr(chat_memory_pipeline,"build_main_prompt",AsyncMock(return_value=(SimpleNamespace(voice_plan=ctx),)))

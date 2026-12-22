@@ -7,6 +7,14 @@ const processor = fs.readFileSync('frontend/static/js/chat-voice-worklet.js','ut
 
 function simulate(nativeAudio = false) {
   const sim = window.sim = {live:0, requests:0, sockets:[], nodes:0, contexts:0, inputRate:16000}
+  // The simulated stream does not change Chrome's permission state.
+  const query = navigator.permissions.query.bind(navigator.permissions)
+  navigator.permissions.query = async descriptor => {
+    if (descriptor.name !== 'microphone' || sim.permission==='native') return query(descriptor)
+    if (sim.permission === 'unsupported') throw new TypeError('microphone')
+    if (sim.pauseQuery) await new Promise(resolve => sim.resumeQuery = resolve)
+    return {state:sim.permission || 'granted'}
+  }
   const fetch = window.fetch.bind(window)
   window.fetch=async (url,options)=>{
     if(sim.delayCheck && String(url).endsWith('/voice/capabilities'))
@@ -41,7 +49,10 @@ function simulate(nativeAudio = false) {
   Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
     sim.requests++
     if(sim.deny)throw new DOMException('no','NotAllowedError')
-    if(sim.delay)return new Promise(resolve=>sim.grant=()=>resolve(sim.give()))
+    if(sim.delay)return new Promise((resolve,reject)=>{
+      sim.grant=()=>resolve(sim.give())
+      sim.refuse=()=>reject(new DOMException('no','NotAllowedError'))
+    })
     return sim.give()
   }})
   if(!nativeAudio)window.AudioContext=class {
@@ -117,6 +128,114 @@ function verify(record,segments) {
   assert.deepEqual(record.controls[0],{type:'start',format:'pcm_s16le',rate:16000,channels:1})
   assert.deepEqual(record.protocols,['chat.voice.v1','ticket.1.fixture'])
   assert.doesNotMatch(record.url,/ticket|fixture|\?/)
+}
+
+async function noticeCache(entry,shared) {
+  const token=id=>'e30.'+Buffer.from(JSON.stringify({user_id:id})).toString('base64url')+'.fixture'
+  const {page,context}=await shared.open(entry,{guest:true,initialize:
+    '('+simulate.toString()+')();\n'+processor+'\nif (!localStorage.token) localStorage.token="'+token(1)+'"'})
+  const mode=page.locator('.chat-voice-mode'), dialog=page.locator('.chat-mic-notice')
+  const accept=async()=>{
+    await dialog.getByText('继续',{exact:true}).click()
+    await dialog.waitFor({state:'hidden'})
+  }
+  const reload=async id=>{
+    await page.evaluate(t=>localStorage.setItem('token',t),token(id))
+    await page.reload()
+    if (entry==='shell') {
+      await page.locator('#app-entry-direct').click()
+      await page.locator('#app-entry').waitFor({state:'detached'})
+    }
+    await mode.waitFor()
+  }
+  try {
+    const drafts=shared.state.drafts.length
+    await mode.click()
+    await accept()
+    assert.deepEqual(await page.evaluate(()=>[sim.requests,sim.live]),[1,0])
+    await reload(1)
+    await context.grantPermissions(['microphone'],{origin:shared.server.origin})
+    await page.evaluate(()=>sim.permission='native')
+    await mode.click()
+    assert(await dialog.isHidden(),entry+' should remember the notice across reloads')
+    assert(await page.locator('.chat-voice-hold').isVisible())
+    assert.equal(await page.evaluate(()=>sim.requests),0)
+    await reload(2)
+    await mode.click()
+    assert(await dialog.isVisible(),'another account must confirm independently')
+    await dialog.getByText('暂不使用').click()
+    await reload(1)
+    for (const state of ['prompt','denied']) {
+      await page.evaluate(value=>sim.permission=value,state)
+      await mode.click()
+      await dialog.waitFor()
+      assert.equal(await page.evaluate(()=>sim.requests),0)
+      await dialog.getByText('暂不使用').click()
+    }
+    // A fast press must wait for the query, then stop without recording if permission expired.
+    await page.evaluate(()=>{sim.pauseQuery=true})
+    await mode.click()
+    await page.waitForFunction(()=>!!sim.resumeQuery)
+    await page.locator('.chat-voice-hold').hover()
+    await page.mouse.down()
+    await page.locator('.chat-capture').waitFor()
+    await page.evaluate(()=>sim.resumeQuery())
+    await dialog.waitFor()
+    await page.mouse.up()
+    assert.deepEqual(await page.evaluate(()=>[sim.requests,sim.contexts]),[0,0])
+    await dialog.getByText('暂不使用').click()
+    // A delayed permissions query must not reopen the dialog over the keyboard.
+    await page.evaluate(()=>{sim.resumeQuery=null})
+    await mode.click()
+    await page.waitForFunction(()=>!!sim.resumeQuery)
+    await mode.click()
+    await page.evaluate(()=>{sim.resumeQuery();sim.pauseQuery=false})
+    assert(await dialog.isHidden())
+    assert(await page.locator('#msg-input').isVisible())
+
+    // Browsers without microphone permission queries must still honor real capture failures.
+    await page.evaluate(()=>{sim.permission='unsupported';sim.deny=true})
+    await mode.click()
+    assert(await dialog.isHidden())
+    await page.locator('.chat-voice-hold').hover()
+    await page.mouse.down()
+    await page.locator('#msg-input').waitFor()
+    await page.mouse.up()
+    assert.match(await page.locator('.chat-voice-note').innerText(),/未获得麦克风权限/)
+    await page.evaluate(()=>{sim.deny=false;sim.permission='granted'})
+    await mode.click()
+    await accept()
+    // System prompts can outlast the press, including on browsers without permissions.query.
+    await page.evaluate(()=>{sim.delay=true;sim.permission='unsupported'})
+    await page.locator('.chat-voice-hold').hover()
+    await page.mouse.down()
+    await page.waitForFunction(()=>!!sim.refuse)
+    await page.mouse.up()
+    await page.evaluate(()=>{sim.refuse();sim.delay=false;sim.permission='granted'})
+    await mode.click()
+    await mode.click()
+    assert(await dialog.isVisible(),'a mic denial after release must invalidate the cached notice')
+    await accept()
+    await mode.click()
+    await page.evaluate(()=>{
+      const token=localStorage.token
+      localStorage.clear()
+      localStorage.token=token
+    })
+    await mode.click()
+    assert(await dialog.isVisible(),'clearing site storage should invalidate the notice in the same page')
+    await page.evaluate(()=>{
+      sim.setItem=Storage.prototype.setItem
+      Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}
+    })
+    await accept()
+    await page.evaluate(()=>{Storage.prototype.setItem=sim.setItem})
+    await mode.click()
+    await mode.click()
+    assert(await dialog.isHidden(),'a failed storage write should still allow same-page reuse')
+    assert.equal(shared.state.drafts.length,drafts)
+    console.log(entry,'notice persists per account and missing permission shows it again without opening the mic')
+  } finally {await context.close()}
 }
 
 async function run(entry,fixture) {
@@ -438,6 +557,7 @@ async function mobileStartup(entry,shared) {
 async function main() {
   const shared=await fixture()
   try {
+    for(const entry of ['shell','standalone'])await noticeCache(entry,shared)
     for(const entry of ['shell','standalone'])await run(entry,shared)
     for(const entry of ['shell','standalone'])await touch(entry,shared)
     for(const entry of ['shell','standalone'])await mobileStartup(entry,shared)

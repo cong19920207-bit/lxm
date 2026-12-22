@@ -131,7 +131,7 @@ def test_requirement_and_model_intent_are_kept_separate(words,model,expected):
 ])
 @pytest.mark.asyncio
 async def test_no_unsupported_attachment_in_user_draft(source,reply,valid):
-    ctx = plan(source+"帮我写一份申诉。")
+    ctx = plan(source+"帮我写一份申诉。", fact_check=True)
     result = await reviewed(setup(reply, context=ctx, path="text"))
     if valid:
         assert [m.content for m in result.items]==[reply]

@@ -2,7 +2,9 @@
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
-from typing import Literal
+import os
+import re
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
@@ -111,6 +113,8 @@ class Published:
     version: int
     config: ChatVoiceConfig
     voice: VoiceSnapshot | None
+    # 只存在于本机运行快照。不会从管理表单、请求体或验收记录反序列化。
+    preview_scope: Scope | None = None
 
     @property
     def asr(self):
@@ -121,6 +125,36 @@ class Published:
     def tts(self):
         c = self.config
         return resource_identity(c.environment, c.tts_resource, c.tts_ref)
+
+
+def local_preview_scope() -> Scope | None:
+    """仅接受本机明确指定的一种试用范围。全部账号仅限本项目本机 Docker。"""
+    if os.getenv("CHAT_VOICE_ENV") != "local" or os.getenv("VOICE_ALLOW_INSECURE_LOCAL") != "1":
+        return None
+    value = os.getenv("CHAT_VOICE_LOCAL_PREVIEW_USER_ID", "")
+    all_accounts = os.getenv("CHAT_VOICE_LOCAL_PREVIEW_ALL", "")
+    if all_accounts == "1" and not value and os.getenv("MEMORY_RUNTIME_ENVIRONMENT_ID") == "local-docker:lxmfor":
+        return Scope(mode="all")
+    if (all_accounts in ("", "0") and re.fullmatch(r"[1-9][0-9]{0,9}", value)
+            and int(value) <= 2147483647):
+        return Scope(mode="accounts", accounts=(int(value),))
+    return None
+
+
+def runtime_view(pub: Published) -> Published:
+    """首次发布前的本机试用。沿用通话应用与已发布音色，不生成任何已通过的证据。"""
+    scope = local_preview_scope()
+    if not scope or pub.config.environment != "local" or pub.version != 0 or not pub.voice:
+        return pub
+    if len(os.getenv("CHAT_VOICE_PLAYBACK_SECRET", "").encode()) < 32:
+        return pub
+    from backend.services.chat_voice_storage import StorageError, VoiceStorage
+    try:
+        VoiceStorage.configured("local")  # 构造私有存储客户端，不发出请求
+    except StorageError:
+        return pub
+    config = ChatVoiceConfig(environment="local", asr_ref="doubao_s2s", tts_ref="doubao_s2s")
+    return Published(0, config, pub.voice, preview_scope=scope)
 
 
 async def read_published_voice(db, *, lock=False) -> VoiceSnapshot | None:
@@ -152,6 +186,12 @@ async def load_published(environment: str, sessions=async_session_maker) -> Publ
             rows = (await db.execute(select(AdminConfig.version, AdminConfig.config_value).where(
                 AdminConfig.config_key == CONFIG_KEY, AdminConfig.is_active.is_(True),
                 AdminConfig.is_draft.is_(False)).limit(2))).all()
+            if not rows and environment == "local" and local_preview_scope():
+                # 撤回、停用或配置损坏均不能重新触发试用。
+                history = await db.scalar(select(AdminConfig.id).where(
+                    AdminConfig.config_key == CONFIG_KEY, AdminConfig.is_draft.is_(False)).limit(1))
+                if history is None:
+                    return runtime_view(Published(0, closed.config, await read_published_voice(db)))
             if len(rows) != 1 or rows[0].version < 1:
                 return closed
             config = ChatVoiceConfig.model_validate_json(rows[0].config_value)
@@ -221,6 +261,25 @@ def decide(published: Published, context: ChatContext, verified: Verification) -
         return Capabilities(published.version, "login_required", "login_required")
     if ctx.h5_chat is not True:
         return Capabilities(published.version, "unsupported_channel", "unsupported_channel")
+    trial = published.preview_scope
+    if (trial is not None or os.getenv("CHAT_VOICE_LOCAL_PREVIEW_USER_ID")
+            or os.getenv("CHAT_VOICE_LOCAL_PREVIEW_ALL") == "1"):
+        # 试用范围必须与冻结时一致，不能通过表单、旧快照或正式发布扩展。
+        if (trial is None or trial != local_preview_scope() or not trial.allows(ctx.user_id)
+                or config.environment != "local" or published.version != 0
+                or ctx.terminal not in get_args(Terminal)):
+            return Capabilities(published.version, "recording_closed", "reply_closed")
+        asr, tts = published.asr, published.tts
+        recording = next((reason for ok, reason in (
+            (ctx.can_record, "capture_unavailable"), (ctx.notice_accepted, "notice_required"),
+            (ctx.mic_authorized, "microphone_required"), (asr is not None, "asr_unverified"),
+        ) if ok is not True), None)
+        reply = next((reason for ok, reason in (
+            (ctx.can_play, "playback_unavailable"), (ctx.time_available, "insufficient_time"),
+            (published.voice is not None and tts is not None, "tts_unverified"),
+        ) if ok is not True), None)
+        return Capabilities(0, recording, reply, published.voice if not reply else None,
+                            tts=tts if not reply else None)
     matches = verified.environment == config.environment and verified.terminal == ctx.terminal
     recording = next((reason for ok, reason in (
         (scope.recording.allows(ctx.user_id), "recording_closed"),

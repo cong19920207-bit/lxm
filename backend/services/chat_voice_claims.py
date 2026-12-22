@@ -203,6 +203,8 @@ def _unconfirmed_material(body, evidence):
 
 def claim_issue(plan, items, targets, mapping, future):
     """调用方已逐字比对过目标及其位置。仅该位置是引文，其他气泡仍需逐项核实。"""
+    if not plan.turn.fact_check_enabled:
+        return None
     literal = {n for t in targets.items if t.matched and t.kind=="verbatim" for n in mapping[t.ref]}
     body = "".join("。" if i in literal else m.content for i,m in enumerate(items,1))
     inputs = plan.turn.inputs

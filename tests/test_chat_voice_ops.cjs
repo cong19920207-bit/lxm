@@ -17,12 +17,14 @@ async function main() {
   try {
     for(const role of ['super_admin','tech_ops','ai_trainer','ops_admin','observer']) {
       const page=await browser.newPage({viewport:{width:1440,height:1050}});
+      const requested=[];
       page.setDefaultTimeout(6000);
       page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message);});
       page.on('dialog',d=>d.accept());
       await page.route('**/*', async route=>{
         const req=route.request(), url=new URL(req.url()), path=url.pathname;
         if(url.origin!=='http://test' || path==='/favicon.ico') return route.abort();
+        if(path.startsWith('/api/admin/chat-voice/'))requested.push(path.split('/').pop())
         if (path.startsWith('/api/admin/prompt/step5-5-switch')) {
           const data = path.endsWith('/history') ? {list:[{version:1,is_active:false},{version:2,is_active:true}]} :
             {version:2,enabled:true,has_draft:false};
@@ -43,6 +45,8 @@ async function main() {
       await page.goto('http://test/admin/pages/chat-voice.html');
       await page.waitForSelector('#config h2');
       const tab=k=>page.locator('[data-pane="'+k+'"]')
+      const manager=['super_admin','tech_ops'].includes(role)
+      assert.equal(await page.locator('.chat-voice-menu a').count(),role==='ai_trainer'?4:role==='super_admin'?7:manager?6:5)
       assert.equal(await tab('access').isVisible(),role==='super_admin')
       assert.equal(await tab('records').isVisible(),role!=='ai_trainer')
       if(role!=='ai_trainer'){
@@ -84,18 +88,47 @@ async function main() {
         await page.locator('[data-clear]').click()
         await page.locator('[data-detail]').waitFor()
         if(role==='super_admin'){
+          await page.click('#records details summary')
+          assert.equal(await page.locator('#records fieldset').count(),4)
+          assert.equal(await page.locator('#records form [name]').count(),31)
+          await page.fill('#records input[name=user]','1')
+          await page.click('#records form .btn-primary')
+          await page.locator('#records form').getByText(/账号 ID 1/).waitFor()
+          await page.click('#records [data-clear]')
+          await page.locator('#records [data-detail]').waitFor()
           await tab('access').click()
           await page.locator('[data-change="3"]').click()
           await page.locator('#grant-change select').selectOption('安全复核')
           await page.getByText('确认变更').click()
           await page.locator('[data-change="3"][data-mode="revoke"]').waitFor()
+          await page.click('#access [data-view=audit]')
+          await page.locator('#access form.ops-filters').waitFor()
           assert.equal(await page.getByText('实际读取',{exact:true}).count()>=2,true)
           assert.equal(await page.locator('[data-change="1"][data-mode="grant"]').count(),0)
         }
       }
+      requested.length=0
+      await tab('usage').click()
+      await page.locator('#usage').getByText('当前私有存量').waitFor()
+      assert.deepEqual(requested,['usage'])
+      assert.deepEqual(await page.locator('#usage form [name]').evaluateAll(nodes=>nodes.map(n=>n.name)),['start','end'])
+      assert.equal(await page.locator('#usage').getByText(/逐次核对/).count(),['tech_ops','ai_trainer'].includes(role)?0:1)
+      const canSeeCalls=['super_admin','ops_admin','observer'].includes(role)
+      assert.equal(await page.locator('#usage [data-view=calls]').isVisible(),canSeeCalls)
+      if(canSeeCalls){
+        await page.click('#usage [data-view=calls]')
+        await page.locator('#usage').getByText(/逐次核对/).waitFor()
+        assert(!await page.locator('#usage [data-result=summary]').isVisible())
+      }
+      requested.length=0
       await tab('stats').click()
-      await page.locator('#stats').getByText('当前私有存量').waitFor()
-      assert.equal(await page.locator('#stats').getByText(/逐次核对/).count(),['tech_ops','ai_trainer'].includes(role)?0:1)
+      await page.locator('#stats [data-result=rates]').waitFor()
+      assert.deepEqual(requested,['stats'])
+      assert.equal(new URL(page.url()).searchParams.get('section'),'stats')
+      for (const view of ['parts','times','rates']){
+        await page.click('#stats [data-view='+view+']')
+        assert.equal(await page.locator('#stats [data-result]:visible').getAttribute('data-result'),view)
+      }
       if(['super_admin','ops_admin','observer'].includes(role)){
         const stats=page.locator('#stats')
         await stats.locator('select[name=terminal]').selectOption('iphone_safari')
@@ -108,7 +141,6 @@ async function main() {
         assert.equal(await stats.locator('select[name=terminal]').inputValue(),'iphone_safari')
       }
       if(role==='ai_trainer')assert.equal(await page.locator('#stats [data-drill]').count(),0)
-      const manager=['super_admin','tech_ops'].includes(role)
       assert.equal(await tab('cleanup').isVisible(),manager)
       if(manager){
         await tab('cleanup').click()
@@ -116,6 +148,9 @@ async function main() {
         await root.locator('[data-review]').first().click()
         await page.locator('#cleanup-action button').click()
         await root.locator('[role=status]').waitFor()
+        await root.locator('[data-view=jobs]').click()
+        await root.locator('[data-clean]').first().waitFor()
+        assert.deepEqual(await root.locator('form [name]').evaluateAll(nodes=>nodes.map(n=>n.name)),['status','trigger','job'])
         const before=await root.locator('[data-clean]').count()
         assert.equal(before,role==='super_admin'?2:1)
         await root.locator('[data-clean]').first().click()
@@ -124,6 +159,39 @@ async function main() {
         await root.getByText('本次处理结果为 已删除。').waitFor()
         assert.equal(await root.locator('[data-clean]').count(),before-1)
         assert(!((await root.innerHTML()).includes('.mp3')))
+        await root.locator('[data-view=abandon]').click()
+        await root.locator('input[name=reference]').waitFor()
+        assert.equal(await root.locator('form [name]').count(),1)
+      }
+      requested.length=0
+      await page.goto('http://test/admin/pages/chat-voice.html?section=access')
+      const initial=role==='super_admin'?'access':'config'
+      await page.waitForSelector('#'+initial+' h2')
+      assert.deepEqual(requested,[initial])
+      assert.equal(new URL(page.url()).searchParams.get('section'),initial)
+      assert.equal(await tab(initial).getAttribute('aria-current'),'page')
+      if(role==='super_admin'){
+        await page.setViewportSize({width:390,height:844})
+        const checkWidth=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))
+        await page.click('#cv-menu')
+        assert(await tab('records').isVisible())
+        await page.keyboard.press('Escape')
+        assert(!await tab('records').isVisible())
+        await page.click('#cv-menu')
+        await tab('records').click()
+        await page.locator('[data-detail]').waitFor()
+        await checkWidth()
+        assert(await page.locator('#records .scroll').evaluate(el=>el.scrollWidth===el.clientWidth))
+        await page.goBack()
+        await page.waitForSelector('#access h2')
+        await checkWidth()
+        await page.goForward()
+        await page.locator('#records [data-detail]').waitFor()
+        await page.click('#cv-menu')
+        await tab('config').click()
+        await page.click('#jump-release')
+        assert(await page.locator('#save').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+        await checkWidth()
       }
       await page.close()
       console.log('PASS',role)

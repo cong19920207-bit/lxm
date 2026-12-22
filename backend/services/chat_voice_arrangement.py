@@ -6,10 +6,12 @@ import re
 
 from backend.constants import MAX_MESSAGES_COUNT, MAX_SINGLE_MESSAGE_LENGTH
 from backend.services import chat_voice_processing as processing
-from backend.services.chat_voice_reply import STYLES, NOT_SPOKEN, decode_object, repeated
+from backend.services.chat_voice_reply import STYLES, NOT_SPOKEN, decode_object, repeated, requests_spoken_reply
 from backend.services.chat_voice_targets import matches_positions, spoken_words, target_text
 from backend.services.chat_voice_history import read_only_history
-from backend.services.chat_voice_instructions import GREETING, mixed_inputs, requested_count, written_task
+from backend.services.chat_voice_instructions import (
+    GREETING, declined, delivery_request, mixed_inputs, requested_count, requested_spans, written_task,
+)
 from backend.services.chat_voice_decision import verified_duration_claim
 from backend.services.chat_voice_claims import claim_issue
 
@@ -268,7 +270,14 @@ def preserved(original, items):
             return False
     def copyable(sequence):
         return [value for m in sequence for value in _COPY.findall(m.content)]
-    if copyable(original)!=copyable(items):
+    return copyable(original)==copyable(items)
+
+
+def _valid_layout(original, items):
+    # 语音不能重复文字气泡，链接须原样单独交付为文字。
+    def links(messages):
+        return [value for m in messages for value in _LINK.findall(m.content)]
+    if links(original)!=links(items):
         return False
     if any(m.type=="text" and _spoken_form([m])==_spoken_form([v])
            for m in items for v in items if v.type=="voice"):
@@ -308,6 +317,18 @@ def _confirm(plan, items, checked, decision, mapping):
 _TECHNICAL = {"unavailable","insufficient_time","timeout","http_error","connection_error"}
 
 
+def _spoken_original(plan, decision, original):
+    """整轮听声意愿明确时，可以逐条直读已过审的闲聊原稿，不采用改写稿。"""
+    if (decision.request.requires_text or decision.targets.status!="none" or decision.targets.items
+            or not requests_spoken_reply(plan,decision.request)):
+        return False
+    inputs = plan.turn.inputs
+    if delivery_request(inputs) or any(declined(m.body) or requested_count(m.body)
+                                        or requested_spans(m.body) for m in inputs):
+        return False
+    return not any(_COPY.search(m.content) or _DOCUMENT.search(m.content) for m in original)
+
+
 async def review(plan, checked, decision, outcome, safety):
     permit = decision.permission
     if permit.route in ("failed","status"):
@@ -326,8 +347,10 @@ async def review(plan, checked, decision, outcome, safety):
             # 文字协议不允许加工模型提供新对应表。
             locations = _locations(plan,decision,items,provided if voice else dict(mapping))
             _confirm(plan,items,checked,decision,dict(locations))
-            if not preserved(original,items):
+            if (not voice or plan.turn.voice_consistency_enabled) and not preserved(original,items):
                 raise Rejected("changed_content")
+            if not _valid_layout(original,items):
+                raise Rejected("mapping")
             if not (await safety(items))[0]:
                 raise Rejected("unsafe")
             return Arrangement("processed","accepted",items,locations)
@@ -342,8 +365,9 @@ async def review(plan, checked, decision, outcome, safety):
     if permit.route=="d3":
         return Arrangement("original",reason,original,mapping,permit.reason)
     if permit.voice:
-        # 直读有明确的整轮选择。加工失败后只有单项或能由原稿关系确定的项可直接送合成。
-        direct = permit.route=="direct"
+        # 不放行含义有变化的加工稿。整轮明确要求听声时，沿用原稿的顺序和分条。
+        direct = permit.route=="direct" or (
+            reason=="changed_content" and _spoken_original(plan,decision,original))
         matched = {p for _,positions in mapping for p in positions}
         if mixed_inputs(plan.turn.inputs):
             eligible = matched if len(matched)<len(original) else set()

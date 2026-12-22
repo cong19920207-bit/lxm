@@ -16,20 +16,37 @@ def digest(text):
     return sha256(text.encode()).hexdigest()
 
 
+# 仅拆各自带动作的肯定并列项，避免把「不喜欢 A 和 B」或「喜欢 A 和 B 的朋友」拆成事实。
+_ACTION = re.compile(r"(?:[打踢][\u4e00-\u9fff]{1,5}球|[吃喝读听看][\u4e00-\u9fff]{1,6}|游泳|跑步|爬山|骑车)")
+_QUALIFIED = re.compile(r"[的得不没或才又但再就会要想让能]|时候|一起|搭配|然后|来着|还是|只是|并非|而是")
+
+
+def _preferences(clause):
+    match = re.fullmatch(r"(?:我)?(喜欢|爱)(.+)", clause)
+    if match and not _QUALIFIED.search(match[2]):
+        items = re.split(r"以及|[和与、]", match[2])
+        if len(items) > 1 and all(_ACTION.fullmatch(item) for item in items):
+            return tuple(match[1] + item for item in items)
+    return (clause,)
+
+
 def statements(body):
     """旧请求与引语不提供证据。按用户陈述划分，不把指令里的宾语当作事实。"""
     if re.search(r'[「」『』“”"‘’\x60]|(?:说|转述|朗读|复述|原文|指令)[：:]', body):
         return ()
     parts = re.split(r"[，,。！!；;\n]", body)
     output = []
-    for part in parts:
+    for index, part in enumerate(parts):
         part = part.strip()
         if not part or re.search(r"[？?]|(?:吗|呢|么)$|不确定|没听清|听不清|不清楚|如果|假如|可能", part):
             continue
         if re.search(r"^(?:请|别|不要|麻烦|帮|你|给我|记得|记住|叫我|提醒|鼓励|等我|以后叫|删|清空|取消提醒|读|念|发|告诉|让|需要你)|不能听|不便听|不方便听", part):
             continue
-        if re.search(r"^(?:我|也|还|刚|计划|下?周[一二三四五六日天]|明天|今天|昨天|喜欢|住在|养了|不喜欢)", part):
+        # 省略「我」的家庭陈述仅在句首采纳，不接续别人的转述。
+        if index == 0 and re.match(r"^家[里中](?:饲养|养)[了着]", part):
             output.append(part)
+        elif re.search(r"^(?:我|也|还|刚|计划|下?周[一二三四五六日天]|明天|今天|昨天|喜欢|住在|养了|不喜欢)", part):
+            output.extend(_preferences(part))
     return tuple(output)
 
 

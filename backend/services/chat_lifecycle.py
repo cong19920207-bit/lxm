@@ -8,13 +8,16 @@ import asyncio
 import base64
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import wraps
 import hashlib
 import json
 import logging
+import random
 import uuid
 
 from sqlalchemy import select, text, update, delete, or_
 from sqlalchemy.dialects.mysql import insert
+from sqlalchemy.exc import DBAPIError
 from backend.database import async_session_maker
 from backend.models.chat_lifecycle import (ChatUserState, ChatGeneration, ChatSubmission,
     ChatSubmissionMessage, ChatMessageState, ChatGenerationMessage, ChatLifecycleEffect)
@@ -22,6 +25,7 @@ from backend.models.conversation_log import ConversationLog
 from backend.models.emotion_log import EmotionLog
 from backend.models.relationship import Relationship
 from backend.services.chat_timing import TIMING
+from backend.services.memory_runtime_service import MemoryControlError
 
 log=logging.getLogger(__name__)
 REASONS={'llm_failed','content_blocked','prompt_budget_exceeded','prompt_budget_unverified',
@@ -68,9 +72,43 @@ def send_fingerprint(content): return fingerprint({'operation':'send','content':
 def iso(value): return value.isoformat(timespec='microseconds')+'Z' if value else None
 async def db_now(db): return (await db.execute(text('SELECT UTC_TIMESTAMP(6)'))).scalar_one()
 
+def _deadlock(error):
+    # require_active_fence masks driver failures. A denied or changed epoch
+    # must still fail closed. Only a confirmed InnoDB victim is replayable.
+    if isinstance(error, MemoryControlError) and error.code == 20129:
+        error = error.__context__
+    if not isinstance(error, DBAPIError) or error.connection_invalidated:
+        return False
+    return getattr(error.orig, 'args', ())[:1] == (1213,)
+
+
+def retry_deadlocks(transaction):
+    """Only wrap a complete SQL transaction which rolls back before returning control.
+
+    Each attempt reacquires the locks and checks the original authority and
+    deadline. Never wrap remote work, an individual statement or a lost ACK.
+    """
+    @wraps(transaction)
+    async def run(*args, **kwargs):
+        for attempt in range(3):
+            try:
+                return await transaction(*args, **kwargs)
+            except (DBAPIError, MemoryControlError) as exc:
+                if not _deadlock(exc):
+                    raise
+                log.warning("chat_mysql_deadlock operation=%s attempt=%d exhausted=%s",
+                            transaction.__qualname__, attempt + 1, attempt == 2)
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(random.uniform(.025, .05) * 2**attempt)
+    return run
+
+
 async def lock_user(db,user_id):
     from backend.services.memory_business_guard import guard_business_write
-    await guard_business_write(db)
+    # Pet workers lock users before the runtime fence. Taking the fence first
+    # would invert that order when the chat_user_state FK checks its parent.
+    await guard_business_write(db, lock_user_id=user_id)
     now=await db_now(db)
     await db.execute(insert(ChatUserState).values(user_id=user_id,state_revision=0,created_at=now,updated_at=now)
         .on_duplicate_key_update(user_id=user_id))
@@ -137,6 +175,7 @@ async def _terminal(db,us,gen,state,reason,now,*,detail=None):
     await _message_terminal(db,gen,us.state_revision,now,state,reason)
     return True
 
+@retry_deadlocks
 async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag=False,persona_risk_type=None,
                 channel='h5',visitor_reference=None,recording=None,retry_target=None,submission_origin=None,playback=None):
     """One transaction: idempotency, SQL quota, user row, handover and outbox."""
@@ -222,8 +261,11 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
     except BaseException:
         await db.rollback();raise
     try:await db.commit()
-    except BaseException:
-        # The commit may have reached MySQL. Never re-run admission after this point.
+    except BaseException as exc:
+        if _deadlock(exc):
+            await db.rollback()
+            raise
+        # Without a confirmed rollback, probe the original key and never replay.
         await db.close()
         try:
             async with async_session_maker() as probe:
@@ -235,6 +277,7 @@ async def admit(db,user_id,operation,request_id,*,content=None,persona_risk_flag
         raise AdmissionError(10110,unknown_status(operation,request_id)) from None
     return Admission(generation_id,request_id,operation,False,old.generation_id if old else None)
 
+@retry_deadlocks
 async def claim(user_id,generation_id,*,sessions=None, freeze_reply=False):
     sessions=sessions or async_session_maker
     async with sessions() as db:
@@ -256,6 +299,7 @@ async def claim(user_id,generation_id,*,sessions=None, freeze_reply=False):
         handle=Execution(user_id,generation_id,gen.lease_owner,gen.lease_epoch,gen.deadline_at,gen.reconcile_until,version)
         await db.commit();return handle
 
+@retry_deadlocks
 async def renew(handle,*,sessions=None,remote=False):
     sessions=sessions or async_session_maker
     async with sessions() as db:
@@ -270,6 +314,7 @@ def owns(us,gen,handle,now):
         and gen.lease_owner==handle.owner and gen.lease_epoch==handle.epoch and gen.lease_until is not None
         and gen.lease_until>now and gen.deadline_at>now)
 
+@retry_deadlocks
 async def fail(handle,reason,*,sessions=None,detail=None):
     if reason not in REASONS:raise ValueError('invalid_chat_reason')
     sessions=sessions or async_session_maker
@@ -281,6 +326,7 @@ async def fail(handle,reason,*,sessions=None,detail=None):
         await _terminal(db,us,gen,'failed','deadline_exceeded' if now>=gen.deadline_at else reason,now,detail=detail)
         await db.commit();return True
 
+@retry_deadlocks
 async def prepare_commit(handle,marker,*,sessions=None,read_repeat=False):
     sessions=sessions or async_session_maker
     async with sessions() as db:
@@ -303,7 +349,6 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
     Hooks are test-only injection points around the real SQL CAS; independent
     connections still exercise MySQL row locks and statement UTC_TIMESTAMP(6).
     """
-    from backend.services.timeline_seq_service import allocate_sort_seq
     sessions=sessions or async_session_maker
     if not messages:raise ValueError('empty_chat_result')
     notified=False
@@ -316,6 +361,20 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
                 except Exception:log.warning("chat_success_callback_failed")
     repeat=await prepare_commit(handle,marker,sessions=sessions,read_repeat=delivery is not None)
     if repeat:return repeat
+    try:
+        return await _commit_prepared(handle, marker, messages, emotion, round_id, sessions,
+                                      before_cas, after_cas, confirmed, delivery)
+    except BaseException:
+        # Reconcile only after all known rollbacks. Earlier reconciliation
+        # would close the still-valid prepared marker before the next attempt.
+        await reconcile(handle.user_id,handle.generation_id,sessions=sessions)
+        raise
+
+
+@retry_deadlocks
+async def _commit_prepared(handle, marker, messages, emotion, round_id, sessions,
+                           before_cas, after_cas, confirmed, delivery):
+    from backend.services.timeline_seq_service import allocate_sort_seq
     async with sessions() as db:
         try:
             us=await lock_user(db,handle.user_id);gen=await locked_generation(db,handle.user_id,handle.generation_id)
@@ -375,10 +434,12 @@ async def commit_success(handle,marker,*,messages,emotion,round_id,sessions=None
             if after_cas:await after_cas(db)
         except BaseException:
             await db.rollback()
-            await reconcile(handle.user_id,handle.generation_id,sessions=sessions)
             raise
         try:await db.commit()
-        except BaseException:
+        except BaseException as exc:
+            if _deadlock(exc):
+                await db.rollback()
+                raise
             # Closing joins/rolls back this connection; the next connection takes
             # the same row lock, avoiding repeatable-read snapshots and guesses.
             await db.close()
@@ -439,14 +500,15 @@ async def claim_effect(handle,kind,*,sessions=None):
         effect.lease_until=datetime.utcnow()+timedelta(seconds=180)
         await db.commit();return True
 
-async def finish_effect(handle,kind,ok,*,sessions=None):
+async def finish_effect(handle,kind,state,reason,*,sessions=None):
     sessions=sessions or async_session_maker
     async with sessions() as db:
         await db.execute(update(ChatLifecycleEffect).where(ChatLifecycleEffect.user_id==handle.user_id,
             ChatLifecycleEffect.owner_id==handle.generation_id,ChatLifecycleEffect.owner_kind=='chat',
-            ChatLifecycleEffect.effect_kind==kind,ChatLifecycleEffect.lease_owner==handle.owner).values(
-                state='done' if ok else 'failed',completed_at=datetime.utcnow() if ok else None,
-                last_reason=None if ok else 'execution_lost',lease_until=None))
+            ChatLifecycleEffect.effect_kind==kind,ChatLifecycleEffect.state=='running',
+            ChatLifecycleEffect.lease_owner==handle.owner).values(
+                state=state,completed_at=datetime.utcnow() if state=='done' else None,
+                last_reason=reason,lease_until=None))
         await db.commit()
 
 def unknown_status(operation,request_id):

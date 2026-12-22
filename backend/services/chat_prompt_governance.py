@@ -9,7 +9,7 @@ from backend import config
 from backend.constants import MAX_MESSAGES_COUNT, MAX_SINGLE_MESSAGE_LENGTH
 from backend.models.admin_config import AdminConfig
 from backend.services import chat_voice_prompt as protocol
-from backend.services.chat_voice_admin import digest, environment, CONFIG_KEY
+from backend.services.chat_voice_admin import digest, environment, CONFIG_KEY, REPLY_CHECKS
 from backend.services.chat_voice_reply import BUSINESS, STYLES, decode_object, inspect_reply, repeated
 from backend.services.step5_5_prompt_fragments import (
     STEP5_5_FRAGMENT_KEYS, merge_step5_5_fragments, validate_step5_5_fragments_dict,
@@ -227,11 +227,12 @@ async def find(db, key, *, draft=False, version=None, lock=False):
 
 
 async def bundle(db, versions=None):
-    """每次领取锁定三个关联模块，重领只按原版本加载。"""
+    """首次领取同时读取三份模板和回复校验开关。重领时由领取记录还原开关。"""
     keys = (TEXT,VOICE,MEMORY)
-    q = select(AdminConfig).where(AdminConfig.config_key.in_(keys), AdminConfig.is_draft.is_(False))
+    q = select(AdminConfig).where(AdminConfig.is_draft.is_(False))
     if versions is None:
-        q = q.where(AdminConfig.is_active.is_(True))
+        active_keys = (*keys, *(check.key for check in REPLY_CHECKS.values()))
+        q = q.where(AdminConfig.config_key.in_(active_keys), AdminConfig.is_active.is_(True))
     else:
         from sqlalchemy import tuple_
         wanted = [(k,versions[k]) for k in keys if versions.get(k)]
@@ -240,6 +241,7 @@ async def bundle(db, versions=None):
     if versions is not None and any(versions.get(k) and k not in rows for k in keys):
         raise Invalid("领取时的普通聊天版本已不可用")
     return {"versions":{k:rows[k].version if k in rows else 0 for k in keys},
+            **{check.name+"_enabled":check.state(rows.get(check.key))["enabled"] for check in REPLY_CHECKS.values()},
             **{k:fields(k,payload(rows.get(k))) for k in keys}}
 
 

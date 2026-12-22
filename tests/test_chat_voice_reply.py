@@ -18,7 +18,7 @@ from backend.services.llm_service import parse_step5_output
 from backend.services.chat_completed_history import HistoryMessage
 
 
-def plan(*bodies, inherited=None, history=(), channel="h5"):
+def plan(*bodies, inherited=None, history=(), channel="h5", fact_check=False, voice_consistency=False):
     inputs = []
     for order,body in enumerate(bodies,1):
         mid = 200+order
@@ -26,7 +26,8 @@ def plan(*bodies, inherited=None, history=(), channel="h5"):
             "h5_interactive" if channel=="h5" else "open_key_only",str(order),"g",True,sha256(body.encode()).digest())
         inputs.append(TurnInput(mid,body,"text",orig))
     return VoicePlan(TurnVoice("g","send",channel,"",tuple(inputs),inherited,None,None,
-                               Capabilities(1,None,None)),tuple(history))
+                               Capabilities(1,None,None),templates={"fact_check_enabled":fact_check,
+                               "voice_consistency_enabled":voice_consistency}),tuple(history))
 
 
 def response(*texts,remove=(),**values):

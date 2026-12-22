@@ -102,13 +102,22 @@ def get_volc_model() -> str:
 
 
 def get_llm_timeout_seconds() -> float:
-    """通用 LLM HTTP 超时（秒）：日记、Agent、记忆提取、后台测试集等非 Step5 注入路径使用，默认 45（与主链路体验对齐，可按环境下调）。"""
+    """通用 LLM HTTP 超时（秒），用于日记、Agent、后台测试集等，默认 45。"""
     return float(os.getenv("LLM_TIMEOUT", "45"))
 
 
 def get_llm_timeout_chat_seconds() -> float:
     """H5 对话主链路（含同链路的 send/resend 打包调度）专用 LLM 超时（秒），默认 45。"""
     return float(os.getenv("LLM_TIMEOUT_CHAT", "45"))
+
+
+def get_step6_options() -> tuple[str, float]:
+    """给两次提取及后续写入留出空间，普通聊天后置任务的租约为 180 秒。"""
+    mode = os.getenv("STEP6_THINKING_MODE", "disabled").strip()
+    seconds = float(os.getenv("STEP6_TIMEOUT_SECONDS", "60"))
+    if mode not in {"disabled", "low"} or not 1 <= seconds <= 80:
+        raise ValueError("step6_config_invalid")
+    return mode, seconds
 
 
 def get_chat_debounce_ms() -> int:

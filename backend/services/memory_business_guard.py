@@ -11,15 +11,21 @@ def require_uncleared_call(call):
     return call
 
 
-async def guard_business_write(db,expected=None):
+async def guard_business_write(db,expected=None,*,lock_user_id=None):
     if db.info.get('s15_maintenance') and db.info.get('s15_drain_call'):return None
     expected = expected or business_epoch.get()
     environment=os.getenv('MEMORY_RUNTIME_ENVIRONMENT_ID','').strip()
+    # Snapshot the epoch without taking a lock. For chat, acquire the parent
+    # account before require_active_fence takes the exclusive runtime lock.
+    fence = await db.scalar(select(MemoryRuntimeFence).where(
+        MemoryRuntimeFence.environment_id == environment)) if environment else None
+    if lock_user_id is not None:
+        from backend.models.user import User
+        await db.scalar(select(User.id).where(User.id == lock_user_id).with_for_update())
     if not environment:
         # Legacy deployment is not activated by this code. S15 requires its
         # credentials/processes sealed and 022 installs the explicit environment.
         return None
-    fence=await db.scalar(select(MemoryRuntimeFence).where(MemoryRuntimeFence.environment_id==environment))
     if not fence:raise MemoryControlError(20126,'runtime_not_active')
     if expected is not None and (expected.get('environment_id')!=environment or expected.get('target_epoch')!=fence.target_epoch
             or expected.get('target_fingerprint')!=fence.target_fingerprint.hex()):

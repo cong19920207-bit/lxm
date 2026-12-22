@@ -321,13 +321,10 @@ async def _check_step6_connection(db, lock_name):
 
 async def _run_owned_step6(db, handle, owner, run):
     """Keep the execution lock alive without holding a business transaction during extraction."""
+    from backend.services.step6_orchestrator import step6_effect_status
+
     async def extract():
-        try:
-            await run()
-            return 'done'
-        except Exception:
-            log.exception('future_step6_failed consume=%s', handle.consume_id)
-            return 'failed'
+        return await step6_effect_status(run())
 
     task = asyncio.create_task(extract())
     protected_until = handle.reconcile_until
@@ -383,13 +380,15 @@ async def step6_effect(handle, run, *, sessions=None):
             effect.attempts += 1
             await db.commit()
 
-            state = await _run_owned_step6(db, handle, owner, run)
+            state, reason = await _run_owned_step6(db, handle, owner, run)
             await lock_user(db, handle.user_id)
             effect = await effect_row(db, handle.user_id, handle.consume_id, 'step6')
             if effect is None or effect.state != 'running' or effect.lease_owner != owner:
                 return
             now = await _check_step6_connection(db, lock_name)
             effect.state = state
+            effect.last_reason = reason
+            effect.lease_until = None
             effect.completed_at = now if state == 'done' else None
             await db.commit()
 

@@ -262,7 +262,8 @@ async def _execute_owned(handle, future_action, effects):
             future_time_natural=step5_result.future.time_natural, future_action=step5_result.future.action,
             future_clear_slot=handle.slot)
         def confirmed():
-            _spawn_effect(life.step6_effect(handle, lambda: execute_step6(step6_snapshot)), handle.consume_id)
+            _spawn_effect(life.step6_effect(
+                handle, lambda: execute_step6(step6_snapshot, raise_on_failure=True)), handle.consume_id)
             _spawn_effect(_normal_effects(handle, step5_result), handle.consume_id)
         score = await agent_service.calculate_action_score(user_id, TriggerType.FUTURE)
         return await life.commit_success(handle, effects.arm(confirmed), content=reply_text, score=score,

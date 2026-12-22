@@ -6,8 +6,8 @@ export async function mount(pageContext) {
     const result=callback(...args);if(result?.then)run(result);
   },options);
   const {setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame}=createPageTimers(pageContext);
-  await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
-  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-reply-timing','chat-voice-activity','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
+  await Promise.all(['css/voice-call-cards.css','css/bgm.css','css/voice-entry.css','css/chat-voice-input.css','css/chat-thinking.css'].map(key=>pageContext.scope.adopt(services.resources.style(key),release=>release())));
+  for(const name of ['chat-time','voice-call-cards','chat-submissions','chat-send-queue','chat-reply-timing','chat-thinking','chat-voice-activity','chat-voice-messages','chat-voice-recorder','chat-voice-input','chat-unread','chat-unread-view','voice-playback','voice-audio-transport','voice-entry','bgm-page','bgm-record','bgm-bubble']){
     await services.shared.script('js/'+name+'.js');if(!pageContext.valid())return{unmount(){}};
   }
   const routeCurrent=()=>pageContext.router.current?.context.routeEpoch===pageContext.routeEpoch;
@@ -239,42 +239,10 @@ export async function mount(pageContext) {
       return 'failed_error'
     }
 
-    /**
-     * 多气泡流式渲染器：支持 message_count + message_index 按条填槽。
-     * 初始仅展示一个 thinking 气泡；收到 meta.message_count 后不预铺空气泡（§2.7.5）。
-     * delta 到达时按 message_index 动态创建/填充对应气泡行。
-     * done 到达后以 done.messages 为真相源纠偏定稿。
-     */
-    function appendAIThinkingBubble() {
+    // 只在收到实际内容时创建消息行，等待提示独立于流式内容。
+    function createReplyStream() {
       const container = byId('chat-messages')
-
-      // 初始 thinking 行（收到首个 delta 后移除）
-      const thinkingRow = document.createElement('div')
-      thinkingRow.className = 'msg-row ai'
-      thinkingRow.setAttribute('data-ai-in-flight', '1')
-      thinkingRow.innerHTML = `
-        <img class="msg-avatar" src="/static/images/avatar/default.png" alt="">
-        <div class="msg-body">
-          <div class="msg-bubble thinking-bubble">
-            <div class="msg-content">
-              <div class="loading-dots"><span></span><span></span><span></span></div>
-            </div>
-          </div>
-        </div>
-      `
-      container.appendChild(thinkingRow)
-
-      // 多气泡槽位管理
-      let messageCount = 1
-      let bubbleSlots = []  // [{row, bubble, contentEl}]
-      let thinkingRemoved = false
-
-      function removeThinking() {
-        if (!thinkingRemoved && thinkingRow.parentNode) {
-          thinkingRow.remove()
-          thinkingRemoved = true
-        }
-      }
+      let bubbleSlots = []
 
       function ensureSlot(index) {
         while (bubbleSlots.length <= index) {
@@ -294,7 +262,6 @@ export async function mount(pageContext) {
           ChatTimeRows.insert(container, [row])
           bubbleSlots.push({
             row,
-            bubble: row.querySelector('.msg-bubble'),
             contentEl: row.querySelector('.msg-content'),
           })
         }
@@ -302,12 +269,7 @@ export async function mount(pageContext) {
       }
 
       return {
-        row: thinkingRow,
-        setMessageCount(count) {
-          messageCount = count || 1
-        },
         removeRow(savedMessages = []) {
-          removeThinking()
           const savedIds = new Set(savedMessages.map(message => String(message.id)))
           for (const {row} of bubbleSlots) {
             if (savedIds.has(row.dataset.messageId)) row.removeAttribute('data-ai-in-flight')
@@ -316,7 +278,6 @@ export async function mount(pageContext) {
           bubbleSlots = []
         },
         appendTextAt(index, text, completed) {
-          removeThinking()
           const slot = ensureSlot(index)
           slot.contentEl.append(document.createTextNode(text))
           if (completed?.id != null) {
@@ -332,39 +293,6 @@ export async function mount(pageContext) {
             unreadView?.flag(slot.row,completed.is_read !== true)
           }
         },
-        /** done 到达：以 messages 数组为真相源，纠偏所有气泡内容 */
-        finalize(messages, emotion) {
-          removeThinking()
-          // 按 done.messages 纠偏/定稿
-          for (let i = 0; i < messages.length; i++) {
-            const slot = ensureSlot(i)
-            slot.contentEl.innerHTML = escapeHtml(messages[i].content || '')
-            slot.row.removeAttribute('data-ai-in-flight')
-          }
-          // 移除多余槽位（理论上不会出现，防御性处理）
-          while (bubbleSlots.length > messages.length) {
-            const extra = bubbleSlots.pop()
-            ChatTimeRows.remove(extra.row)
-          }
-        },
-        markComplete() {
-          removeThinking()
-          bubbleSlots.forEach(s => {
-            s.row.removeAttribute('data-ai-in-flight')
-          })
-        },
-        showError(msg) {
-          if (!thinkingRemoved) {
-            const bubble = thinkingRow.querySelector('.msg-bubble')
-            const content = thinkingRow.querySelector('.msg-content')
-            bubble.classList.remove('thinking-bubble')
-            if (content) {
-              content.innerHTML = '<span class="msg-error">' + escapeHtml(msg) + '</span>'
-            }
-          } else if (bubbleSlots.length > 0) {
-            bubbleSlots[0].contentEl.innerHTML = '<span class="msg-error">' + escapeHtml(msg) + '</span>'
-          }
-        }
       }
     }
 
@@ -398,6 +326,7 @@ export async function mount(pageContext) {
         row.dataset.messageSource === source && (row.dataset.messageId || row.dataset.callId) === String(id)) || null
     }
     function markChatUnverified(record) {
+      thinking.suspend(record)
       replyTiming.unknown(record)
       sendQueue.unknown(record)
       record.observationUnknown=true
@@ -420,6 +349,7 @@ export async function mount(pageContext) {
       const revision = status.state_revision
       const state = status.processing_state || 'unverified'
       const follow = state === 'success' && ChatUnreadView.atBottom(byId('chat-messages'))
+      thinking.observe(record,status)
       if (status.admission_state==='accepted' && status.capacity_revision) {
         root.querySelectorAll('#chat-messages .msg-bang').forEach(b=>{
           if (ChatSubmissions.compareRevision(status.capacity_revision,b.dataset.groupVersion)>0) b.remove()
@@ -502,6 +432,7 @@ export async function mount(pageContext) {
       }
     })
     function stopChatObservation() {
+      thinking.suspend()
       sendQueue.interrupt()
       chatSubmissions.pause();if(chatEligibilityAbort)chatEligibilityAbort.abort();chatEligibilityAbort=null;clearTimeout(chatTransportTimer);chatTransportTimer=null
       if (chatSendAbort) { chatSendSession++;chatSendAbort.abort();chatSendAbort=null }
@@ -572,10 +503,12 @@ export async function mount(pageContext) {
               })
             if (stale) continue
             if (data.type==='delta') {
+              if (!data.content && !data.completed_message) continue
               const first=(!data.message_index && data.content?.trim())
               if (first) replyTiming.text(record,effective)
               const list = byId('chat-messages')
               const follow = ChatUnreadView.atBottom(list)
+              if (data.content?.trim()) thinking.finish(record)
               aiBubble.appendTextAt(Number.isInteger(data.message_index)?data.message_index:0,data.content || '',data.completed_message)
               if (first) replyTiming.showedText(record)
               if (follow) scrollToBottom()
@@ -585,6 +518,7 @@ export async function mount(pageContext) {
               if (data.leveled_up) showLevelUpTip(data.new_level_name || '')
             } else if (data.type==='failed' || data.type==='obsolete') {
               // A stream error does not assert current ownership/eligibility: read the authoritative GET.
+              thinking.finish(record)
               aiBubble.removeRow();chatSubmissions.wake();return
             }
           }
@@ -615,7 +549,8 @@ export async function mount(pageContext) {
       replyTiming.start(record,item)
       if (userRow) userRow.dataset.requestId=id
       if (button) button.disabled=true
-      const aiBubble=appendAIThinkingBubble();record.bubble=aiBubble;scrollToBottom()
+      thinking.watch(record)
+      const aiBubble=createReplyStream();record.bubble=aiBubble
       const context={record,controller,owner:chatSubmissions.user,uiEpoch:chatUiEpoch,session:sessionAtStart}
       armChatTransport(record,controller)
       try {
@@ -637,6 +572,7 @@ export async function mount(pageContext) {
           aiBubble.removeRow()
           if (body.data && body.data.operation) chatSubmissions.apply(record,body.data)
           if ([10100,10101,10104,10105,10107,10109].includes(body.code) && !(body.data && body.data.admission_state==='accepted')) {
+            thinking.finish(record)
             record.terminal=true;chatSubmissions.save()
             if (item) {
               sendQueue.reject(id,body.message || '请求未被接受',[10100,10101,10109].includes(body.code))
@@ -651,6 +587,8 @@ export async function mount(pageContext) {
           if (body.data?.admission_state!=='accepted') markChatUnverified(record)
           return
         }
+        // 受理成功才会返回 SSE。首个 meta 有时会等到整轮生成后才发出。
+        if (response.headers.get('content-type')?.includes('text/event-stream')) thinking.pending(record)
         await consumeChatSse(response,aiBubble,context)
       } catch (_) {
         aiBubble.removeRow()
@@ -681,6 +619,7 @@ export async function mount(pageContext) {
         return
       }
       if (!sendQueue.enqueue(content,null,pressedAt)) return
+      thinking.sent()
       lastSendOrResendAt=now
       unreadView?.onSend()
       input.value='';input.style.height='auto';updateSendBtn();clearDraft()
@@ -996,6 +935,10 @@ export async function mount(pageContext) {
       syncChatBottomPadding()
     }
 
+    const thinking = window.ChatThinking.mount({
+      list:byId('chat-messages'), input:byId('msg-input'),
+      label:root.querySelector('.bar-profile .online-text'), active:()=>chatSubmissions.active()
+    })
     const replyTiming = window.ChatReplyTiming.mount({
       current:currentChatUser, findRow:findChatMessageRow,
       post:async data=>{
@@ -1021,7 +964,7 @@ export async function mount(pageContext) {
     })
     const sendQueue = window.ChatSendQueue.mount({
       current:currentChatUser, tracker:chatSubmissions, ready:()=>chatTimingReady, timing:replyTiming,
-      append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
+      onSending:thinking.sending, append:appendUserBubble, scroll:scrollToBottom, notify:message=>voiceInput.notify(message),
       verifyCapacity:refreshChatResendEligibility,
       request:(method,path,body,signal)=>request(method,path,body,{...chatSilentAuthOptions(),signal}),
       submit:(item,prepared)=>submitChatRequest('send',item.content,item.row,null,item,prepared)
@@ -1036,7 +979,7 @@ export async function mount(pageContext) {
       ...chatSilentAuthOptions(),routeCurrent:()=>true
     })
     const voiceInput = window.ChatVoiceInput.mount({
-      activity:chatAudio.record,
+      activity:chatAudio.record, onRecording:thinking.recording,
       account:audioAccount,
       intent:acceptRecording, apiBase:API_BASE, resources:services.resources,
       input: byId('msg-input'), send: byId('send-btn'), owner: currentChatUser,
@@ -1091,6 +1034,7 @@ export async function mount(pageContext) {
         chatTiming=Object.freeze(timingResponse.data);chatTimingReady=true
         chatSubmissions.configure(chatTiming)
         chatSubmissions.restore(currentChatUser())
+        thinking.watch([...chatSubmissions.records.values()].at(-1), true)
         sendQueue.restore(user)
         voiceMessages.resume()
 
@@ -1212,7 +1156,7 @@ export async function mount(pageContext) {
         await response.body?.cancel()
       }
     })
-    replyTiming.destroy();chatAudio.destroy();voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
+    thinking.destroy();replyTiming.destroy();chatAudio.destroy();voiceMessages.destroy();unreadView?.dispose();stopChatObservation();chatUiEpoch++;chatSubmissions.detach()
     callCardRefresh.reset();chatScrollObserver?.disconnect();VoiceCallCards.destroy()
   },{priority:100});
   const audioPage=services.audio.attachPage(pageContext,'content');

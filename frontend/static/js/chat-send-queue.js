@@ -19,7 +19,7 @@
     try { sessionStorage.removeItem(storageKey) } catch (_) {}
   }
 
-  function mount({current, tracker, request, append, submit, scroll, ready, notify, verifyCapacity, timing}) {
+  function mount({current, tracker, request, append, submit, scroll, ready, notify, verifyCapacity, timing, onSending}) {
     let owner=null, paused=false, entries=[], dialog=null
     const valid = item => owner && owner===current() && entries.includes(item)
     const head = () => entries.find(i=>!['failed','rejected','rerecord','abandoned'].includes(i.state))
@@ -89,6 +89,8 @@
     }
     function draw() {
       const first=head()
+      // 后一条还在上传、排队或准备时，上一轮的提示不能抢先出现。
+      onSending?.(entries.some(i=>i.pending || i.state==='preparing' || (!paused && i.state==='waiting')))
       for (const i of entries) {
         const node=i.row.querySelector('.msg-body')
         let state=node.querySelector('.chat-queue-state')
@@ -394,6 +396,7 @@
       owner=null
       entries=[]
       paused=false
+      onSending?.(false)
     }
     function restore(account) {
       if (owner===account) return

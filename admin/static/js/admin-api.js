@@ -352,7 +352,7 @@ function showConfirmInput(title, warningMessage, confirmBtnText, onConfirm) {
 
 // ─── 侧边栏菜单配置（按角色）───
 
-// 一级菜单顺序：运营总览 → AI 对话配置 → 语音通话 → 对话流 Prompt → 生活流 Prompt → 养宠管理 → 系统与账号
+// 一级菜单顺序：运营总览 → AI 对话配置 → 语音通话 → 聊天语音消息 → 对话流 Prompt → 生活流 Prompt → 养宠管理 → 系统与账号
 // 占位项仅控制分组插入位置，不渲染为普通菜单项
 var MENU_CONFIG = {
   super_admin: [
@@ -544,7 +544,6 @@ var VOICE_CALL_MENU = {
 Object.keys(VOICE_CALL_MENU).forEach(function(role) {
   VOICE_CALL_MENU[role].unshift({key:'voice-master-switch',label:'🔘 总开关',href:'voice-master-switch.html',readonly:!['super_admin','tech_ops'].includes(role)});
   VOICE_CALL_MENU[role].push({key:'voice-metrics',label:'📊 通话指标',href:'voice-metrics.html',readonly:true});
-  VOICE_CALL_MENU[role].push({key:'chat-voice',label:'🎙️ 聊天语音消息',href:'chat-voice.html',readonly:!['super_admin','tech_ops'].includes(role)});
 });
 
 ['super_admin', 'ai_trainer', 'observer'].forEach(function(role) {
@@ -600,11 +599,11 @@ function toggleChatPromptMenu(titleEl) {
   group.classList.toggle('expanded');
 }
 
-/** 实时语音分组标题：仅展开/收起。 */
+/** 通话和聊天语音各自展开。 */
 function toggleVoiceCallMenu(titleEl) {
   var group = titleEl && titleEl.parentElement;
   if (!group || !group.classList.contains('menu-group')) return;
-  group.classList.toggle('expanded');
+  titleEl.setAttribute('aria-expanded', String(group.classList.toggle('expanded')));
 }
 
 /** 生活流页面是否只读（observer 全部；ops_admin / tech_ops 部分页） */
@@ -636,19 +635,18 @@ function isChatPromptKey(activeKey) {
 }
 
 function isVoiceCallKey(activeKey) {
-  if (activeKey === 'chat-voice') return true;
   if (activeKey === 'voice-prompts') return true;
   return activeKey === 'voice-master-switch' || activeKey === 'voice-metrics' || activeKey === 'voice-config' || activeKey === 'voice-ops' || activeKey === 'voice-crisis' || activeKey === 'voice-calls' || activeKey === 'voice-jobs';
 }
 
-/** 共用语音管理分组，保留原通话入口。 */
+/** 实时通话入口。 */
 function renderVoiceCallGroupHtml(activeKey, voiceMenus) {
   if (!voiceMenus || voiceMenus.length === 0) return '';
   var expanded = isVoiceCallKey(activeKey) ? ' expanded' : '';
   var html = '<div class="menu-group' + expanded + '">';
   html +=
     '<div class="menu-group-title" onclick="toggleVoiceCallMenu(this)">' +
-      '<span class="menu-group-label" aria-label="语音管理">☎️ 语音通话与消息</span>' +
+      '<span class="menu-group-label">☎️ 语音通话</span>' +
       '<span class="menu-group-arrow"></span>' +
     '</div>';
   html += '<div class="menu-group-body">';
@@ -662,6 +660,40 @@ function renderVoiceCallGroupHtml(activeKey, voiceMenus) {
   }
   html += '</div></div>';
   return html;
+}
+
+function chatVoiceSections(role) {
+  if (!Object.hasOwn(VOICE_CALL_MENU, role)) return [];
+  const sections = [
+    ['config', '开放与发布', 'M3 7h5m4 0h9M3 17h10m4 0h4M8 4v6h4V4zM13 14v6h4v-6z'],
+    ['service', '服务与试听', 'M3 14v-2a9 9 0 0 1 18 0v2M3 13h4v7H5a2 2 0 0 1-2-2zM21 13h-4v7h2a2 2 0 0 0 2-2z'],
+    ['records', role === 'tech_ops' ? '故障记录' : '发送记录', 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5'],
+    ['stats', '交付效果', 'M4 20V10m8 10V4m8 16v-7'],
+    ['usage', '用量与成本', 'M5 3h14v18l-3-2-4 2-4-2-3 2zM9 7l3 3 3-3m-6 4h6m-6 3h6m-3-4v7'],
+    ['access', '播放授权与审计', 'M12 3l8 3v5q0 6-8 10-8-4-8-10V6zM9 12l2 2 4-5'],
+    ['cleanup', '异常与清理', 'M12 3l10 17H2zM12 9v4m0 3v.2']
+  ];
+  return sections.filter(([key]) => {
+    if (key === 'records') return role !== 'ai_trainer';
+    if (key === 'access') return role === 'super_admin';
+    if (key === 'cleanup') return ['super_admin', 'tech_ops'].includes(role);
+    return true;
+  });
+}
+
+function renderChatVoiceGroup(activeKey, role) {
+  const sections = chatVoiceSections(role);
+  if (!sections.length) return '';
+  const expanded = activeKey === 'chat-voice';
+  const links = sections.map(([key, title, path]) =>
+    '<a class="menu-item menu-sub" data-pane="' + key + '" href="/admin/pages/chat-voice.html?section=' + key + '">' +
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>' +
+      title + '</a>'
+  ).join('');
+  return '<div class="menu-group chat-voice-menu' + (expanded ? ' expanded' : '') + '">' +
+    '<button type="button" class="menu-group-title" aria-expanded="' + expanded + '" aria-controls="chat-voice-links" onclick="toggleVoiceCallMenu(this)">' +
+    '<span class="menu-group-label"><span aria-hidden="true">🎙️</span>聊天语音消息</span>' +
+    '<span class="menu-group-arrow"></span></button><div class="menu-group-body" id="chat-voice-links">' + links + '</div></div>';
 }
 
 /** 渲染「生活流 Prompt」可折叠分组 HTML */
@@ -847,6 +879,7 @@ function renderSidebar(activeKey) {
     }
     if (m.group === 'voice_call') {
       items += renderVoiceCallGroupHtml(activeKey, voiceMenus);
+      items += renderChatVoiceGroup(activeKey, role);
       voiceCallInserted = true;
       continue;
     }
@@ -865,6 +898,7 @@ function renderSidebar(activeKey) {
   }
   if (!voiceCallInserted && voiceMenus.length > 0) {
     items += renderVoiceCallGroupHtml(activeKey, voiceMenus);
+    items += renderChatVoiceGroup(activeKey, role);
   }
 
   // 注入完成后恢复侧栏滚动（不改各业务页调用方）

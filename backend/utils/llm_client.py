@@ -115,18 +115,20 @@ class LLMClient:
 
         raise last_error or RuntimeError("LLM 流式调用失败")
 
-    async def chat_sync(self, prompt: str, timeout_sec: float | None = None, *, model=None, stage=None) -> str:
+    async def chat_sync(self, prompt: str, timeout_sec: float | None = None, *, model=None, stage=None,
+                        thinking=None, reasoning_effort="default", single_attempt=False) -> str:
         """
         非流式调用 LLM，返回完整文本。
-        自动重试2次，指数退避。
+        默认重试 2 次，已有业务层重试的调用方可指定 single_attempt。
 
         Args:
             prompt: 完整 prompt
             timeout_sec: 单次请求超时（秒）；None 时使用 get_llm_timeout_seconds()（默认 45）
         """
-        data = await self.chat_completion(prompt, timeout_sec=timeout_sec, model=model)
+        data = await self.chat_completion(prompt, timeout_sec=timeout_sec, model=model, thinking=thinking,
+                                          reasoning_effort=reasoning_effort, single_attempt=single_attempt)
         if stage:
-            observe(stage, model, None, data)
+            observe(stage, model, thinking, data, effort=reasoning_effort if thinking else None)
         choices = data.get("choices", [])
         return choices[0].get("message", {}).get("content", "") if choices else ""
 

@@ -10,7 +10,7 @@ from backend.models import ChatGroupAttempt
 from backend.services import chat_lifecycle as life, chat_voice_admin as admin
 from backend.services.chat_voice_arrangement import final_script
 from backend.services.chat_voice_capabilities import (
-    ChatContext, EXPRESSIVE, STANDARD, decide, recheck_output,
+    ChatContext, EXPRESSIVE, STANDARD, decide, recheck_output, runtime_view,
 )
 from backend.services.chat_voice_history import still_readable
 from backend.services.chat_voice_listening import read_listening
@@ -63,7 +63,7 @@ async def current_capability(db,uid,turn,attempt):
         return replace(locked,reply_reason="authorization_lost")
     context = ChatContext(uid,turn.terminal,True,False,playback.get("can_play") is True,False,False)
     proofs, _ = await admin.evidence_set(db,pub,lock=True)
-    return recheck_output(locked,decide(pub,context,proofs[turn.terminal]),still_authorized=pub.voice==locked.voice)
+    return recheck_output(locked,decide(runtime_view(pub),context,proofs[turn.terminal]),still_authorized=pub.voice==locked.voice)
 
 
 def usage_record(result):
@@ -90,6 +90,7 @@ class Attempt:
             raise life.LostOwnership()
         return row
 
+    @life.retry_deadlocks
     async def claim(self):
         async with self.sessions.begin() as db:
             row = await self._lock(db)
@@ -102,6 +103,7 @@ class Attempt:
             row.delivery = {**data,"synthesis":dict(state="running",calls={},assets={},results=[],
                 voice_version=voice.voice_version if voice else None)}
 
+    @life.retry_deadlocks
     async def guard(self,position,index):
         async with self.sessions.begin() as db:
             row = await self._lock(db)
@@ -118,6 +120,7 @@ class Attempt:
             row.delivery = {**row.delivery,"synthesis":{**stage,"calls":calls}}
             return cap,None
 
+    @life.retry_deadlocks
     async def meter(self,position,index,value):
         async with self.sessions.begin() as db:
             row = await self._lock(db,owner=False)
@@ -131,6 +134,7 @@ class Attempt:
                 calls = {**stage["calls"],key:value}
                 row.delivery = {**row.delivery,"synthesis":{**stage,"calls":calls}}
 
+    @life.retry_deadlocks
     async def reserve(self,position,ref):
         async with self.sessions.begin() as db:
             row = await self._lock(db)
@@ -140,6 +144,7 @@ class Attempt:
             assets = {**stage["assets"],str(position):{**asdict(ref),"state":"unbound"}}
             row.delivery = {**row.delivery,"synthesis":{**stage,"assets":assets}}
 
+    @life.retry_deadlocks
     async def seal(self,clips):
         async with self.sessions.begin() as db:
             row = await self._lock(db)
@@ -255,7 +260,6 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
         closed = True
         for task in pending:
             task.cancel()
-            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
         results = [t.result() if t in done else Clip(n,"timeout_unknown")
                    for n,t in enumerate(work,1)]
         clips = tuple(ordered_limits(results))
@@ -269,3 +273,6 @@ async def synthesize(attempt, *, client=None, storage=None, clock=datetime.utcno
         for task in work:
             if not task.done():
                 task.cancel()
+            # If multiple positions failed, result() raised on the first.
+            # Observe sibling exceptions without waiting for late providers.
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())

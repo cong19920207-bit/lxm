@@ -42,13 +42,42 @@ async function main() {
       await page.goto('http://test/admin/pages/chat-voice.html');
       await page.waitForSelector('#config h2');
       assert.match(await page.innerText('.sidebar'),/聊天语音消息/);
+      assert.equal(await page.locator('.chat-voice-menu [aria-current=page]').innerText(),'开放与发布');
+      assert.equal(await page.locator('#cv-rules').evaluate(n=>n.open),false);
+      await page.click('#cv-rules summary');
       assert.match(await page.innerText('#config'),/step5_5_enabled.*开启/);
+      assert.match(await page.innerText('#cv-rules'),/Step5.*90 秒/);
+      await page.click('#cv-rules summary');
       assert.doesNotMatch(await page.content(),/test-credential|S_synthetic/);
       const write=['tech_ops','super_admin'].includes(role);
       assert.equal(await page.locator('#save').count(),Number(write));
+      assert.equal(await page.locator('#fact-check').count(),Number(write));
+      assert.equal(await page.locator('#voice-consistency').count(),Number(write));
+      assert.match(await page.innerText('#cv-fact'),/已关闭/);
+      assert.match(await page.innerText('#cv-consistency'),/语音加工一致性校验[\s\S]*已关闭/);
       if(role==='super_admin') {
+        await page.locator('#config .scope-check summary').first().click();
+        assert.match(await page.innerText('#config'),/不可用，缺少采集及本人回放/);
+        await page.locator('#config .scope-check summary').first().click();
         await page.selectOption('#desktop_chrome-recording','accounts');
         await page.fill('#desktop_chrome-recording-ids','2');
+        for (const value of ['true','false']) {
+          await page.getByRole('switch',{name:'语音加工一致性校验'}).click();
+          await page.waitForSelector('#voice-consistency[aria-checked="'+value+'"]:enabled');
+          assert.equal(await page.getAttribute('#fact-check','aria-checked'),'false');
+          assert.equal(await page.inputValue('#desktop_chrome-recording-ids'),'2');
+          assert.equal(await page.innerText('#revision'),'未保存');
+        }
+        for (const value of ['true','false']) {
+          await page.getByRole('switch',{name:'事实校验'}).click();
+          await page.waitForSelector('#fact-check[aria-checked="'+value+'"]:enabled');
+          assert.equal(await page.inputValue('#desktop_chrome-recording-ids'),'2');
+          assert.equal(await page.innerText('#revision'),'未保存');
+        }
+        await page.click('[data-pane=service]');
+        assert(await page.locator('#config').isVisible());
+        assert.equal(await page.inputValue('#desktop_chrome-recording-ids'),'2');
+        assert.match(await page.innerText('#message'),/未保存/);
         await page.click('#save');
         await page.getByText(/账号 2 不存在/).first().waitFor();
         await page.fill('#desktop_chrome-recording-ids','1');
@@ -76,6 +105,7 @@ async function main() {
       } else {
         assert.equal(await page.locator('#config input,#config select').count(),0);
         assert.doesNotMatch(await page.innerText('#config'),/chat_asr|草稿 R1/);
+        await page.locator('#config .scope-check summary').filter({hasText:'缺'}).nth(1).click();
         assert.match(await page.innerText('#config'),/不可用，缺少播放与恢复/);
       }
       if(process.env.ADMIN_SCREENSHOT && role==='super_admin') {

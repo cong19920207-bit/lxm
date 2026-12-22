@@ -6,7 +6,7 @@ window.ChatVoiceOps=(()=>{
     superseded:'已作废',unknown:'未知',missing:'缺失',invalid:'无效',na:'不适用',prefer_voice:'希望语音',
     voice_only:'只收语音',text_only:'只收文字',conflict:'要求冲突',auto:'自主选择',full:'完整满足',
     none:'未满足',unverified:'未核实',partial:'部分满足',unsettled:'待结算',skip:'跳过',direct:'直读',
-    process:'加工',status:'仅状态',send:'发送',resend:'重试回复',legacy:'历史记录',h5:'H5',open:'OpenAPI',
+    process:'加工',status:'仅状态',send:'发送',resend:'重试回复',legacy:'历史记录',h5:'H5',open:'OpenAPI',yes:'是',no:'否',
     iphone_safari:'iPhone Safari',android_chrome:'安卓 Chrome',wechat:'微信内置浏览器',desktop_chrome:'桌面 Chrome',
     not_current:'非当前失败组',limit:'额度用完',true:'是',false:'否',timeout_unknown:'超时，结果未知',
     gentle:'温柔',natural:'自然',happy:'开心',comforting:'安慰',playful:'轻松',cute:'俏皮撒娇',sleepy:'睡前',shy:'害羞'};
@@ -34,8 +34,10 @@ window.ChatVoiceOps=(()=>{
   const word=v=>v==null?'未知':esc(Object.hasOwn(names,v)?names[v]:v);
   const btn=(label,attr)=>'<button type="button" class="ops-link" '+attr+'>'+esc(label)+'</button>';
   const stamp=s=>s?esc(new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})):'未知';
-  const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(x=>'<th>'+esc(x)+'</th>').join('')+
-    '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  const table=(heads,rows)=>'<div class="scroll"><table class="'+(heads.length>2?'ops-wide':'ops-small')+'"><thead><tr>'+
+    heads.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(row=>'<tr>'+row.map((v,i)=>'<td data-label="'+esc(heads[i])+'">'+(v===''?'':'<div>'+v+'</div>')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div>';
   const tag=(s,warn=false)=>'<span class="ops-tag '+(warn?'warn':'')+'">'+word(s)+'</span>';
   function describe(v){
     if (!v || typeof v!=='object')return word(v);
@@ -47,21 +49,43 @@ window.ChatVoiceOps=(()=>{
     if (!r||r.code!==0) throw Error(r?.message||'请求未成功，请重试');
     return r.data;
   }
-  function register(key,fn){
-    const control=document.querySelector('[data-pane="'+key+'"]');
-    if (control){control.hidden=false;pages[key]=fn;}
-  }
+  const allowed=new Set(chatVoiceSections(role).map(([key])=>key));
+  function register(key,fn){if(allowed.has(key))pages[key]=fn;}
   let revision=0;
   async function open(key){
-    if(!pages[key])return;
+    if(!pages[key] || $(key).hidden)return;
     const n=++revision, root=$(key);
-    root.innerHTML='<section>正在读取…</section>';
-    try{await pages[key](root,()=>n===revision);}
-    catch(e){if(n!==revision)return;root.innerHTML='<section><p class="warn">'+esc(e.message)+'</p>'+btn('重新加载','data-refresh')+'</section>';
+    const current=()=>n===revision&&!root.hidden;
+    root.innerHTML='<section role="status">正在读取…</section>';
+    try{await pages[key](root,current);}
+    catch(e){if(!current())return;root.innerHTML='<section><p class="warn">'+esc(e.message)+'</p>'+btn('重新加载','data-refresh')+'</section>';
       root.querySelector('button').onclick=()=>open(key);}
   }
+  function views(root,labels,selected,change){
+    const nav=document.createElement('nav');
+    nav.className='ops-views';
+    nav.setAttribute('aria-label',$('pane-title').textContent+'分区');
+    for(const [key,label] of Object.entries(labels)){
+      const button=document.createElement('button');
+      button.textContent=label;
+      button.dataset.view=key;
+      button.setAttribute('aria-pressed',String(key===selected));
+      button.onclick=()=>{
+        if(button.getAttribute('aria-pressed')==='true')return;
+        for(const item of nav.children)item.setAttribute('aria-pressed',String(item===button));
+        show(key);
+        change(key);
+      };
+      nav.append(button);
+    }
+    root.prepend(nav);
+    function show(key){
+      root.querySelectorAll('[data-result]').forEach(panel=>panel.hidden=panel.dataset.result!==key);
+    }
+    show(selected);
+  }
   function modal(title,body){
-    dialog.innerHTML='<div class="ops-head"><h2>'+esc(title)+'</h2>'+btn('关闭','data-close')+'</div>'+body;
+    dialog.innerHTML='<div class="ops-head"><h2 id="ops-title">'+esc(title)+'</h2>'+btn('关闭','data-close')+'</div>'+body;
     dialog.querySelector('[data-close]').onclick=()=>dialog.close();
     if(!dialog.open)dialog.showModal();
     dialog.scrollTop=0;
@@ -71,9 +95,24 @@ window.ChatVoiceOps=(()=>{
     const field=k=>'<label>'+esc(labels[k]||k)+(options[k]?'<select name="'+k+'"><option value="">全部</option>'+
       options[k].map(v=>'<option value="'+esc(v)+'" '+(params.get(k)===v?'selected':'')+'>'+word(v)+'</option>').join('')+'</select>':
       '<input type="'+(['start','end'].includes(k)?'date':'text')+'" name="'+k+'" value="'+esc(params.get(k))+'">')+'</label>';
-    return '<form class="ops-filters">'+keys.slice(0,6).map(field).join('')+'<button class="btn btn-primary">查询</button>'+
-      btn('清空','data-clear')+(keys.length>6?'<details '+(keys.slice(6).some(k=>params.get(k))?'open':'')+
-      '><summary>更多筛选</summary><div class="ops-filters">'+keys.slice(6).map(field).join('')+'</div></details>':'')+'</form>';
+    const extra=keys.slice(4), used=extra.filter(k=>params.get(k));
+    const group=list=>'<div class="ops-more">'+list.map(field).join('')+'</div>';
+    const groups={
+      '查找记录':['user','generation','group','round','message'],
+      '请求与交付':['input','request','choice','listening','form','match','eligible','fallback','retry','reason'],
+      '消息组成':['first_type','count','voice_count','text_count'],
+      '环境与版本':['environment','channel','page_state','version','model','prompt','voice_version','path']
+    };
+    const grouped=Object.values(groups).flat();
+    groups['其他条件']=extra.filter(k=>!grouped.includes(k));
+    const controls=extra.length<=10?group(extra):Object.entries(groups).map(([title,list])=>{
+      const fields=list.filter(k=>extra.includes(k));
+      return fields.length?'<fieldset><legend>'+title+'</legend>'+group(fields)+'</fieldset>':'';
+    }).join('');
+    return '<form class="ops-filters">'+keys.slice(0,4).map(field).join('')+
+      (extra.length?'<details><summary>更多筛选'+(used.length?'（已选 '+used.length+' 项）':'')+'</summary>'+controls+'</details>':'')+
+      '<div class="ops-query"><button class="btn btn-primary">查询</button>'+btn('清空','data-clear')+'</div>'+
+      (used.length?'<small>'+used.map(k=>esc(labels[k]||k)+' '+word(params.get(k))).join('　')+'</small>':'')+'</form>';
   }
   function bindFilters(root,update){
     root.querySelector('form').onsubmit=e=>{e.preventDefault();const p=new URLSearchParams();
@@ -122,7 +161,6 @@ window.ChatVoiceOps=(()=>{
   const keys=['start','end','terminal','state','generation','reason','environment','channel','version','model','prompt','voice_version','path'];
   if(!tech)keys.push('user','group','round','message','input','request','choice','listening','form','match','fallback','retry','count','voice_count','text_count','page_state','first_type','eligible');
   if(['super_admin','ops_admin','observer','tech_ops'].includes(role)){
-    if(tech)document.querySelector('[data-pane="records"]').textContent='故障记录';
     register('records',async(root,active)=>{
       const d=await request('records?'+selection);
       if(!active())return;
@@ -146,7 +184,7 @@ window.ChatVoiceOps=(()=>{
         catch(e){modal('读取失败','<section>'+esc(e.message)+'</section>');}};
     });
   }
-  const api={open,register,request,role,tech,base,esc,word,btn,tag,stamp,table,describe,modal,filters,bindFilters,block,labels,options,names,
+  const api={open,register,request,role,tech,base,esc,word,btn,tag,stamp,table,describe,modal,filters,bindFilters,views,block,labels,options,names,
     drill(p,source='stats'){selection=new URLSearchParams(p);back=document.querySelector('[data-pane="'+source+'"]');document.querySelector('[data-pane="records"]').click();}};
   return api;
 })();

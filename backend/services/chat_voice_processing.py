@@ -93,6 +93,7 @@ async def dispatch(checked, permission, deadline, build, *, client=llm_client, c
         return Processing(path,"invalid_envelope" if calls else "unavailable",calls)
 
 
+@life.retry_deadlocks
 async def record(sessions, handle, permission, value, *, reserve=False, stage="processing"):
     """在提交核实或并发恢复前取得一次性发送资格。记录中不复制原稿和润色稿。"""
     async with sessions.begin() as db:

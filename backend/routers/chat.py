@@ -53,7 +53,7 @@ from backend.services.prompt_builder import (
 )
 from backend.services.query_rewrite_service import execute_query_rewrite
 from backend.services.step5_5_service import execute_step5_5
-from backend.services.step6_orchestrator import Step6Snapshot, execute_step6
+from backend.services.step6_orchestrator import Step6Snapshot, execute_step6, step6_effect_status
 from backend.services.timeline_seq_service import allocate_sort_seq
 from backend.services.relationship_service import RelationshipService
 from backend.services import user_short_term_emotion_service
@@ -529,7 +529,8 @@ async def _run_owned_bundle(handle) -> None:
                         future_time_natural=step5_result.future.time_natural,
                         future_action=step5_result.future.action,
                     )
-                    asyncio.create_task(_run_chat_effect(handle, "step6", execute_step6(step6_snapshot)))
+                    asyncio.create_task(_run_chat_effect(
+                        handle, "step6", execute_step6(step6_snapshot, raise_on_failure=True)))
                 except Exception:
                     logger.exception("Step6 入队失败(不影响主链): user_id=%d", user_id)
 
@@ -541,10 +542,19 @@ async def _run_chat_effect(handle,kind,coro):
     from backend.services import chat_lifecycle as life
     if not await life.claim_effect(handle,kind):
         coro.close();return
-    ok=False
+    state, reason = "failed", "execution_lost"
     try:
-        await coro;ok=True
-    finally:await life.finish_effect(handle,kind,ok)
+        if kind == "step6":
+            state, reason = await step6_effect_status(coro)
+        else:
+            await coro
+            state, reason = "done", None
+    except asyncio.CancelledError:
+        if kind == "step6":
+            reason = "step6_cancelled"
+        raise
+    finally:
+        await life.finish_effect(handle, kind, state, reason)
 
 
 # ============ SSE ============

@@ -423,7 +423,8 @@ cases.s07=async ({page,open,state,input,send,$})=>{
   for(const [index,code] of codes.entries()) {
     current=null;await input.fill('这一次');await send.click();await until(()=>current);
     assert.equal(await $('.msg-row.user').count(),2);
-    assert.equal(await $('.thinking-bubble').count(),1);
+    assert.equal(await $('.thinking-bubble').count(),0,'请求尚未受理，不显示小梦的回复提示');
+    assert.equal(await $('.msg-row.user .chat-queue-state').textContent(),'发送中');
     const next=index%2?'新内容':'';
     if(next) await input.fill(next);
     const message=index%3===0?'请稍候':undefined;

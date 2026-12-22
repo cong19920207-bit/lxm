@@ -3,36 +3,42 @@ function voiceServicePanel(root, api, styles, message) {
   const esc=escapeAdminHtml, $=id=>document.getElementById(id);
   const names={call:'通话',natural:'自然',...styles};
   const yes=b=>b?'已配置':'未配置';
-  const passed=(ok,at)=>`<span class="${ok?'ok':'warn'}">${ok?'已通过':at?'未通过':'待验证'}</span>${at?' · '+esc(new Date(at).toLocaleString()):''}`;
+  const passed=(ok,at)=>`<span class="${ok?'ok':at?'warn':'muted'}">${ok?'已通过':at?'未通过':'待验证'}</span>${at?' · '+esc(new Date(at).toLocaleString()):''}`;
   const cache='chat-voice-last-'+getAdminUsername();
   let pending=false, dispose=null, data;
   const stop=()=>{ if(dispose) dispose(); dispose=null; };
   function summary(s) {
-    return `<section><h2>当前测试环境　<span class="flag">${esc(s.environment)} · V${s.version} ${s.revision?' / 草稿 R'+s.revision:''}</span></h2>
-      <div class="grid">
-       <div><b>流式识别 ASR 2.0</b><small>${esc(s.asr_resource)} · 凭据${yes(s.asr_configured)}</small>
-       专用样音识别　${passed(s.recognition,s.recognized_at)}</div>
-       <div><b>独立复刻 TTS 2.0</b><small>${esc(s.tts_resource)} · 凭据${yes(s.tts_configured)}</small>
-       通话与 Standard 同音色基线　${passed(s.baseline,s.compared_at)}</div></div>
-      <p style="margin-top:16px">${s.voice_label?`${esc(s.voice_label)} V${s.voice_config} · 音色版本 ${esc(s.voice_version)} · 语速 ${s.speech_rate} · 音量 ${s.loudness_rate} · 表现力${s.expressive?'开启':'关闭'} · 通话凭据${yes(s.call_configured)}`:'通话音色未就绪'}　<a href="voice-config.html">查看音色来源</a></p>
-      <small>${esc(s.models.join(' / '))}　固定指令 ${esc(s.mapping)}。已配置的凭据仍须通过授权实测。开放范围另需分端验收。</small>
-      <div class="cv-flex">${Object.entries(s.styles).map(([k,v])=>`<div>${names[k]}　${passed(v.passed,v.at)}</div>`).join('')}</div></section>`;
+    return `<section>
+      <div class="cv-heading"><h2>服务验证</h2><a href="voice-config.html">查看音色来源</a></div>
+      <div class="grid service-checks">
+        <div><b>流式识别 ASR 2.0</b><small>${esc(s.asr_resource)}　凭据${yes(s.asr_configured)}</small>
+          专用样音识别　${passed(s.recognition,s.recognized_at)}</div>
+        <div><b>独立复刻 TTS 2.0</b><small>${esc(s.tts_resource)}　凭据${yes(s.tts_configured)}</small>
+          通话与 Standard 同音色　${passed(s.baseline,s.compared_at)}</div>
+      </div>
+      <p>${s.voice_label?`${esc(s.voice_label)} V${s.voice_config}　音色版本 ${esc(s.voice_version)}　语速 ${s.speech_rate}　音量 ${s.loudness_rate}　表现力${s.expressive?'开启':'关闭'}　通话凭据${yes(s.call_configured)}`:'通话音色未就绪'}</p>
+      <div class="style-list">${Object.entries(s.styles).map(([k,v])=>`<div>${names[k]} ${passed(v.passed,v.at)}</div>`).join('')}</div>
+      <small>模型 ${esc(s.models.join(' / '))}　固定指令 ${esc(s.mapping)}。凭据配置后仍须通过授权实测，开放范围另需分端验收。</small>
+    </section>`;
   }
   function controls(s) {
     const ready=s.environment!=='unconfigured';
-    return `<section data-write-action><h2>专用样本测试</h2>
-      <p>当前测试使用${s.revision?'已保存的草稿':'生效版'}。仅使用系统内置的短句和本机合成样音，不读取对话或用户录音。</p>
-      <div class="cv-actions">
-        <label>测试短句 <select id="phrase">${Object.entries(s.texts).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
-        <label>语气 <select id="tone">${Object.entries(styles).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}<option value="all">七种增强</option></select></label>
-      </div>
-      <div class="cv-actions">
-        <button id="recognize" class="btn btn-default" ${ready&&s.asr_configured?'':'disabled'}>测试识别</button>
-        <button id="compare" class="btn btn-primary" ${ready&&s.tts_configured&&s.call_configured?'':'disabled'}>对比试听</button>
-        <button id="recover" class="btn btn-default">恢复最近一次测试</button>
+    return `<section data-write-action class="cv-samples">
+      <div class="cv-heading"><h2>专用样本测试</h2><button id="recover" class="btn btn-default">恢复最近一次测试</button></div>
+      <p>使用${s.revision?'已保存的草稿':'生效版'}，只测试内置样本，不读取对话或用户录音。音频保留 30 分钟，仅本人可恢复。</p>
+      <div class="sample-tools">
+        <div><h3>语音识别</h3><p>使用固定录音，核对转写和语气。</p>
+          <button id="recognize" class="btn btn-default" ${ready&&s.asr_configured?'':'disabled'}>测试识别</button>
+        </div>
+        <div><h3>音色对比</h3>
+          <div class="cv-actions">
+            <label class="cv-field">测试短句<select id="phrase">${Object.entries(s.texts).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+            <label class="cv-field">语气<select id="tone">${Object.entries(styles).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}<option value="all">七种增强</option></select></label>
+            <button id="compare" class="btn btn-primary" ${ready&&s.tts_configured&&s.call_configured?'':'disabled'}>对比试听</button>
+          </div>
+        </div>
       </div>
       <p id="cost" class="warn"></p>
-      <small>识别只用固定测试录音。重播不会重新合成。测试结果限本人恢复，音频缓存 30 分钟。</small>
       <div role="status" id="trial-result"></div></section>
       <div id="listening"></div>`;
   }
@@ -117,8 +123,8 @@ function voiceServicePanel(root, api, styles, message) {
       const s=await updateStatus();
       if (!data.writer) { if(isObserver()) applyObserverReadOnly(root); return; }
       if (data.version!==s.version || data.revision!==s.revision) throw Error('配置已变化，请重新读取。');
-      root.insertAdjacentHTML('beforeend',controls(s));
-      $('tone').onchange=()=>{$('cost').textContent='真实请求可能计费。测试识别 1 次，对比试听含通话、Standard 和增强，共 '+($('tone').value==='all'?9:3)+' 次。';};
+      root.insertAdjacentHTML('afterbegin',controls(s));
+      $('tone').onchange=()=>{$('cost').textContent='真实请求可能计费。测试识别 1 次，对比试听含通话、Standard 和增强，共 '+($('tone').value==='all'?9:3)+' 次。重播不会重新合成。';};
       $('tone').onchange();
       $('recognize').onclick=()=>launch('recognize');
       $('compare').onclick=()=>launch('compare');

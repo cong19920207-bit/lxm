@@ -496,14 +496,16 @@ async def build_step6_prompt(
     # 时间描述
     time_desc = _generate_time_description()
 
-    # 近期历史格式化
-    history_lines = []
-    for conv in recent_conversations:
-        role_label = "用户" if conv.role == "user" else "林小梦"
-        history_lines.append(f"{role_label}：{conv.content}")
-    history_text = "\n".join(history_lines) if history_lines else "暂无历史对话"
     if chat_material is not None:
-        history_text = json.dumps([{"role": c.role, "content": c.content} for c in recent_conversations], ensure_ascii=False)
+        from backend.services.chat_step6 import history_for_prompt
+        history = history_for_prompt(chat_material, recent_conversations)
+        history_text = json.dumps([{"role": c.role, "content": c.content} for c in history], ensure_ascii=False)
+    else:
+        history_lines = []
+        for conv in recent_conversations:
+            role_label = "用户" if conv.role == "user" else "林小梦"
+            history_lines.append(f"{role_label}：{conv.content}")
+        history_text = "\n".join(history_lines) if history_lines else "暂无历史对话"
 
     # 本轮 AI 回复合并（Step5 messages 的 content 拼接）
     ai_reply_parts = [m.content for m in step5_messages if m.content]

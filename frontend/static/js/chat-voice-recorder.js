@@ -5,6 +5,16 @@
   const endpoint = '/api/chat/voice/drafts'
   const stop = stream => stream?.getTracks().forEach(track => track.stop())
   const mic = () => navigator.mediaDevices.getUserMedia({audio:{channelCount:1},video:false})
+  const noticeKey = user => 'chat_voice_notice:v1:' + user
+  async function needsMicPermission() {
+    try {
+      const status = await navigator.permissions?.query({name:'microphone'})
+      return status?.state === 'prompt' || status?.state === 'denied'
+    } catch (_) {
+      // 部分浏览器不支持查询麦克风权限，按住时仍由 getUserMedia 判定。
+      return false
+    }
+  }
   const send = (s, data) => s.ws.send(JSON.stringify(data))
   const message = (s, text) => { if (s.valid()) s.explain(text) }
 
@@ -73,7 +83,7 @@
     return {paint, destroy:()=>panel.remove()}
   }
 
-  function attach({hold, icon, current, refresh, request, keyboard, explain, intent, apiBase, resources, account, activity}) {
+  function attach({hold, icon, current, refresh, request, keyboard, explain, intent, apiBase, resources, account, activity, onRecording}) {
     const panel = showPanel(hold, icon)
     const notice = document.createElement('dialog')
     notice.className = 'chat-mic-notice'
@@ -86,7 +96,20 @@
       '<div class="chat-mic-actions"><button type="button">暂不使用</button><button type="button">继续</button></div>'
     hold.closest('.input-area').before(notice)
     const [skip, allow] = notice.querySelectorAll('button')
-    let approved = null, capture = null, revision = 0, disposed = false, requesting = null
+    let capture = null, revision = 0, disposed = false, requesting = null
+    let temporaryNotice = null, permissionCheck = null
+    // 只记住本账号已确认的说明。写入失败时沿用本页结果。
+    function accepted(user) {
+      if (temporaryNotice?.user === user) return temporaryNotice.value
+      try { return localStorage.getItem(noticeKey(user)) === '1' } catch (_) { return false }
+    }
+    function remember(user, value) {
+      try {
+        if (value) localStorage.setItem(noticeKey(user),'1')
+        else localStorage.removeItem(noticeKey(user))
+        temporaryNotice = null
+      } catch (_) { temporaryNotice = {user, value} }
+    }
     const uploads = new Set()
     // 触屏下在明确点击时就解锁音频上下文。空闲时只复用已加载的处理器，
     // 不保留麦克风、音频源或上一条录音的节点。
@@ -153,11 +176,12 @@
         const stream = await mic()
         stop(stream)
         if (!valid()) return
-        approved = account
+        remember(account,true)
         dismiss()
         explain('已获得麦克风权限，请重新按住说话')
       } catch (_) {
         if (!valid()) return
+        remember(account,false)
         decline()
         explain('未获得麦克风权限，仍可打字和收听语音')
       } finally {
@@ -165,10 +189,18 @@
         end?.()
       }
     }
-    function enter() {
-      if (!current()) return
-      if (approved === current()) { warm(); return }
-      if (!notice.open) notice.showModal()
+    async function enter() {
+      const user = current()
+      if (!user || notice.open) return
+      if (!accepted(user)) { notice.showModal(); return }
+      warm()
+      const check = permissionCheck = needsMicPermission()
+      const required = await check
+      if (check !== permissionCheck) return
+      permissionCheck = null
+      if (!required || disposed || user !== current() || hold.hidden) return
+      abort()
+      notice.showModal()
     }
     function dropDraft(s) {
       if (!s.did || s.dropSent || !s.valid()) return
@@ -185,6 +217,7 @@
       if (capture === s) {
         capture = null
         panel.paint(null)
+        onRecording?.(false)
       }
       if (s.ws?.readyState === 1) {
         try { send(s, {type:'cancel'}); s.dropSent = true } catch (_) {}
@@ -257,6 +290,7 @@
         releasedAt:s.releasedAt ?? Math.round(performance.now()), limit:!s.released}
       watch(s)
       intent(s.item)
+      onRecording?.(false)
       if (s.done) return
       try {
         const hash = await crypto.subtle.digest('SHA-256', s.pcm.subarray(0, count))
@@ -367,7 +401,7 @@
     async function begin(e) {
       if (disposed || capture || !current() || hold.hidden || e.button !== 0 || !e.isPrimary) return
       e.preventDefault()
-      if (approved !== current()) { enter(); return }
+      if (notice.open || !accepted(current())) { enter(); return }
       const endActivity = activity?.()
       if (endActivity === false) return
       const account = current(), epoch = revision
@@ -378,11 +412,15 @@
       }
       const waiting = () => !s.done && !s.released && s.valid() && capture === s
       try {
+        onRecording?.(true)
         hold.setPointerCapture(e.pointerId)
         explain('')
         panel.paint(s)
         s.timer = setTimeout(()=>cancelled(s,'准备超时，请重新按住'),15000)
         const audio = s.audio = audioContext()
+        // 快速按下时先接住手势，权限检查结束前不取麦。
+        if (permissionCheck) await permissionCheck
+        if (!waiting()) { cancelled(s); return }
         const enabled = await refresh(true)
         if (!waiting() || !enabled) { cancelled(s,'当前无法录音，仍可打字'); return }
         const stream = await mic()
@@ -414,9 +452,10 @@
         if (s.track.muted) s.track.onunmute = start
         else start()
       } catch (err) {
-        if (s.done) return
         const denied = err?.name === 'NotAllowedError'
-        if (denied) approved = null
+        // 系统授权框可能等到松手后才返回。只更新仍属本次身份的记录。
+        if (denied && s.valid()) remember(account,false)
+        if (s.done) return
         cancelled(s,denied ? '未获得麦克风权限，仍可打字和收听语音' : '当前无法录音，请重试')
         if (denied) keyboard()
       }
@@ -451,6 +490,7 @@
       if (capture && !capture.released) cancelled(capture)
     }
     function interrupt() {
+      permissionCheck = null
       abort()
       if (requesting) {
         requesting()
@@ -463,7 +503,7 @@
       discardAudio()
       if (capture) cancelled(capture)
       for (const s of uploads) settle(s,null)
-      approved = null
+      temporaryNotice = null
       dismiss()
     }
     const rules = new AbortController(), options={signal:rules.signal}
@@ -483,7 +523,7 @@
     window.addEventListener('blur',abort,options)
     document.addEventListener('visibilitychange',()=>{if(document.hidden)abort()},options)
     return {
-      enter, reset, leave:abort, interrupt, busy:()=>Boolean(capture),
+      enter, reset, leave:interrupt, interrupt, busy:()=>Boolean(capture),
       destroy() {
         disposed = true
         interrupt()

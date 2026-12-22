@@ -65,15 +65,30 @@ def _atom(text, at):
         return None
     before, after = text[:m.start()], text[m.end():]
     plan = before in ("计划", "计划于", "打算", "准备", "将", "将于") or (
-        not before and (day > base or after.startswith(("去","要去","打算"))))
+        not before and (day > base or after.startswith(("去","要去","前往","打算"))))
     if before in ("计划", "计划于", "打算", "准备", "将", "将于", "于"):
         before = ""
     if plan:
-        after = re.sub(r"^(?:要去|去|在)", "", after)
+        after = re.sub(r"^(?:要去|前往|去|在)", "", after)
     event = before + after
     if not event or (plan and re.search(r"已经|已完成|去了|过了|结束了", event)):
         return None
     return (day, event, plan)
+
+
+def _short_sport(text):
+    match = re.fullmatch(r"喜欢[打踢]([\u4e00-\u9fff]{1,5}球)", text)
+    return "喜欢" + match[1] if match else None
+
+
+def _restates(source, candidate):
+    """仅识别有明确依据的等价表达或省略，成功时仍写原句的动作和数量。"""
+    if source[0] is not None or candidate is None or candidate[0] is not None:
+        return False
+    pet = re.fullmatch(r"(家里|家中|家)?(?:饲养|养)了([一二三四五六七八九十两0-9]+只[\u4e00-\u9fff]{1,6})", source[1])
+    if pet:
+        return any(candidate[1] == (pet[1] or "") + verb + pet[2] for verb in ("养了", "饲养了", "有"))
+    return candidate[1] == _short_sport(source[1])
 
 
 def _correction(text, prior, at):
@@ -107,7 +122,10 @@ def _preference(value):
 
 def _opposite(previous, current):
     a,b = _preference(previous), _preference(current)
-    return a and b and a[0]==b[0] and a[1]!=b[1]
+    if not a or not b or a[1] == b[1]:
+        return False
+    left, right = "".join(a[0]), "".join(b[0])
+    return left == right or _short_sport(left) == right or _short_sport(right) == left
 
 
 def _facts(material):
@@ -252,14 +270,22 @@ def screen(uid, material, output):
             records.append(dict(origin="unknown", reason="invalid", sources=[]))
             continue
         doc = build_doc_id("user",key,uid)
-        fingerprint = digest(_clean(value))
-        record = dict(doc_id=doc, fact=fingerprint, origin="unknown", sources=[])
-        matches = [(atom, items) for atom,items in claims.items()
-                   if _atom(value,items[-1].accepted_at) == atom]
+        exact, alternatives = [], []
+        for atom, items in claims.items():
+            candidate = _atom(value, items[-1].accepted_at)
+            if atom == candidate:
+                exact.append((atom, items))
+            elif _restates(atom, candidate):
+                alternatives.append((atom, items))
+        matches = exact or alternatives
         if len(matches) != 1:
-            records.append(dict(record, reason="unproven"))
+            records.append(dict(doc_id=doc, fact=digest(_clean(value)), origin="unknown",
+                                sources=[], reason="unproven"))
             continue
         atom, items = matches[0]
+        if not exact:
+            value = "用户" + atom[1]
+        fingerprint = digest(_clean(value))
         context = frozenset(i.message_id for i in items if i in material.antecedents)
         independent = any(i.message_id in current and any(_atom(part, i.accepted_at) == atom
                           for part in statements(i.body)) for i in items)

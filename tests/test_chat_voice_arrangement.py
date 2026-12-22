@@ -105,7 +105,7 @@ async def test_unknown_or_conflicting_style_drops_style_only(prefix,style):
     ("周三不去","周三去"),("我试试看","我保证"),("不，去","去"),("不，去","不去")])
 @pytest.mark.parametrize("path",["text","voice"])
 async def test_semantic_change_keeps_original_only(path,source,changed):
-    choice = await reviewed(setup(source,path=path),
+    choice = await reviewed(setup(source,path=path,context=plan("你好",voice_consistency=True)),
         packed(voice(changed)) if path=="voice" else json.dumps([text(changed)]))
     assert choice.source=="original" and choice.items[0].content==source
 

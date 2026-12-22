@@ -307,14 +307,40 @@ def save_permission(attempt, checked, request, targets, permission, *, listening
 
 # 仅在完整的本人指令可独立核对时纠正或补充模型意愿。不能用某个词创建持续收听动作。
 _SENTENCE = re.compile(r"[^，。！？、；,\n!?]+")
+# 只接受完整的本人听声请求，不把“用语音说某句”扩大成整轮授权。
+_VOICE_REPLY = re.compile(
+    r"(?:所以|主要是|那就|还是|这次|这条|这轮|本轮|现在)?"
+    r"(?:我想听你(?:说话|的声音)|"
+    r"(?:我(?:想听|希望|想让))?(?:请|麻烦)?你?(?:再)?"
+    r"(?:用语音(?:回(?:复)?|回答)我?(?:的?消息)?|(?:给我)?发(?:几条|几段)?语音(?:给我)?))"
+    r"(?:吧|呗|呀|嘛|啊)?"
+)
+_TEXT_TOPIC = re.compile(r"(?:文字|打字)(?:吧|呢|嘛|啊)?")
+_TEXT_COMMENT = re.compile(
+    r"[，,、]\s*(?:它|感觉|其实|还是|总是?|就|也)?"
+    r"(?:给不了|表达不出|传达不了|感受不到|没法表达|不够亲切|太生硬|没有.{0,10}感)"
+)
 _DIRECTIVES = (
     ("voice_only", re.compile(r"(?:这[次条轮]|本轮)?(?:我)?(?:请|就)?只(?:想|能)?(?:给我)?(?:发|用|要|收|听)(?:你[的发])?(?:一条)?语音(?:给我|回复|回答|吧|说声.+|且.+)?")),
-    ("text_only", re.compile(r"(?:(?:算了|还是|改成|改为|这[次条轮]|本轮|现在|你|请|就|只|用|给我|我想)+)?(?:打字|文字|发文字|回文字|发文本)(?:告诉我|回答|回复|回我|吧|就好|就行|了|说)?")),
+    ("text_only", re.compile(r"(?:但是?|不过)?(?:(?:算了|还是|改成|改为|这[次条轮]|本轮|现在|你|请|就|只|用|给我|我想)+)?(?:打字|文字|发文字|回文字|发文本)(?:告诉我|回答|回复|回我|吧|就好|就行|了|说)?")),
+    ("text_only", re.compile(r"(?:我)?不想听(?:你(?:用|发))?语音(?:回(?:复)?我?(?:消息)?)?")),
     ("text_only", re.compile(r"(?:这[次条轮]|本轮)?(?:请)?(?:不要|别|不用)(?:再)?(?:发|回|用)语音(?:了|吧)?")),
+    ("prefer_voice", _VOICE_REPLY),
     ("prefer_voice", re.compile(r"(?:这[条次轮]|还是|现在|改成|我|请|给我|你|想|听听|听你|发|来|用|一|条|个|段)+(?:语音|你的声音)(?:吧|嘛|呀|回复|回答|说.+|鼓励.+|读.+)?")),
 )
 _MUST_TEXT = re.compile(r"(?:必须|要|给|发|提供|可复制|可点击|可点).{0,12}(?:链接|网址|代码|表格)")
 _REPORT = re.compile(r"^(?:他|她|朋友|同事|对方|有人|你)(?:让|叫|要求|说)|^(?:如果|假如|昨天|我昨天)")
+
+
+def requests_spoken_reply(plan, request):
+    """只由本组最后核实的原话判断整轮意愿，模型偏好和语音输入本身都不足以推断。"""
+    if not request.independent or request.voice_request not in EXPLICIT or len(request.refs)!=1:
+        return False
+    mid, start, end = request.refs[0]
+    for m in plan.turn.inputs:
+        if m.id==mid and m.origin and m.origin.evidence(m.body,start,end)[0] is not None:
+            return bool(_VOICE_REPLY.fullmatch(m.body[start:end].strip()))
+    return False
 
 
 def verify_requirement(plan, checked):
@@ -357,6 +383,9 @@ def verify_requirement(plan, checked):
             if any(c in text for c in '「」『』“”"‘’'):
                 continue
             if m.origin.reason=="verified" and m.origin.evidence(m.body,*part.span())[0] is None:
+                continue
+            # 口语转写的逗号可能隔开话题和评价，例如“文字吧，表达不出语气”。
+            if _TEXT_TOPIC.fullmatch(text) and _TEXT_COMMENT.match(m.body,part.end()):
                 continue
             required |= bool(_MUST_TEXT.search(text))
             for kind, pattern in _DIRECTIVES:

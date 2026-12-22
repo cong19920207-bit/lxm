@@ -101,6 +101,8 @@ async def chat_version(db, generation):
         value, version = await published_version(db)
         templates = await governance.bundle(db)
         reference = {'version': version, 'environment_model': config.get_volc_model(),
+                     'fact_check_enabled':templates['fact_check_enabled'],
+                     'voice_consistency_enabled':templates['voice_consistency_enabled'],
                      'templates':templates['versions']}
         generation.memory_router_trace = {**trace, 'step5_at_claim': reference}
     else:
@@ -111,6 +113,8 @@ async def chat_version(db, generation):
         value = saved.config_value if saved is not None else None
         try:
             templates = await governance.bundle(db,reference.get("templates",{}))
+            templates['fact_check_enabled'] = reference.get('fact_check_enabled') is True
+            templates['voice_consistency_enabled'] = reference.get('voice_consistency_enabled') is True
         except governance.Invalid as exc:
             raise InvalidReplyConfig(str(exc)) from exc
     fields = unpack(value)

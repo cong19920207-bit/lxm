@@ -33,7 +33,7 @@ async def test_ordinary_generation_commits_happy_speech_once_and_gives_step6_ori
     main=AsyncMock(return_value=inspect_reply(response(*SOURCES,voice_request="auto")))
     monkeypatch.setattr(pipe,"call_main_model",main)
     monkeypatch.setattr(chat,"check_content",AsyncMock(return_value={"is_safe":True}))
-    writer,post = AsyncMock(),AsyncMock()
+    writer,post = AsyncMock(return_value={"counts": {}, "items": []}),AsyncMock()
     monkeypatch.setattr(chat,"execute_step6",writer)
     monkeypatch.setattr(chat,"_post_bundle_success_tasks",post)
     p=Provider(1900)

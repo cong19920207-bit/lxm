@@ -141,8 +141,9 @@ async def _prepare_main_prompt(handle, context, trace):
     client = GuardedModelClient(environment.get_volc_endpoint(), config.reply_model, credential,
                                 thinking=settings.thinking_enabled, reasoning_effort=settings.reasoning_effort,
                                 web_search_enabled=settings.web_search_enabled)
-    reply_deadline = min(deadline - config.profiles["timeouts_ms"]["commit_prepare_reserve"] / 1000,
-                         time.monotonic() + config.profiles["timeouts_ms"]["reply_call"] / 1000)
+    timeouts = config.profiles["timeouts_ms"]
+    reply_deadline = min(deadline - timeouts["commit_prepare_reserve"] / 1000,
+                         time.monotonic() + timeouts.get("step5_reply_call", timeouts["reply_call"]) / 1000)
     return prepared, guard, client, reply_deadline
 
 

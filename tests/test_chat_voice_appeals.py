@@ -1,5 +1,6 @@
 """M11 申诉复核。确认有一份记录不等于确认其载体、已随信附上或已受处罚。"""
 from datetime import datetime
+from functools import partial
 import json
 
 import pytest
@@ -7,9 +8,10 @@ import pytest
 from backend.services.chat_completed_history import HistoryMessage
 from backend.services.chat_voice_instructions import reply_guidance
 from tests.test_chat_voice_arrangement import reviewed, setup, text
-from tests.test_chat_voice_reply import plan
+from tests.test_chat_voice_reply import plan as make_plan
 
 
+plan = partial(make_plan, fact_check=True)
 FACTS = "因迟交读书笔记被批评。截止是周三下午三点，我周三下午两点就提交了，有提交记录。"
 REQUEST = "帮我写一份申诉。"
 CORRECT = "请复核迟交批评。截止是周三下午三点，我周三下午两点已提交读书笔记。请核对提交记录。"
