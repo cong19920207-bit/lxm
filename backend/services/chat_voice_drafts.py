@@ -1,6 +1,7 @@
 """一次性上传与本人草稿。票据、转写、识别线索和对象定位不进入客户端状态。"""
 import asyncio
 from backend.services import chat_voice_usage as meter
+from backend.services import chat_voice_ffmpeg
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -248,7 +249,7 @@ class Recording:
 
 
 def transcode(pcm):
-    result = subprocess.run([os.getenv("CHAT_VOICE_FFMPEG","ffmpeg"), "-nostdin","-loglevel","error",
+    result = chat_voice_ffmpeg.run([os.getenv("CHAT_VOICE_FFMPEG","ffmpeg"), "-nostdin","-loglevel","error",
         "-protocol_whitelist","pipe","-f","s16le","-ar","16000","-ac","1","-i","pipe:0",
         "-ac","1","-map_metadata","-1","-f","mp3","pipe:1"], input=pcm,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,check=True)

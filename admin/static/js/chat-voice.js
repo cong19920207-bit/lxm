@@ -25,11 +25,12 @@
   function cell(t, side, c) {
     const id = t+'-'+side, value = c.terminals[t][side], active = data.current.terminals[t][side];
     const missing = data.readiness[t][side], label=terminals[t]+sides[side];
+    const manual = data.manual_active?.includes(id);
     const status = `<div class="scope-status">
       <span class="${active.mode!=='off'&&!missing.length?'ok':''}">当前${active.mode==='off'?'已关闭':' '+esc(pretty(active))}</span>
       ${missing.length?`<details class="scope-check">
-        <summary aria-label="${label}缺少 ${missing.length} 项，查看详情">${active.mode==='off'?'':'不可用，'}缺 ${missing.length} 项</summary>
-        <div>不可用，缺少${esc(missing.join('、'))}。</div></details>`:''}
+        <summary aria-label="${label}缺少 ${missing.length} 项，查看详情">${manual?'人工放行，':active.mode==='off'?'':'不可用，'}缺 ${missing.length} 项</summary>
+        <div>${manual?'已放行，仍缺少':'不可用，缺少'}${esc(missing.join('、'))}。</div></details>`:''}
     </div>`;
     return `<td data-side="${sides[side]}">${data.writer?`
       <select id="${id}" aria-label="${label}" data-scope>${options(modes,value.mode)}</select>
@@ -67,6 +68,12 @@
         <input id="confirm" placeholder="输入 CONFIRM" autocomplete="off" ${data.tested?'':'disabled'}>
         <button class="btn btn-primary" id="publish" ${data.tested?'':'disabled'}>发布新版本</button>
       </div>
+      ${data.manual_available?`<div class="cv-restore">
+        <h3>本次人工放行</h3>
+        <p class="warn">三端验收未完成。仅限 V1 草稿 R1，向桌面 Chrome、iPhone Safari 和安卓 Chrome 的全部合格账号开放录音和标准语音回复。微信关闭。操作将记入审计。</p>
+        <label class="cv-field">人工放行确认<input id="manual-confirm" placeholder="输入 RELEASE V2" autocomplete="off"></label>
+        <button class="btn btn-primary" id="manual-publish">人工放行并发布 V2</button>
+      </div>`:''}
       ${data.history.length?`<div class="cv-restore">
         <h3>单侧回滚</h3>
         <div class="cv-pair"><select id="direction" aria-label="回滚方向">${options(sides)}</select>
@@ -192,6 +199,9 @@
       const devices = win.terminals.map(t => terminals[t]).join('、');
       preview = `<p class="cv-preview"><b>生产限时验收</b>仅${esc(who)}可在${esc(devices)}测试录音和 Standard 回复，截止北京时间 ${esc(until)}。发布新版本会结束验收。下方显示正式开放范围。</p>`;
     }
+    if (data.manual_active?.length) {
+      preview = '<p class="cv-preview"><b>人工放行中</b>下表标注的方向尚未完成分端验收。关闭对应范围并发布即可撤回，已撤回的范围须验收后才能重开。</p>';
+    }
     $('config').innerHTML = `${preview}<div class="cv-layout">
       <div class="cv-settings">
         ${data.writer?'<button id="jump-release" aria-controls="cv-release">前往草稿与发布 ↓</button>':''}
@@ -213,6 +223,13 @@
     $('save').onclick = () => mutate('draft', {config:form()});
     $('test').onclick = () => mutate('test');
     $('publish').onclick = () => mutate('publish',{confirm:$('confirm').value});
+    if ($('manual-publish')) $('manual-publish').onclick = () => {
+      if ($('reason').value !== '范围调整') return message('请选择操作事由「范围调整」。',true);
+      if ($('manual-confirm').value !== 'RELEASE V2') return message('请输入 RELEASE V2。',true);
+      if (confirm('分端验收尚未完成。确认向三端全部合格账号开放录音与标准语音回复？')) {
+        mutate('manual-publish',{confirm:$('manual-confirm').value});
+      }
+    };
     if ($('rollback')) $('rollback').onclick = () => {
       if (confirm('用选定版本的单侧配置替换当前草稿？')) mutate('rollback',{direction:$('direction').value,target_version:Number($('target').value)});
     };
@@ -228,7 +245,7 @@
     return c;
   }
   $('config').oninput = e => {
-    if (['reason','target','direction','confirm'].includes(e.target.id)) return;
+    if (['reason','target','direction','confirm','manual-confirm'].includes(e.target.id)) return;
     if (e.target.hasAttribute('data-scope')) $(e.target.id+'-ids').hidden=e.target.value!=='accounts';
     if (dirty) return;
     dirty=true;
@@ -236,6 +253,7 @@
     $('save').className='btn btn-primary';
     $('test').className='btn btn-default';
     $('test').disabled=$('confirm').disabled=$('publish').disabled=true;
+    if ($('manual-publish')) $('manual-publish').disabled=true;
     $('confirm').value='';
     $('test-state').className='warn';
     $('test-state').textContent='有未保存修改，请先保存草稿。';
@@ -255,14 +273,14 @@
     }
   }
   async function mutate(action,extra={}) {
-    if (busy || (dirty && ['publish','test'].includes(action))) return;
+    if (busy || (dirty && ['publish','manual-publish','test'].includes(action))) return;
     busy=true;
     $('config').inert=true;
     try {
       const reason=action==='rollback'?'恢复历史配置':$('reason').value;
       const r=await adminRequest('POST',api+'config/'+action,{version:data.version,revision:data.revision,reason,...extra},false,{returnErrorResponse:true});
       if (!r || r.code) return message(r?.message || '未确认操作结果，请重新读取。',true);
-      await reload(({draft:'草稿已保存，生效版未变。',rollback:'已恢复为草稿，请核对差异并测试。',test:r.data.passed?'该修订通过测试。':'验证未通过，详见发布前核对。',publish:'新版本已发布。'})[action]);
+      await reload(({draft:'草稿已保存，生效版未变。',rollback:'已恢复为草稿，请核对差异并测试。',test:r.data.passed?'该修订通过测试。':'验证未通过，详见发布前核对。',publish:'新版本已发布。','manual-publish':'已人工放行并发布 V2，分端验收仍待完成。'})[action]);
       if ($('reason')) $('reason').value=reason;
     } finally { busy=false; $('config').inert=false; }
   }

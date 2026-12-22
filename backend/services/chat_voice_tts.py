@@ -14,6 +14,7 @@ import wave
 import httpx
 
 from backend.config import get_chat_voice_credentials
+from backend.services import chat_voice_ffmpeg
 from backend.services.chat_voice_capabilities import (
     Capabilities, EXPRESSIVE, STANDARD, TTS_RESOURCE, Resource, VoiceSnapshot, resource_identity,
 )
@@ -68,7 +69,7 @@ def inspect_mp3(data: bytes, *, sample_rate: int = 24000) -> tuple[str, int | No
     if not data:
         return "incomplete_audio", None
     try:
-        proc = subprocess.run(
+        proc = chat_voice_ffmpeg.run(
             [os.getenv("CHAT_VOICE_FFMPEG", "ffmpeg"), "-nostdin", "-loglevel", "error", "-xerror",
              "-protocol_whitelist", "pipe", "-f", "mp3", "-i", "pipe:0", "-vn", "-ac", "1",
              "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"],

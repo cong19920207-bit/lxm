@@ -14,6 +14,7 @@ from backend.constants import (
     ADMIN_ERR_VOICE_CONFIG_CONFLICT, ADMIN_ERR_VOICE_CONFIG_INVALID,
 )
 from backend.models import AdminConfig, User
+from backend.services import chat_voice_manual_release as manual
 from backend.services.chat_client_timing import CLIENT_TIMING
 from backend.services.chat_voice_capabilities import (
     CONFIG_KEY, EXPRESSIVE, MAPPING_VERSION, STANDARD, ChatVoiceConfig, Published, Terminal,
@@ -171,6 +172,9 @@ async def evidence_set(db, pub, lock=False):
     a, b = service_key(pub, "recording"), service_key(pub, "reply")
     devices = {t:device_key(pub.config.environment,t) for t in TERMINALS}
     keys = [key for key in (a, b, *devices.values()) if key]
+    production = pub.config.environment == "production"
+    if production and pub.version >= 2:
+        keys.append(manual.KEY)
     stmt = select(AdminConfig).where(AdminConfig.config_key.in_(keys), AdminConfig.is_draft.is_(False))
     rows = (await db.scalars(stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt)).all()
     data = {r.config_key:r for r in rows}
@@ -180,12 +184,17 @@ async def evidence_set(db, pub, lock=False):
     styles = tts.get("styles")
     verified = frozenset(k for k,v in styles.items() if v is True) if isinstance(styles,dict) else frozenset()
     prompt = await prompt_revision(db,lock) if tts.get("standard") is True else None
-    results = {}
+    results, pins = {}, {}
     for terminal, key in devices.items():
         device = proof_value(data.get(key))
         scope = pub.config.terminals.get(terminal,TerminalScope())
-        recording = accepted(device,"recording",binding(terminal,"recording",data.get(a),None),scope.recording)
-        reply = accepted(device,"reply",binding(terminal,"reply",data.get(b),prompt),scope.reply)
+        rec_key = binding(terminal, "recording", data.get(a), None)
+        out_key = binding(terminal, "reply", data.get(b), prompt)
+        recording = accepted(device, "recording", rec_key, scope.recording)
+        reply = accepted(device, "reply", out_key, scope.reply)
+        if production and terminal in ACCEPTANCE_TERMINALS:
+            for side, identity in (("recording", rec_key), ("reply", out_key)):
+                pins[f"terminals.{terminal}.{side}"] = identity and digest([identity, device.get(side)])
         # 未验收的端仍可展示服务试音结果，运行时还须该端通过并逐项核对。
         eligible = reviewed_styles(device["reply"], tts, verified) if reply else verified
         results[terminal] = Verification(
@@ -197,6 +206,9 @@ async def evidence_set(db, pub, lock=False):
         )
     versions = {name:[k, data[k].version if k in data else 0]
                 for name,k in {"recording":a,"reply":b,**devices}.items()}
+    if production:
+        versions["manual_bindings"] = pins
+        manual.apply(pub, results, pins, proof_value(data.get(manual.KEY)))
     return results, versions
 
 
@@ -311,14 +323,14 @@ def eligible_styles(config, checks):
     return frozenset().union(*verified) if not enabled else frozenset.intersection(*verified)
 
 
-async def inspect_draft(db, s, lock=False):
+async def inspect_draft(db, s, lock=False, evidence=None):
     old, new = values(s.live.config), values(s.draft)
     pub = s.candidate
     diff, missing, dependencies = {}, [], {}
     for key in ("asr_resource", "tts_resource", "asr_ref", "tts_ref", "enhancements"):
         if old[key] != new[key]:
             diff[key] = [old[key], new[key]]
-    checks, versions = await evidence_set(db, pub, lock)
+    checks, versions = evidence or await evidence_set(db, pub, lock)
     for t in TERMINALS:
         v = checks[t]
         for side in SIDES:
@@ -350,7 +362,7 @@ async def inspect_draft(db, s, lock=False):
     return diff, missing, stamp
 
 
-async def panel(db, writer):
+async def panel(db, writer, *, super_admin=False):
     s = await state(db)
     c, voice = s.live.config, s.live.voice
     switch = await db.scalar(select(AdminConfig.config_value).where(
@@ -387,9 +399,17 @@ async def panel(db, writer):
     if window:
         info["acceptance_window"] = dict(account=window.account if writer else None,
                                          terminals=ACCEPTANCE_TERMINALS, expires_at=window.expires_at)
+    active = [f"{t}-{side}" for t, v in checks.items() for side in SIDES if getattr(v, "manual_" + side)]
+    if active:
+        info["manual_active"] = active
     if writer:
-        diff, missing, stamp = await inspect_draft(db, s)
-        candidate, _ = await evidence_set(db, s.candidate)
+        draft_evidence = await evidence_set(db, s.candidate)
+        diff, missing, stamp = await inspect_draft(db, s, evidence=draft_evidence)
+        candidate, _ = draft_evidence
+        if super_admin:
+            plan = manual.plan(s, diff, missing, draft_evidence, stamp)
+            if plan and plan == s.checked.get("manual"):
+                info["manual_available"] = True
         info.update(revision=s.revision, draft=values(s.draft), missing=missing, diff=diff,
                     eligible_styles=sorted(eligible_styles(s.draft, candidate)),
                     tested=bool(s.revision and not missing and s.checked.get("stamp") == stamp),
@@ -402,7 +422,7 @@ async def change(db, admin, action, body):
     if action in REPLY_CHECKS:
         return await change_reply_check(db, admin, REPLY_CHECKS[action], body)
     extras = {"draft": {"config"}, "rollback": {"direction", "target_version"},
-              "test": set(), "publish": {"confirm"}}
+              "test": set(), "publish": {"confirm"}, "manual-publish": {"confirm"}}
     if action not in extras or not isinstance(body, dict):
         raise Invalid("action", "无效操作")
     unknown = body.keys() - {"version", "revision", "reason"} - extras[action]
@@ -428,14 +448,32 @@ async def change(db, admin, action, body):
         raise Invalid("revision", "请先保存草稿")
     else:
         await valid_accounts(db, s, lock=True)
-    diff, missing, stamp = await inspect_draft(db, s, lock=True)
+    evidence = await evidence_set(db, s.candidate, lock=True)
+    diff, missing, stamp = await inspect_draft(db, s, lock=True, evidence=evidence)
+    plan = None
+    if (action in ("test", "manual-publish") and admin.role == "super_admin"
+            and admin.is_active is True and not getattr(admin, "is_locked", False)
+            and body["reason"] == "范围调整"):
+        plan = manual.plan(s, diff, missing, evidence, stamp)
     if action == "test":
-        await record(db, CHECK, {"stamp": None if missing else stamp}, admin.username)
-    if action == "publish":
-        if body.get("confirm") != "CONFIRM":
+        checked = {"stamp": None if missing else stamp}
+        if plan:
+            checked["manual"] = plan
+        await record(db, CHECK, checked, admin.username)
+    if action in ("publish", "manual-publish"):
+        pins = None
+        if action == "manual-publish":
+            if body.get("confirm") != "RELEASE V2":
+                raise Invalid("confirm", "请输入 RELEASE V2", ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
+            if not plan or plan != s.checked.get("manual"):
+                raise Invalid("revision", "本次人工放行条件不符，请重新核对", ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED)
+            pins = evidence[1]["manual_bindings"]
+            note += " 三端人工放行，分端验收未完成"
+        elif body.get("confirm") != "CONFIRM":
             raise Invalid("confirm", "请输入 CONFIRM", ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
-        if missing or s.checked.get("stamp") != stamp:
+        elif missing or s.checked.get("stamp") != stamp:
             raise Invalid("revision", "草稿或依赖未通过同版验证", ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED)
+        await manual.publish(db, s, admin.username, diff, pins)
         if s.live.version:
             s.history[s.live.version].is_active = False
         row = s.draft_row
@@ -447,4 +485,7 @@ async def change(db, admin, action, body):
                         after_value=encode({"fields": sorted(diff), "missing": missing, "scope": {
                             k: [v["mode"] + "/" + str(len(v["accounts"])) for v in pair]
                             for k, pair in diff.items() if k.startswith("terminals.")}}))
-    return {"missing": missing, "diff": diff, "revision": s.revision, "passed": not missing}
+    result = {"missing": missing, "diff": diff, "revision": s.revision, "passed": not missing}
+    if action == "manual-publish":
+        result["manual_published"] = True
+    return result

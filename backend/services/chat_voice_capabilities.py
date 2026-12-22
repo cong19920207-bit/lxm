@@ -222,6 +222,8 @@ class Verification:
     expressive_model: str | None = None
     mapping_version: str | None = None
     styles: frozenset[str] = frozenset()
+    manual_recording: bool = False
+    manual_reply: bool = False
 
 
 ACCEPTANCE_TERMINALS = ("desktop_chrome", "iphone_safari", "android_chrome")
@@ -331,19 +333,20 @@ def decide(published: Published, context: ChatContext, verified: Verification) -
         (scope.recording.allows(ctx.user_id), "recording_closed"),
         (ctx.can_record, "capture_unavailable"), (ctx.notice_accepted, "notice_required"),
         (ctx.mic_authorized, "microphone_required"),
-        (matches and verified.input_passed, "input_unverified"),
+        (matches and (verified.input_passed or verified.manual_recording), "input_unverified"),
         (verified.private_recording, "private_storage_unavailable"),
         (verified.asr is not None and verified.asr == published.asr, "asr_unverified"),
     ) if ok is not True), None)
     reply = next((reason for ok, reason in (
         (scope.reply.allows(ctx.user_id), "reply_closed"), (ctx.can_play, "playback_unavailable"),
-        (ctx.time_available, "insufficient_time"), (matches and verified.output_passed, "output_unverified"),
+        (ctx.time_available, "insufficient_time"),
+        (matches and (verified.output_passed or verified.manual_reply), "output_unverified"),
         (published.voice is not None and published.voice == verified.voice, "voice_unverified"),
         (verified.tts is not None and verified.tts == published.tts
          and verified.standard_model == STANDARD, "tts_unverified"),
     ) if ok is not True), None)
     styles = frozenset()
-    if not reply and verified.expressive_model == EXPRESSIVE and verified.mapping_version == MAPPING_VERSION:
+    if not reply and verified.output_passed and verified.expressive_model == EXPRESSIVE and verified.mapping_version == MAPPING_VERSION:
         styles = config.enhancements.intersection(verified.styles)
     return Capabilities(published.version, recording, reply, None if reply else published.voice,
                         styles, None if reply else verified.tts)

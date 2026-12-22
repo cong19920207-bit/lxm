@@ -142,6 +142,15 @@ async def register(db, actor, expected, *, report_sha256, scope, checks, styles=
                             service_revision=expected.service_revision,
                             scope=scope.model_dump(mode="json"), checks=sorted(checks), styles=sorted(styles))
     await cfg.record(db,key,device,actor.username)
+    if expected.environment == "production" and expected.config_version >= 2:
+        # 首次正式评审即终止该方向的人工许可，撤销报告也不能恢复旧许可。
+        from backend.services.chat_voice_manual_release import KEY
+        decision = await cfg.read_proof(db, KEY, lock=True)
+        path = f"terminals.{terminal}.{side}"
+        if (decision.get("version") == expected.config_version
+                and isinstance(decision.get("bindings"), dict) and path in decision["bindings"]):
+            del decision["bindings"][path]
+            await cfg.record(db, KEY, decision, actor.username)
     await cfg.log_operation(db,actor,"chat_voice","terminal_review",f"{terminal} {side} {scope.mode}",
                             after_value=cfg.encode(dict(report=report_sha256, checks=sorted(checks),
                                                        count=len(scope.accounts), styles=sorted(styles))))

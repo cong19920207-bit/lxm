@@ -36,7 +36,7 @@ async def payload(request):
 @router.get("/config")
 async def config(admin=gate("summary"), db=Depends(get_db)):
     try:
-        return ApiResponse.ok(await service.panel(db, admin.role in WRITERS))
+        return ApiResponse.ok(await service.panel(db, admin.role in WRITERS, super_admin=admin.role=="super_admin"))
     except service.Invalid as exc:
         return failure(exc)
 

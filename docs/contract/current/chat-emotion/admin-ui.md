@@ -40,6 +40,14 @@
 
 `GET /config` 在授权有效时返回 `acceptance_window`，包括 `terminals`、`expires_at`（Unix 秒）和 `account`（只读角色为 null）。试用不更改正式范围、分端验收或发布校验结果。后台草稿不能创建、续期或扩大此授权。
 
+### 生产 V2 一次性人工放行
+
+仅限生产 V1 的 R1 草稿、账号 1 验收窗口有效期间、通话音色 V5、两项凭据均为 `doubao_s2s`，且六个变化恰好为桌面 Chrome、iPhone Safari、安卓 Chrome 的发送和回复从关闭改为全部合格账号。微信与增强均关闭。仍须当前识别实测、同音色 Standard 基线、私有存储和回放密钥。录音授权、禁听、时限、私有对象逐条核验照常执行。
+
+超管以「范围调整」测试草稿后，正式验收缺项仍在，`passed` 和 `tested` 仍为 false。符合上述条件时，超管可见 `manual_available`，输入 `RELEASE V2` 并二次确认，调用 `POST /config/manual-publish`，传原版本、修订、事由和 `confirm`。锁内重新校验草稿、依赖和待验收项。返回 `manual_published=true`，审计保留缺项，无分端报告写入。普通发布条件不变。
+
+生效后 `manual_active` 列出仍按人工许可运行的「终端-方向」。配置收窄或单侧回滚发布后，已关闭的方向不再保留许可。提交正式评审或撤回报告也会结束该方向的人工许可。已失效的许可不能通过恢复历史范围重开。
+
 <a id="voice-trials"></a>
 ## 服务测试与对比试听
 

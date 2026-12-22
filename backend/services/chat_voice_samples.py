@@ -17,6 +17,7 @@ from sqlalchemy import select
 from backend.config import get_chat_voice_credentials
 from backend.constants.realtime_voice_config import VOICE_CALL_CONFIG_KEY
 from backend.models import AdminConfig
+from backend.services import chat_voice_ffmpeg
 from backend.services.chat_voice_asr import End, StreamingASR
 from backend.services.chat_voice_tts import ChatTTS, DIRECTIONS
 from backend.services.realtime_voice_provider_service import VoiceProviderAdapter
@@ -127,7 +128,7 @@ async def generate(sample, target, snapshot, voice, resource):
 def listening_wav(target, data):
     """统一单声道 24 kHz，保留音量、时长与停顿。去掉编码器标签。"""
     if target != "call":
-        data = subprocess.run(
+        data = chat_voice_ffmpeg.run(
             [os.getenv("CHAT_VOICE_FFMPEG","ffmpeg"), "-nostdin", "-loglevel", "error", "-xerror",
              "-protocol_whitelist", "pipe", "-f", "mp3", "-i", "pipe:0", "-vn", "-ac", "1",
              "-ar", "24000", "-f", "s16le", "pipe:1"],
