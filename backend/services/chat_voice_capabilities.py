@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 import re
+from time import time
 from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -223,6 +224,39 @@ class Verification:
     styles: frozenset[str] = frozenset()
 
 
+ACCEPTANCE_TERMINALS = ("desktop_chrome", "iphone_safari", "android_chrome")
+
+
+@dataclass(frozen=True)
+class AcceptanceWindow:
+    account: int
+    expires_at: int
+
+
+def acceptance_window(pub: Published, verified: Verification) -> AcceptanceWindow | None:
+    """生产单人验收只读部署授权及服务实测，不改正式范围和分端记录。"""
+    raw = os.getenv("CHAT_VOICE_ACCEPTANCE_WINDOW", "")
+    if not raw:
+        return None
+    match = re.fullmatch(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9}):([1-9][0-9]{0,9}):([1-9][0-9]{9})", raw)
+    if not match:
+        return None
+    account, version, voice_version, start = map(int, match.groups())
+    end = start + 86400
+    if (account > 2147483647 or not start <= time() < end
+            or os.getenv("CHAT_VOICE_ENV") != "production" or pub.config.environment != "production"
+            or verified.environment != "production" or verified.terminal not in ACCEPTANCE_TERMINALS
+            or os.getenv("VOICE_ALLOW_INSECURE_LOCAL") == "1" or pub.preview_scope is not None
+            or os.getenv("CHAT_VOICE_LOCAL_PREVIEW_USER_ID") or os.getenv("CHAT_VOICE_LOCAL_PREVIEW_ALL") == "1"
+            or len(os.getenv("CHAT_VOICE_PLAYBACK_SECRET", "").encode()) < 32
+            or pub.version != version or not pub.voice or pub.voice.config_version != voice_version
+            or any(s.recording.mode != "off" or s.reply.mode != "off" for s in pub.config.terminals.values())
+            or not verified.asr or verified.asr != pub.asr or not verified.tts or verified.tts != pub.tts
+            or verified.voice != pub.voice or verified.standard_model != STANDARD):
+        return None
+    return AcceptanceWindow(account, end)
+
+
 @dataclass(frozen=True)
 class ChatContext:
     user_id: int | None
@@ -253,6 +287,20 @@ class Capabilities:
         return self.reply_reason is None
 
 
+def _preview_capabilities(published: Published, ctx: ChatContext) -> Capabilities:
+    asr, tts = published.asr, published.tts
+    recording = next((reason for ok, reason in (
+        (ctx.can_record, "capture_unavailable"), (ctx.notice_accepted, "notice_required"),
+        (ctx.mic_authorized, "microphone_required"), (asr is not None, "asr_unverified"),
+    ) if ok is not True), None)
+    reply = next((reason for ok, reason in (
+        (ctx.can_play, "playback_unavailable"), (ctx.time_available, "insufficient_time"),
+        (published.voice is not None and tts is not None, "tts_unverified"),
+    ) if ok is not True), None)
+    return Capabilities(published.version, recording, reply, published.voice if not reply else None,
+                        tts=tts if not reply else None)
+
+
 def decide(published: Published, context: ChatContext, verified: Verification) -> Capabilities:
     """合成前复查时仍须保留本轮原快照，不能因新发布而升级或替换。"""
     config, ctx = published.config, context
@@ -269,18 +317,16 @@ def decide(published: Published, context: ChatContext, verified: Verification) -
                 or config.environment != "local" or published.version != 0
                 or ctx.terminal not in get_args(Terminal)):
             return Capabilities(published.version, "recording_closed", "reply_closed")
-        asr, tts = published.asr, published.tts
-        recording = next((reason for ok, reason in (
-            (ctx.can_record, "capture_unavailable"), (ctx.notice_accepted, "notice_required"),
-            (ctx.mic_authorized, "microphone_required"), (asr is not None, "asr_unverified"),
-        ) if ok is not True), None)
-        reply = next((reason for ok, reason in (
-            (ctx.can_play, "playback_unavailable"), (ctx.time_available, "insufficient_time"),
-            (published.voice is not None and tts is not None, "tts_unverified"),
-        ) if ok is not True), None)
-        return Capabilities(0, recording, reply, published.voice if not reply else None,
-                            tts=tts if not reply else None)
+        return _preview_capabilities(published, ctx)
     matches = verified.environment == config.environment and verified.terminal == ctx.terminal
+    window = acceptance_window(published, verified) if matches else None
+    if window and window.account == ctx.user_id:
+        from backend.services.chat_voice_storage import StorageError, VoiceStorage
+        try:
+            VoiceStorage.configured(config.environment)
+        except StorageError:
+            return Capabilities(published.version, "private_storage_unavailable", "playback_unavailable")
+        return _preview_capabilities(published, ctx)
     recording = next((reason for ok, reason in (
         (scope.recording.allows(ctx.user_id), "recording_closed"),
         (ctx.can_record, "capture_unavailable"), (ctx.notice_accepted, "notice_required"),

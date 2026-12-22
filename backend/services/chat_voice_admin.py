@@ -17,7 +17,7 @@ from backend.models import AdminConfig, User
 from backend.services.chat_client_timing import CLIENT_TIMING
 from backend.services.chat_voice_capabilities import (
     CONFIG_KEY, EXPRESSIVE, MAPPING_VERSION, STANDARD, ChatVoiceConfig, Published, Terminal,
-    TerminalScope, Verification, read_published_voice, runtime_view,
+    ACCEPTANCE_TERMINALS, TerminalScope, Verification, acceptance_window, read_published_voice, runtime_view,
 )
 from backend.services.step5_5_service import STEP5_5_SWITCH_CONFIG_KEY, _is_switch_on
 from backend.utils.admin_auth import log_operation
@@ -383,6 +383,10 @@ async def panel(db, writer):
     if trial:
         info["local_preview"] = {"all": True} if trial.mode == "all" else {
             "account": trial.accounts[0] if writer else None}
+    window = acceptance_window(s.live, evidence)
+    if window:
+        info["acceptance_window"] = dict(account=window.account if writer else None,
+                                         terminals=ACCEPTANCE_TERMINALS, expires_at=window.expires_at)
     if writer:
         diff, missing, stamp = await inspect_draft(db, s)
         candidate, _ = await evidence_set(db, s.candidate)

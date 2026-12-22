@@ -4,6 +4,7 @@
 import asyncio
 import json
 import logging
+import os
 import uuid
 from datetime import datetime
 from typing import Any
@@ -701,12 +702,15 @@ async def abandon_send(request: Request, response: Response, request_id: str,
 
 
 def _playback(req, request):
+    from backend.services.chat_voice_capabilities import browser_terminal
     if req.voice_capability:
-        from backend.services.chat_voice_capabilities import browser_terminal
         terminal = browser_terminal(request.headers.get("user-agent", ""))
         if terminal:
             return {"playback": {"terminal": terminal, "can_play": req.voice_capability.can_play}}
     if req.voice_client:
+        if (os.getenv("CHAT_VOICE_ENV") == "production"
+                and req.voice_client.terminal != browser_terminal(request.headers.get("user-agent", ""))):
+            return {}
         return {"playback": req.voice_client.model_dump()}
     return {}
 

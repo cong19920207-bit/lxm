@@ -16,6 +16,8 @@
 <a id="voice-drafts"></a>
 #### 查询能力与录音草稿
 
+生产环境按请求的 User-Agent 核实终端。录音草稿的 `terminal` 不一致时拒绝创建，旧版 `voice_client.terminal` 不一致时不授予语音播放能力。正式开放前仅[生产单账号限时验收](admin-ui.md#voice-config)可供指定账号在支持的三端试用，不扩展正式账号范围。
+
 | 方法与路径 | 输入、响应及约束 |
 |---|---|
 | `GET /voice/capabilities` | 返回 `version=1, config_version, terminal, can_record, can_reply` 和 `protocol=chat.voice.v1, format=pcm_s16le, rate=16000, channels=1, min_seconds=1, max_seconds=60`。按 User-Agent 识别终端，结合[实际配置、账号和验收凭据](admin-ui.md#voice-config)核对播放服务。未知终端两项均关闭。设备能力、知情和授权在录音时再查。 |

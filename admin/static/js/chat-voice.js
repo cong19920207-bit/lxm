@@ -185,6 +185,13 @@
         (data.local_preview.account ? '账号 ID ' + data.local_preview.account : '指定测试账号');
       preview = `<p class="cv-preview"><b>本机试用</b>已向${esc(who)}开放，回复使用 Standard。下方显示正式开放范围。</p>`;
     }
+    if (data.acceptance_window) {
+      const win = data.acceptance_window;
+      const who = win.account ? '账号 ID ' + win.account : '指定测试账号';
+      const until = new Date(win.expires_at * 1000).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai', hour12:false});
+      const devices = win.terminals.map(t => terminals[t]).join('、');
+      preview = `<p class="cv-preview"><b>生产限时验收</b>仅${esc(who)}可在${esc(devices)}测试录音和 Standard 回复，截止北京时间 ${esc(until)}。发布新版本会结束验收。下方显示正式开放范围。</p>`;
+    }
     $('config').innerHTML = `${preview}<div class="cv-layout">
       <div class="cv-settings">
         ${data.writer?'<button id="jump-release" aria-controls="cv-release">前往草稿与发布 ↓</button>':''}

@@ -3,13 +3,13 @@ import os
 import re
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.database import async_session_maker, get_db
 from backend.schemas.common import ApiResponse
 from backend.services import chat_voice_drafts as drafts
-from backend.services.chat_voice_capabilities import Terminal
+from backend.services.chat_voice_capabilities import Terminal, browser_terminal
 from backend.services.realtime_voice_gateway_service import check_socket_origin
 from backend.services.realtime_voice_ticket_service import TicketError
 from backend.utils.auth_middleware import get_current_user
@@ -28,8 +28,11 @@ class Begin(BaseModel):
 
 
 @router.post("")
-async def create_draft(body: Begin, response: Response, user_id: int=Depends(get_current_user), db=Depends(get_db)):
+async def create_draft(body: Begin, request: Request, response: Response, user_id: int=Depends(get_current_user), db=Depends(get_db)):
     response.headers["Cache-Control"]="private, no-store"
+    if (os.getenv("CHAT_VOICE_ENV") == "production"
+            and browser_terminal(request.headers.get("user-agent", "")) != body.terminal):
+        return ApiResponse.fail(10110,"当前无法录音")
     try:
         return ApiResponse.ok(await drafts.create(db,user_id,body,sessions=async_session_maker))
     except drafts.DraftError as exc:
