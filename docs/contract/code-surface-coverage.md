@@ -3,8 +3,9 @@
 - 文档 ID：`contract-code-surface-coverage`
 - 权威状态：`canonical`
 - 功能范围：`routing`
-- 来源：当前代码路由装饰器、ORM模型、管理/H5页面与scheduler注册；2026-09-29原覆盖；2026-10-13仅补齐M3–M8实际新增与受影响位置；2026-10-16补齐代理自动发现与连接诊断登记；2026-10-19补齐BGM STEP-002～007的12条管理路由（5读/7写）与1条匿名目录路由、5模型与1管理页；2026-11-07补齐养宠Open的10条路由。2026-12-02补齐朋友圈配图的5条管理路由、6张表、5个页面及恢复任务。2026-12-03 新增请求预览、独立调试、仅重试生图、重跑配图全流程四条路由及生图请求配置页。
-- 已登记 HTTP 路由 459，模型 132，后台页面 55，H5 页面 10，调度 31；业务首连/重连及诊断共3条语音WebSocket，分别在[语音连接](current/realtime-voice/api.md#websocket)与[连接诊断](current/realtime-voice/api.md#master-quota)定义，不计入HTTP路由。
+- 来源：当前代码路由装饰器、ORM模型、管理/H5页面与scheduler注册；2026-09-29原覆盖；2026-10-13仅补齐M3–M8实际新增与受影响位置；2026-10-16补齐代理自动发现与连接诊断登记；2026-10-19补齐BGM STEP-002～007的12条管理路由（5读/7写）与1条匿名目录路由、5模型与1管理页；2026-11-07补齐养宠Open的10条路由。2026-12-02补齐朋友圈配图的5条管理路由、6张表、5个页面及恢复任务。2026-12-03 新增请求预览、独立调试、仅重试生图、重跑配图全流程四条路由及生图请求配置页。 2026-12-22 同步聊天语音消息、普通聊天模板及受影响的路由、模型和任务位置。
+- 机器清单登记 HTTP 路由 497，模型 142，后台页面 56，H5 页面 10，调度 34。下表同一文件的多个位置可合列，逐项以 [manifest](../llm-manifest.json) 为准。
+- WebSocket 单独登记，不计入 HTTP 路由。通话见[首连与重连](current/realtime-voice/api.md#websocket)和[连接诊断](current/realtime-voice/api.md#master-quota)。录音上传见[聊天语音草稿](current/chat-emotion/api.md#voice-drafts)，入口为 `backend/routers/chat_voice.py`。
 - 本表只建立唯一归属，不表示所有全仓测试通过；未读取或重建迁移基线。
 
 | 类型 | 代码位置 | 功能范围 | 契约文档 ID |
@@ -52,7 +53,7 @@
 | 后台页面 | `admin/pages/voice-ops.html:1` | `realtime-voice` | `contract-realtime-voice-admin-ui` |
 | 后台页面 | `admin/pages/voice-prompts.html:1` | `realtime-voice` | `contract-realtime-voice-admin-ui` |
 | 后台页面 | `admin/pages/worldview.html:1` | `persona-prompt-world-state` | `contract-persona-admin` |
-| H5页面 | `frontend/pages/chat.html:1` | `chat-emotion` | `contract-chat-emotion-api` |
+| H5页面 | `frontend/pages/chat.html:1` | `h5-app` | `contract-h5-app-chat` |
 | H5页面 | `frontend/pages/diary.html:1` | `diary` | `contract-diary-api` |
 | H5页面 | `frontend/pages/feed.html:1` | `life-feed` | `contract-life-feed-api` |
 | H5页面 | `frontend/pages/index.html:1` | `h5-app` | `contract-h5-app-api` |
@@ -66,7 +67,7 @@
 | 模型 | `backend/models/agent_aware_queue.py:20` | `agent-future` | `contract-agent-future-data` |
 | 模型 | `backend/models/agent_message.py:32` | `agent-future` | `contract-agent-future-data` |
 | 模型 | `backend/models/ai_diary.py:12` | `diary` | `contract-diary-data` |
-| 模型 | `backend/models/conversation_log.py:13` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/conversation_log.py:14` | `chat-emotion` | `contract-chat-emotion-data` |
 | 模型 | `backend/models/emotion_log.py:12` | `chat-emotion` | `contract-chat-emotion-data` |
 | 模型 | `backend/models/feed_comment.py:17` | `life-feed` | `contract-life-feed-data` |
 | 模型 | `backend/models/feed_like.py:14` | `life-feed` | `contract-life-feed-data` |
@@ -182,30 +183,11 @@
 | HTTP路由 | `backend/routers/admin/persona.py:239` | `persona-prompt-world-state` | `contract-persona-api` |
 | HTTP路由 | `backend/routers/admin/persona.py:256` | `persona-prompt-world-state` | `contract-persona-api` |
 | HTTP路由 | `backend/routers/admin/persona.py:293` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:137` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:160` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:165` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:178` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:189` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:234` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:245` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:273` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:298` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:321` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:326` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:363` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:374` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:421` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:432` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:460` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:485` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:508` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:513` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:526` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:537` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:580` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:591` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:616` | `persona-prompt-world-state` | `contract-persona-api` |
+| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:171`、`backend/routers/admin/prompt_mgmt.py:179`、`backend/routers/admin/prompt_mgmt.py:184`、`backend/routers/admin/prompt_mgmt.py:211`、`backend/routers/admin/prompt_mgmt.py:216` | `persona-prompt-world-state` | `contract-persona-api` |
+| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:246`、`backend/routers/admin/prompt_mgmt.py:263`、`backend/routers/admin/prompt_mgmt.py:288`、`backend/routers/admin/prompt_mgmt.py:314`、`backend/routers/admin/prompt_mgmt.py:332` | `persona-prompt-world-state` | `contract-persona-api` |
+| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:341`、`backend/routers/admin/prompt_mgmt.py:353`、`backend/routers/admin/prompt_mgmt.py:370`、`backend/routers/admin/prompt_mgmt.py:375`、`backend/routers/admin/prompt_mgmt.py:393` | `persona-prompt-world-state` | `contract-persona-api` |
+| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:404`、`backend/routers/admin/prompt_mgmt.py:432`、`backend/routers/admin/prompt_mgmt.py:448`、`backend/routers/admin/prompt_mgmt.py:471`、`backend/routers/admin/prompt_mgmt.py:476` | `persona-prompt-world-state` | `contract-persona-api` |
+| HTTP路由 | `backend/routers/admin/prompt_mgmt.py:489`、`backend/routers/admin/prompt_mgmt.py:500`、`backend/routers/admin/prompt_mgmt.py:543`、`backend/routers/admin/prompt_mgmt.py:554`、`backend/routers/admin/prompt_mgmt.py:579` | `persona-prompt-world-state` | `contract-persona-api` |
 | HTTP路由 | `backend/routers/admin/relationship_mgmt.py:57` | `relationship` | `contract-relationship-api` |
 | HTTP路由 | `backend/routers/admin/relationship_mgmt.py:69` | `relationship` | `contract-relationship-api` |
 | HTTP路由 | `backend/routers/admin/relationship_mgmt.py:198` | `relationship` | `contract-relationship-api` |
@@ -233,23 +215,10 @@
 | HTTP路由 | `backend/routers/admin/test_cases.py:46` | `persona-prompt-world-state` | `contract-persona-api` |
 | HTTP路由 | `backend/routers/admin/test_cases.py:73` | `persona-prompt-world-state` | `contract-persona-api` |
 | HTTP路由 | `backend/routers/admin/test_cases.py:133` | `persona-prompt-world-state` | `contract-persona-api` |
-| HTTP路由 | `backend/routers/admin/users.py:56` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:163` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:260` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:407` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:656` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:673` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:690` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:708` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:726` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:743` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:760` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:778` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:798` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:832` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:852` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:911` | `admin-security-accounts` | `contract-admin-security-api` |
-| HTTP路由 | `backend/routers/admin/users.py:985` | `admin-security-accounts` | `contract-admin-security-api` |
+| HTTP路由 | `backend/routers/admin/users.py:57`、`backend/routers/admin/users.py:164`、`backend/routers/admin/users.py:261`、`backend/routers/admin/users.py:425`、`backend/routers/admin/users.py:674` | `admin-security-accounts` | `contract-admin-security-api` |
+| HTTP路由 | `backend/routers/admin/users.py:691`、`backend/routers/admin/users.py:708`、`backend/routers/admin/users.py:726`、`backend/routers/admin/users.py:744`、`backend/routers/admin/users.py:761` | `admin-security-accounts` | `contract-admin-security-api` |
+| HTTP路由 | `backend/routers/admin/users.py:778`、`backend/routers/admin/users.py:796`、`backend/routers/admin/users.py:816`、`backend/routers/admin/users.py:850`、`backend/routers/admin/users.py:870` | `admin-security-accounts` | `contract-admin-security-api` |
+| HTTP路由 | `backend/routers/admin/users.py:929`、`backend/routers/admin/users.py:1008` | `admin-security-accounts` | `contract-admin-security-api` |
 | HTTP路由 | `backend/routers/admin/vector_config.py:98` | `memory-knowledge` | `contract-memory-knowledge-api` |
 | HTTP路由 | `backend/routers/admin/vector_config.py:103` | `memory-knowledge` | `contract-memory-knowledge-api` |
 | HTTP路由 | `backend/routers/admin/vector_config.py:110` | `memory-knowledge` | `contract-memory-knowledge-api` |
@@ -324,10 +293,8 @@
 | HTTP路由 | `backend/routers/auth.py:151` | `core-user-auth` | `contract-core-user-auth-api` |
 | HTTP路由 | `backend/routers/auth.py:222` | `core-user-auth` | `contract-core-user-auth-api` |
 | HTTP路由 | `backend/routers/auth.py:249` | `core-user-auth` | `contract-core-user-auth-api` |
-| HTTP路由 | `backend/routers/chat.py:595` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat.py:618` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat.py:641` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat.py:685` | `chat-emotion` | `contract-chat-emotion-api` |
+| HTTP路由 | `backend/routers/chat.py:664`、`backend/routers/chat.py:670`、`backend/routers/chat.py:676`、`backend/routers/chat.py:689`、`backend/routers/chat.py:690` | `chat-emotion` | `contract-chat-emotion-api` |
+| HTTP路由 | `backend/routers/chat.py:714`、`backend/routers/chat.py:745`、`backend/routers/chat.py:772`、`backend/routers/chat.py:820`、`backend/routers/chat.py:849` | `chat-emotion` | `contract-chat-emotion-api` |
 | HTTP路由 | `backend/routers/diary.py:16` | `diary` | `contract-diary-api` |
 | HTTP路由 | `backend/routers/diary.py:28` | `diary` | `contract-diary-api` |
 | HTTP路由 | `backend/routers/feed.py:47` | `life-feed` | `contract-life-feed-api` |
@@ -344,9 +311,7 @@
 | HTTP路由 | `backend/routers/open/agent.py:19` | `openapi` | `contract-openapi-api` |
 | HTTP路由 | `backend/routers/open/agent.py:28` | `openapi` | `contract-openapi-api` |
 | HTTP路由 | `backend/routers/open/agent.py:37` | `openapi` | `contract-openapi-api` |
-| HTTP路由 | `backend/routers/open/chat.py:19` | `openapi` | `contract-openapi-api` |
-| HTTP路由 | `backend/routers/open/chat.py:29` | `openapi` | `contract-openapi-api` |
-| HTTP路由 | `backend/routers/open/chat.py:38` | `openapi` | `contract-openapi-api` |
+| HTTP路由 | `backend/routers/open/chat.py:25`、`backend/routers/open/chat.py:35`、`backend/routers/open/chat.py:44`、`backend/routers/open/chat.py:57` | `openapi` | `contract-openapi-api` |
 | HTTP路由 | `backend/routers/realtime_voice.py:58` | `realtime-voice` | `contract-realtime-voice-api` |
 | HTTP路由 | `backend/routers/realtime_voice.py:67` | `realtime-voice` | `contract-realtime-voice-api` |
 | HTTP路由 | `backend/routers/realtime_voice.py:77` | `realtime-voice` | `contract-realtime-voice-api` |
@@ -357,25 +322,18 @@
 | HTTP路由 | `backend/routers/relationship.py:37` | `relationship` | `contract-relationship-api` |
 | HTTP路由 | `backend/routers/relationship.py:48` | `relationship` | `contract-relationship-api` |
 | 调度任务 | `backend/tasks/scheduler.py:209` | `diary` | `contract-diary-api` |
-| 调度任务 | `backend/tasks/scheduler.py:222` | `agent-future` | `contract-agent-future-api` |
-| 调度任务 | `backend/tasks/scheduler.py:231` | `agent-future` | `contract-agent-future-api` |
-| 调度任务 | `backend/tasks/scheduler.py:240` | `agent-future` | `contract-agent-future-api` |
-| 调度任务 | `backend/tasks/scheduler.py:249` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:258` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:269` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:276` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:285` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:294` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:303` | `life-feed` | `contract-life-feed-api` |
+| 调度任务 | `backend/tasks/scheduler.py:222`、`backend/tasks/scheduler.py:231`、`backend/tasks/scheduler.py:240` | `agent-future` | `contract-agent-future-api` |
+| 调度任务 | `backend/tasks/scheduler.py:249`、`backend/tasks/scheduler.py:258`、`backend/tasks/scheduler.py:269`、`backend/tasks/scheduler.py:276`、`backend/tasks/scheduler.py:285` | `life-feed` | `contract-life-feed-api` |
+| 调度任务 | `backend/tasks/scheduler.py:294`、`backend/tasks/scheduler.py:303` | `life-feed` | `contract-life-feed-api` |
 | 调度任务 | `backend/tasks/scheduler.py:312` | `agent-future` | `contract-agent-future-api` |
-| 调度任务 | `backend/tasks/scheduler.py:326` | `life-feed` | `contract-life-feed-api` |
-| 调度任务 | `backend/tasks/scheduler.py:334` | `realtime-voice` | `contract-realtime-voice-data` |
-| 调度任务 | `backend/tasks/scheduler.py:339` | `realtime-voice` | `contract-realtime-voice-data` |
-| 调度任务 | `backend/tasks/scheduler.py:344` | `realtime-voice` | `contract-realtime-voice-data` |
-| 调度任务 | `backend/tasks/scheduler.py:349` | `realtime-voice` | `contract-realtime-voice-data` |
-| 调度任务 | `backend/tasks/scheduler.py:354` | `realtime-voice` | `contract-realtime-voice-data` |
-| 调度任务 | `backend/tasks/scheduler.py:359` | `realtime-voice` | `contract-realtime-voice-data` |
-| 调度任务 | `backend/tasks/scheduler.py:364` | `realtime-voice` | `contract-realtime-voice-data` |
+| 调度任务 | `backend/tasks/scheduler.py:321`、`backend/tasks/scheduler.py:326` | `life-feed` | `contract-life-feed-api` |
+| 调度任务 | `backend/tasks/scheduler.py:334`、`backend/tasks/scheduler.py:339`、`backend/tasks/scheduler.py:344`、`backend/tasks/scheduler.py:349`、`backend/tasks/scheduler.py:354` | `realtime-voice` | `contract-realtime-voice-data` |
+| 调度任务 | `backend/tasks/scheduler.py:359`、`backend/tasks/scheduler.py:364` | `realtime-voice` | `contract-realtime-voice-data` |
+| 调度任务 | `backend/tasks/scheduler.py:370`、`backend/tasks/scheduler.py:372` | `chat-emotion` | `contract-chat-emotion-admin` |
+| 调度任务 | `backend/tasks/scheduler.py:375`、`backend/tasks/scheduler.py:380`、`backend/tasks/scheduler.py:385`、`backend/tasks/scheduler.py:390`、`backend/tasks/scheduler.py:395` | `pet-system` | `contract-pet-system-data` |
+| 调度任务 | `backend/tasks/scheduler.py:400`、`backend/tasks/scheduler.py:405` | `pet-system` | `contract-pet-system-data` |
+| 调度任务 | `backend/tasks/scheduler.py:410`、`backend/tasks/scheduler.py:412` | `observability-third-party` | `contract-observability-api` |
+| 调度任务 | `backend/tasks/scheduler.py:415`、`backend/tasks/scheduler.py:418` | `daily-star` | `contract-daily-star-data` |
 | 模型 | `backend/models/memory_config.py:16` | `memory-knowledge` | `contract-memory-knowledge-data` |
 | 模型 | `backend/models/memory_config.py:29` | `memory-knowledge` | `contract-memory-knowledge-data` |
 | 模型 | `backend/models/memory_control.py:34` | `memory-knowledge` | `contract-memory-knowledge-data` |
@@ -390,14 +348,8 @@
 | 模型 | `backend/models/memory_backfill.py:50` | `memory-knowledge` | `contract-memory-knowledge-data` |
 | 模型 | `backend/models/memory_backfill.py:83` | `memory-knowledge` | `contract-memory-knowledge-data` |
 | 模型 | `backend/models/memory_diagnostic.py:8` | `memory-knowledge` | `contract-memory-knowledge-data` |
-| 模型 | `backend/models/chat_lifecycle.py:16` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:23` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:59` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:82` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:92` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:105` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:116` | `chat-emotion` | `contract-chat-emotion-data` |
-| 模型 | `backend/models/chat_lifecycle.py:125` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_lifecycle.py:16`、`backend/models/chat_lifecycle.py:23`、`backend/models/chat_lifecycle.py:59`、`backend/models/chat_lifecycle.py:82`、`backend/models/chat_lifecycle.py:92` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_lifecycle.py:105`、`backend/models/chat_lifecycle.py:116`、`backend/models/chat_lifecycle.py:125` | `chat-emotion` | `contract-chat-emotion-data` |
 | 模型 | `backend/models/future_consumption.py:9` | `agent-future` | `contract-agent-future-data` |
 | HTTP路由 | `backend/routers/admin/memory_diagnostics.py:55` | `memory-knowledge` | `contract-memory-knowledge-api` |
 | HTTP路由 | `backend/routers/admin/memory_diagnostics.py:65` | `memory-knowledge` | `contract-memory-knowledge-api` |
@@ -412,13 +364,7 @@
 | HTTP路由 | `backend/routers/admin/memory_index_maintenance.py:74` | `memory-knowledge` | `contract-memory-knowledge-api` |
 | HTTP路由 | `backend/routers/admin/memory_write_operations.py:13` | `memory-knowledge` | `contract-memory-knowledge-api` |
 | HTTP路由 | `backend/routers/admin/vector_config.py:122` | `memory-knowledge` | `contract-memory-knowledge-api` |
-| HTTP路由 | `backend/routers/chat.py:583` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat.py:589` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat.py:710` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat_unread.py:19` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat_unread.py:25` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/chat_unread.py:35` | `chat-emotion` | `contract-chat-emotion-api` |
-| HTTP路由 | `backend/routers/open/chat.py:51` | `openapi` | `contract-openapi-api` |
+| HTTP路由 | `backend/routers/chat_unread.py:21`、`backend/routers/chat_unread.py:27`、`backend/routers/chat_unread.py:40` | `chat-emotion` | `contract-chat-emotion-api` |
 | 后台页面 | `admin/pages/memory-diagnostics.html:1` | `memory-knowledge` | `contract-memory-knowledge-admin` |
 | 后台页面 | `admin/pages/memory-index-maintenance.html:1` | `memory-knowledge` | `contract-memory-knowledge-admin` |
 | HTTP路由 | `backend/routers/admin/voice_transport.py:55` | `realtime-voice` | `contract-realtime-voice-api` |
@@ -525,7 +471,6 @@
 | 模型 | `backend/models/visitor.py:31` | `observability-third-party` | `contract-observability-api` |
 | 模型 | `backend/models/visitor.py:46` | `observability-third-party` | `contract-observability-api` |
 | 模型 | `backend/models/visitor.py:59` | `observability-third-party` | `contract-observability-api` |
-| 调度任务 | `backend/tasks/scheduler.py:407` | `observability-third-party` | `contract-observability-api` |
 | 后台页面 | `admin/pages/visitor-devices.html:1` | `observability-third-party` | `contract-observability-admin` |
 
 ## 每日星语
@@ -597,8 +542,6 @@
 | 模型 | `backend/models/daily_star_private.py:148` | `daily-star` | `contract-daily-star-data` |
 | 后台页面 | `admin/pages/daily-star.html:1` | `daily-star` | `contract-daily-star-admin` |
 | H5页面 | `frontend/pages/xingyu.html:1` | `daily-star` | `contract-daily-star-api` |
-| 调度任务 | `backend/tasks/scheduler.py:410` | `daily-star` | `contract-daily-star-data` |
-| 调度任务 | `backend/tasks/scheduler.py:413` | `daily-star` | `contract-daily-star-data` |
 | HTTP路由 | `backend/routers/admin/feed_mgmt.py:163` | `life-feed` | `contract-life-feed-api` |
 | HTTP路由 | `backend/routers/admin/feed_mgmt.py:189` | `life-feed` | `contract-life-feed-api` |
 | HTTP路由 | `backend/routers/admin/feed_mgmt.py:194` | `life-feed` | `contract-life-feed-api` |
@@ -620,4 +563,20 @@
 | 后台页面 | `admin/pages/feed-image-env-group.html:1` | `life-feed` | `contract-life-feed-admin` |
 | 后台页面 | `admin/pages/feed-image-person-single.html:1` | `life-feed` | `contract-life-feed-admin` |
 | 后台页面 | `admin/pages/feed-image-person-group.html:1` | `life-feed` | `contract-life-feed-admin` |
-| 调度任务 | `backend/tasks/scheduler.py:321` | `life-feed` | `contract-life-feed-api` |
+| 后台页面 | `admin/pages/chat-voice.html:1` | `chat-emotion` | `contract-chat-emotion-admin` |
+| 模型 | `backend/models/chat_group.py:9` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_send.py:12` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_voice.py:11`、`backend/models/chat_voice.py:54` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_voice_access.py:9`、`backend/models/chat_voice_access.py:23` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_voice_alert.py:9` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_voice_cleanup.py:9` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_voice_draft.py:14` | `chat-emotion` | `contract-chat-emotion-data` |
+| 模型 | `backend/models/chat_voice_usage.py:9` | `chat-emotion` | `contract-chat-emotion-data` |
+| HTTP路由 | `backend/routers/admin/chat_prompt_lab.py:60`、`backend/routers/admin/chat_prompt_lab.py:82`、`backend/routers/admin/chat_prompt_lab.py:95`、`backend/routers/admin/chat_prompt_lab.py:103` | `persona-prompt-world-state` | `contract-persona-api` |
+| HTTP路由 | `backend/routers/admin/chat_voice.py:36`、`backend/routers/admin/chat_voice.py:44`、`backend/routers/admin/chat_voice.py:61`、`backend/routers/admin/chat_voice.py:69`、`backend/routers/admin/chat_voice.py:84` | `chat-emotion` | `contract-chat-emotion-admin` |
+| HTTP路由 | `backend/routers/admin/chat_voice_ops.py:37`、`backend/routers/admin/chat_voice_ops.py:42`、`backend/routers/admin/chat_voice_ops.py:47`、`backend/routers/admin/chat_voice_ops.py:52`、`backend/routers/admin/chat_voice_ops.py:58` | `chat-emotion` | `contract-chat-emotion-admin` |
+| HTTP路由 | `backend/routers/admin/chat_voice_ops.py:63`、`backend/routers/admin/chat_voice_ops.py:68`、`backend/routers/admin/chat_voice_ops.py:73`、`backend/routers/admin/chat_voice_ops.py:78`、`backend/routers/admin/chat_voice_ops.py:83` | `chat-emotion` | `contract-chat-emotion-admin` |
+| HTTP路由 | `backend/routers/admin/chat_voice_ops.py:89`、`backend/routers/admin/chat_voice_ops.py:95`、`backend/routers/admin/chat_voice_ops.py:100`、`backend/routers/admin/chat_voice_ops.py:105` | `chat-emotion` | `contract-chat-emotion-admin` |
+| HTTP路由 | `backend/routers/chat_voice.py:30`、`backend/routers/chat_voice.py:41`、`backend/routers/chat_voice.py:50`、`backend/routers/chat_voice.py:59` | `chat-emotion` | `contract-chat-emotion-api` |
+| HTTP路由 | `backend/routers/chat_voice_media.py:68`、`backend/routers/chat_voice_media.py:94`、`backend/routers/chat_voice_media.py:112`、`backend/routers/chat_voice_media.py:118`、`backend/routers/chat_voice_media.py:126` | `chat-emotion` | `contract-chat-emotion-api` |
+| HTTP路由 | `backend/routers/chat_voice_media.py:138`、`backend/routers/chat_voice_media.py:151` | `chat-emotion` | `contract-chat-emotion-api` |

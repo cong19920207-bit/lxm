@@ -20,6 +20,9 @@
 | 未登录开放、登录弹窗、访客态 | [H5 页面策略](contract/current/h5-app/api.md) · [Feed 可选鉴权](contract/current/life-feed/api.md) | [总索引](tech-debt.md) |
 | BGM 背景音乐、管理库与处理操作 | [接口与播放器](contract/current/bgm/api.md) · [数据](contract/current/bgm/data.md) · [后台](contract/current/bgm/admin-ui.md)；[V1.3 版本完结与保留项](design/bgm_music/steps-verified.md#bgm-v13-closure) | — |
 | 每日星语、星座、塔罗、心愿簿、个人寄语 | [客户端与接口](contract/current/daily-star/api.md) · [数据与运行](contract/current/daily-star/data.md) · [管理后台](contract/current/daily-star/admin-ui.md) | — |
+| 聊天语音消息、录音、混发、转文字与已听 | [输入和交付](contract/current/chat-emotion/api.md#chat-voice) · [H5 交互](contract/current/h5-app/chat.md) · [媒体与收听限制](contract/current/chat-emotion/data.md#voice-model) · [v1 占位](contract/current/openapi/api.md#chat-voice-v1) | [TD-045](tech-debt/active/chat-emotion.md#td-045) |
+| 聊天语音消息的开放、试听、用量、授权与清理 | [语音消息后台](contract/current/chat-emotion/admin-ui.md) · [权限](contract/current/_shared/auth-rbac.md#chat-voice-roles) · [S15 维护](contract/current/memory-knowledge/api.md#voice-reset) | — |
+| 普通聊天语音选择、加工和记忆增补 | [回复与许可](contract/current/chat-emotion/api.md#voice-decision) · [Prompt 版本](contract/current/persona-prompt-world-state/api.md#ordinary-prompts) · [事实提取](contract/current/memory-knowledge/api.md#ordinary-step6-extraction) · [任务状态](contract/current/memory-knowledge/api.md#step6-effect-status) | [聊天与情绪](tech-debt/active/chat-emotion.md) |
 | 聊天未读与单条回执 | [接口](contract/current/chat-emotion/api.md#chat-unread) · [阅读判定](contract/current/h5-app/api.md#chat-unread) | — |
 | H5 应用入口 | [接口](contract/current/h5-app/api.md) · [敲窗动画](contract/current/h5-app/api.md#appshell-entry-experience) · [文案管理](contract/current/h5-app/api.md#entry-copy) · [消息页通话](contract/current/h5-app/api.md#chat-phone) | [总索引](tech-debt.md) |
 | 实时语音、结束、占用残留、异常结算恢复 | [接口](contract/current/realtime-voice/api.md) · [数据](contract/current/realtime-voice/data.md) · [后台](contract/current/realtime-voice/admin-ui.md) | [实时语音 TD-038](tech-debt/active/realtime-voice.md#td-038) |
@@ -48,6 +51,8 @@
 
 | 检索信号 | 必读文档 |
 |---|---|
+| `/api/chat/voice`、`chat_voice_*`、`chat_send_intent`、`chat_group_attempt`、`chat-voice-*.js` | [聊天接口](contract/current/chat-emotion/api.md#chat-voice) · [聊天数据](contract/current/chat-emotion/data.md#voice-model) · [聊天页](contract/current/h5-app/chat.md) |
+| `/api/admin/chat-voice`、`admin/pages/chat-voice.html`、`/api/admin/prompt/ordinary` | [语音消息后台](contract/current/chat-emotion/admin-ui.md) · [普通聊天模板](contract/current/persona-prompt-world-state/api.md#ordinary-prompts) |
 | `/api/voice`、`/api/admin/voice`、`voice_*`、`realtime_voice_*` | [语音接口](contract/current/realtime-voice/api.md) · [语音数据](contract/current/realtime-voice/data.md) · [语音后台](contract/current/realtime-voice/admin-ui.md) |
 | `/api/admin/bgm`、`bgm_*`、`admin/pages/bgm.html` | [BGM接口](contract/current/bgm/api.md) · [数据](contract/current/bgm/data.md) · [后台](contract/current/bgm/admin-ui.md) |
 | `/api/daily-star`、`/api/admin/daily-star`、`star_*`、`xingyu.html` | [客户端](contract/current/daily-star/api.md) · [数据](contract/current/daily-star/data.md) · [后台](contract/current/daily-star/admin-ui.md) |

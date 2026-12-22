@@ -4,7 +4,72 @@
 - 权威状态：`canonical`
 - 功能范围：`chat-emotion`
 - 必读依赖：`contract-shared-conventions`
-- 相关技术债：`TD-015`, `TD-016`, `TD-018`, `TD-019`, `TD-020`, `TD-023`, `TD-030`
+- 相关技术债：`TD-015`, `TD-016`, `TD-018`, `TD-019`, `TD-020`, `TD-023`, `TD-030`, `TD-045`
+
+<a id="chat-voice"></a>
+### 聊天语音消息 v1.7
+
+[H5 操作](../h5-app/chat.md) · [消息与媒体](data.md#voice-model) · [后台与计量](admin-ui.md) · [记忆写入](../memory-knowledge/api.md#ordinary-step6-extraction)
+
+普通聊天的文字、语音使用同一用户、会话顺序、提交身份和成功轮。录音与小梦语音回复分别开放，关闭某个方向不删除历史。只对已登录的本人 H5 提供录音、播放和文稿接口。以下 HTTP 路径相对 `/api/chat`，用本人 Bearer 鉴权，私有响应禁止缓存。通话、主动消息和 [OpenAPI v1](../openapi/api.md#chat-voice-v1) 各沿用自己的协议。
+
+<a id="voice-drafts"></a>
+#### 查询能力与录音草稿
+
+| 方法与路径 | 输入、响应及约束 |
+|---|---|
+| `GET /voice/capabilities` | 返回 `version=1, config_version, terminal, can_record, can_reply` 和 `protocol=chat.voice.v1, format=pcm_s16le, rate=16000, channels=1, min_seconds=1, max_seconds=60`。按 User-Agent 识别终端，结合[实际配置、账号和验收凭据](admin-ui.md#voice-config)核对播放服务。未知终端两项均关闭。设备能力、知情和授权在录音时再查。 |
+| `POST /voice/drafts` | 传 `client_message_id`（1～64 字符）、`terminal` 及严格布尔 `can_record, mic_authorized, notice_accepted, pressed`，四项均须为真。每账号每分钟最多 12 次，超限 `10103`。成功返回下列状态和 `ticket, ticket_expires_at, max_seconds`。 |
+| `GET /voice/drafts/{draft_id}` | 返回 `draft_id, state, received_samples, expires_at, can_submit`。只读，不延长有效期。仅 `ready` 可提交。无权读取返回 404。 |
+| `POST /voice/drafts/{draft_id}/retry` | 仅完整录音超时且为 `retryable` 时，由本人手动重传同一份录音，签发新票，复核原 PCM 摘要。无法核实或不能重传返回 `10110`。 |
+| `DELETE /voice/drafts/{draft_id}` | 取消本人未绑定录音。退出或空闲 10 分钟同样回收。取消、重录和过期都不形成正式消息。 |
+
+`WSS /api/chat/voice/drafts/{draft_id}/stream` 校验 Origin 及按顺序提交的两个子协议 `chat.voice.v1`、`ticket.<返回的 ticket>`。票据绑定账号和草稿，一次使用，有效 30 秒。握手拒绝关闭码 1008。凭据不得放在 URL。
+
+1. 首帧为 `{"type":"start","format":"pcm_s16le","rate":16000,"channels":1}`。二进制帧前四字节为从 0 起连续递增的大端序号，其余为 1～3200 个小端有符号 16 位样本，最多 6000 帧。拒绝容器、断帧和超长录音。
+2. `zone` 帧仅更新布尔 `inside`。`cancel`、在取消区结束均作废。正常尾帧为 `{type:"end",seq,samples,sha256,inside:false}`，核对总帧数、总样本数、原始 PCM 的 SHA-256 和 1～60 秒有效音频。断线不推定成功。
+3. 识别服务按 200 ms 送音频并明确结束，尾包使用负序号。松手或录满后最多等 10 秒，同时要求客户端完整结束和供应方最终标记。只接收完整、非空且最多 2000 字符的转写，分句线索按时间去重并与正文分开。部分结果不能提交。识别尝试独立[计量](admin-ui.md#voice-usage)。
+
+<a id="voice-admission"></a>
+#### 首发准备、放弃和并发
+
+- `POST /submissions/send/{request_id}/prepare` 使用[状态查询的编码](#submission-status)。文字传 `{}`，语音只传 `voice_draft_id`。返回 `operation, request_id, prepared_at, window_until, expires_at`。重复准备复用首次服务器时间。准备不写正式消息，不占回复额度。
+- 首发与 `POST /submissions/send/{request_id}/abandon` 互斥。只在已准备、核实窗结束且身份仍有效时允许确认放弃。`abandon_state=accepted` 附原受理代及已有消息引用，`abandoned` 排除迟到提交并撤销未绑定草稿，`unverified` 保留待核实。`GET` 同路径只查结果。查无记录、录音超时、客户端倒计时都不能证明已放弃。
+- 提交前验证本人完整私有音频、最终转写、内容安全和人格风险，账号锁内再核查并原子绑定。`GET /submissions/send/{request_id}` 可在生成期间确认 `accepted`。同一账号按当前有效代的不同待处理正式输入 ID 计数，最多 5 条。第六条 `10104`，不替换有效代。
+- 补充输入仅能接替尚可打断的一代。锁内复核全部输入 ID 及顺序，重试中补充沿用原组要求，旧代不得结算。旧代若已过数据库截止、处于 `admitted/running` 且无提交标识，按超时终结后另建新组。正在提交或结果未知时先核实。已终结后新发另起组。
+
+<a id="voice-projection"></a>
+#### H5 正式气泡、历史与重放
+
+`history.messages` 和 `timeline.items` 保留原角色或来源与排序。普通聊天行增加 `message_type` 和 `voice`。文字保留 `content`，历史中的 `voice=null`。语音删除 `content`，在 SSE 和状态结果中使用 `type=voice`。播放状态只从本人正式媒体读取，禁止附带转写、合成台词、对象键、外部地址或票据。
+
+| 字段 | 含义 |
+|---|---|
+| `voice.audio_id, voice.duration_ms` | 播放标识和毫秒时长。媒体缺失或已撤销时标识为空，缺少时长时返回 null。 |
+| `voice.playable, voice.transcript_available` | 媒体有效才可播放，另有非空正文才可转文字。 |
+| `voice.is_listened` | 本人录音为 null，小梦语音根据首次已听回执返回布尔值。与 `is_read` 独立。 |
+| `voice_fallback=true` | 标明技术原因导致的文字回退。普通文字不标记。 |
+| `listening_notice=unconfirmed` | 收听要求未确认，随成功轮 `round_id` 返回。历史仅在包含该轮末条结果时附页级 `listening_notices:[{round_id,message_id,listening_notice}]`。 |
+
+`GET /timeline` 可重复传最多 50 个 `heard_id`，取正式回复消息 ID。只在传参时增加 `listened_ids`。即使没有新消息，也按请求顺序去重返回所查范围内本人仍有效且已听的小梦语音。不命中不推断已听，不写回执。
+
+<a id="voice-media"></a>
+#### 播放、文稿与使用回执
+
+下表路径相对 `/api/chat/voice/{audio_id}`。逐次核对本人账号、正式消息和有效媒体。所有响应为 `private, no-store`。
+
+| 接口 | 行为 |
+|---|---|
+| `GET /play` | 返回同源相对 `url`、`ticket` 和 `expires_in=300`。独立签名密钥 `CHAT_VOICE_PLAYBACK_SECRET` 至少 32 字节，未配置时拒绝播放。 |
+| `GET /audio` | 携带同账号 JWT 和 `X-Chat-Voice-Ticket`，支持单段 `Range`，交付字节前复验。200 全部或 206 部分音频。403 票据过期可刷新一次，404 越权或标识不符，410 本人媒体撤销，416 范围无效，503 服务暂不可用。 |
+| `GET /transcript` | 读取现有 `{id,content,label}`，本人原声标「语音识别结果」，角色台词标签为 null。不重新识别。 |
+| `POST /listened` | 只在小梦语音实际出声后确认，返回 `{id,is_listened:true}`。 |
+| `POST /transcript-viewed` | 只在本人主动成功展开文稿后确认，返回 `{id,viewed:true}`。两类回执分别幂等，效果统计仅计正式小梦语音。 |
+
+<a id="voice-timing"></a>
+#### 回复与播放计时
+
+`POST /api/chat/voice/timing` 按 `kind` 接收三类事件。`clock` 返回数据库 UTC 的 `sampled_at`。`reply` 以 `operation, request_id, generation_id, clock_id, page, outcome`、动作与阶段时刻核对受理代、成功轮及气泡形式。`play` 以 `audio_id, elapsed_ms` 核对正式音频归属。记录成功返回 `observed=true`，无匹配返回 404。计时不改变受理指纹、重试资格、已读、已听或计费。[阶段与缺值](data.md#voice-attempts)
 
 ### 模块：H5 对话（`/api/chat`）
 
@@ -12,28 +77,25 @@
 
 - **所属端**：H5
 - **鉴权**：Bearer
-- **请求 Body**：`ChatSendRequest` — `content` string 1–2000；**`client_message_id`** string 可选（≤64，建议 UUID，可与请求头 **`Idempotency-Key`** 一致，幂等语义以服务端实现为准）
+- `ChatSendRequest` 只传一种输入，文字用 `content`（1～2000 字符），录音用 `voice_draft_id`（小写 UUID）。`client_message_id` 最多 64 字符，文字可省，语音必须使用创建草稿时的非空原 ID。
+- 发送和重试都可传 `voice_capability={version:1,can_play:boolean}`。旧字段 `voice_client={terminal,can_play}` 与它互斥。播放能力只对本代有效，不能取代授权、开放范围或验收凭据，不记录为用户偏好。
 - **响应**：**非 JSON 信封**；成功为 `StreamingResponse`（`text/event-stream`）。SSE 事件（JSON 行）包括但不限于：
   - **`meta`**：`{"type":"meta","generation_id":"<uuid>","message_count":<N>}` — 首包（CP2）；客户端应丢弃与当前有效代不一致的流片段（与 TD-015 一致）；`message_count` 表示本轮回复包含 N 条独立消息气泡（§2.9.4）
   - **H5 实现说明（`frontend/pages/chat.html`）**：**表现层（2026-07-11，在 2026-05-23 沉浸底上改版）**：**`body.h5-skin.chat-immersive`**；全屏背景 **`#chat-bg-image`** 由 **`updateChatBackgroundEmotion`** 按 **`done.emotion.label`** / timeline **`emotion_label`** 切换（**`AVATAR_MAP`**，与 **`api.js`** 头像资源同路径）。顶栏三块胶囊（无整条毛玻璃底）：返回 → **`/pages/index.html`**；
     - **`.bar-profile`**（**`#chat-header-avatar`** 固定默认图 + 绿点 +「林小梦」+「在线」）；**`.bar-actions`**（朋友圈 **`icon-feed.png`** / 记忆星云 **`icon-memory-nebula.png`**，透明底、无文案）；**无** **`.more-btn`**。朋友圈：**`loadChatFeedBadge`** → **`GET /api/feed/badge`**，角标 = **`unread_reply_count + new_post_count`**；**`goChatFeed`** 跳转规则同首页（有未读回复带 **`?focus=unread_reply`**）。
     - 气泡：用户半透明紫白字、AI 白玻璃 + 左下紫菱形光点。底栏浮起玻璃 + handle（仅视觉）；**`#msg-input`** placeholder **`想和我吐槽什么…`**；**`#send-btn`** 启用 **`#7C5CFF`**（纸飞机图标），禁用 **`#D8D8DC`/`#8E8E93`**（**`h5-theme.css`** 对 **`.chat-immersive`** 不覆盖发送钮启用态）。**时间展示**：引入 **`/static/js/chat-time.js`**；**`parseMessageTimestamp`** 对无时区 ISO 按 UTC（补 **`Z`**）；
     - **`formatChatTime` / `shouldShowTimeStamp`** 自然日与文案按 **`Asia/Shanghai`**（当天 **`HH:mm`**、昨天/前天/周几/更早 **`YYYY/M/D HH:mm`**；**>5 分钟或跨北京自然日** 或首条显示；周一起算）。实时追加、历史分页及回复替换均按相邻消息分组，跳过“正在回复”占位，页与页交界沿用同一规则。消息行 **`data-created-at`**（timeline 用 **`created_at`**，发送用客户端时间）；**气泡内不显示时间**；流式槽位仅 **`.msg-content`**。**失败叹号** **`.msg-bang`** 在用户气泡左侧，flex 垂直居中（送达态业务不变）。
-    - **发送与 SSE（逻辑不变）**：每次发起 **`send` / `resend`** 前递增本地 **`chatSendSession`** 并 **`AbortController`** 打断上一请求；
-    - **不**再使用全局变量 **`sending`** 阻塞整段请求或 SSE 消费——**是否允许继续发**以服务端 **10104** 等为准，前端由 **`getOpenWindowUserRows()`** 界定未闭环窗口（与 **`chat_service.fetch_open_window_user_rows`** 一致：最后一条已落库 **非 agent** assistant 之后，**排除** **`data-ai-in-flight="1"`**），**`countOpenPendingUsers`** 仅计窗口内 **`pending_llm` / `failed_timeout` / `failed_error`（≥5 且无叹号）** 预判，客户端计时消费服务端 `client-timing`，按原提交起点或可信 effective D 加 transport margin 有界等待（见[客户端同步](../h5-app/api.md#chat-submission-sync)）；
-    - **防连点**：`send` 与叹号 **`resend` 共用** 时间戳 **`lastSendOrResendAt`**，在通过内容非空、队列预判之后、**即将 `fetch` 之前**若距上次不足 **`CHAT_SEND_DEBOUNCE_MS`（300ms）** 则 **静默 `return`**。**输入法与回车键**：`#msg-input` 设 **`enterkeyhint="send"`**（软键盘回车键语义；**具体标签以系统为准**），并使用 **`oncompositionend` / `onkeyup`** 同步调用 **`updateSendBtn()`**（与 `oninput` 并列），避免系统中文输入法下发送钮长期 **`disabled`**。
+    - 文字与录音按用户操作顺序进入[共用队列](../h5-app/chat.md#voice-queue)。文字入队前防连点 300 ms。输入框保留 `enterkeyhint="send"`，输入法完成、键盘抬起及输入时同步按钮可用状态。
     - **发送键与键盘**：`#send-btn` 声明 **`type="button"`**；**`updateSendBtn()`** 按 **`trim`** 同步 **`disabled` 属性** 与 **`.disabled`** 类，禁用态样式背景 **`#D8D8DC`**、前景 **`#8E8E93`**，有内容时可点；**`setupSendBtnKeepKeyboard()`** 在 **`initChat`** 中注册 **`mousedown`** 与 **`touchstart`（`{ passive: false }`）** 监听，内 **`preventDefault`**，避免点击发送时焦点从 **`#msg-input`** 移到按钮导致移动端键盘自动收起；
-    - **`handleSend`** 仍仅由 **`click` / `onclick`** 触发（与 debounce、SSE 会话快照逻辑无冲突）。`consumeChatSse` 仅当传入的会话快照与 **`chatSendSession`** 一致时继续解析；收到 **`meta`** 后记录本连接 **`generation_id`** 与 **`message_count`**；若 **`delta`** 携带 **`generation_id`** 且与 **`meta`** 不一致则丢弃该条；
-    - 收到 **`done`** 时**先** **`markOpenWindowUsersDelivered()`**（窗口内 user **`data-delivery`→`delivered`**，**resend** 成功亦同），**再** **`finalize(done.messages)`**（**不可**颠倒）；若有 **`emotion.label`** 调用 **`updateChatBackgroundEmotion`**。**10104** 或前端满队预判后仍 **`loadTimeline(true)`**（向列表底部追加 timeline，**不**清空 DOM、**不**回写已有行 **`data-delivery`**，**非**完整自愈）。
-    - 服务端 DB / Redis 仍为权威真相，本段约束端上 **`data-delivery` 预判** 与 SSE 展示不串台。
-  - **`delta`**：`{"type":"delta","content":"...","message_index":<0≤i<N>}` — 按条推送增量文本，`message_index` 标识目标气泡槽位（§2.9.4）
-  - **`done`**：`{"type":"done","messages":[{"type":"text","content":"..."},...],"emotion":{"label":"...","confidence":0.0~1.0}}` — 完整 messages 数组为真相源（§2.7.5），整轮一个 emotion 对象（§2.7.3）；H5 收到后按 `done.messages` 渲染 N 个独立气泡，禁止预铺空气泡
+    - 只消费匹配当前账号、页面及提交身份的状态。用正式消息 ID、有效代和修订核实送达，不批量标记整个窗口。`done.messages` 决定最终顺序、气泡和情绪背景。
+  - `delta` 仅纯文字成功轮按 `message_index` 分段发送。含任一语音的整轮只发 `meta → done`，混排文字也不走增量。
+  - `done` 返回 `round_id, messages, emotion` 和提交身份，按实际保存顺序返回[文字或语音气泡](#voice-projection)。
   - **`failed`**：`{"type":"failed","code":<int>,"message":"..."}` — 超时/LLM 失败、**Step5 对外 `messages[].content` 任一条内容安全拦截**（`code`**10101**，见 **STEP-012** / §9.1）等，**不**写入 assistant 行
   - **`obsolete`**：本连接对应代已被新输入作废
 - **失败（未进入 SSE）**：`ApiResponse` JSON，包括原内容安全、队列、重发额度等拒绝。合法请求先持久准入、SQL 提交确认后消费原 dispatch；startup/周期扫描承担有限恢复。10104、重复请求及只读 GET 不重新派发、不续原 D，核实使用[原提交身份](#submission-status)。
 - **语义摘要**：用户输入内容安全通过后 **立即** 写入 user 行（`delivery_status=pending_llm`）；打包调度 **防抖**（默认 500ms，配置 `CHAT_DEBOUNCE_MS`）；新主链回复调用按冻结运行 profile 及原 D 限制（见[召回消费](#m8-retrieval-consumption)），不改变通用/普通 Agent 超时配置；Step5 解析成功后 **先** 对 **`inner_monologue`** 与 **`messages[].content`** 逐条跑与入队前同款的 `check_content`（§9.1 / §9.3，见 **STEP-012**）：`inner_monologue` 违规仅日志并替换为空串；
-  - **任一条 message 违规** → 整轮失败，user 行标 **`failed_blocked`**，不进入 Step5.5、不落 assistant；Step5 messages 全通过后，若 `admin_config` 中 **`step5_5_enabled`** 开启且双门闩命中，则 **追加** Step5.5 润色（HTTP 子超时 **30s**，见 STEP-009 / §2.7.4 D2）；**Step5.5 返回的 messages 亦逐条过安全**，违规则 **回退** Step5 合并后 messages（与 R-BND-06 一致）；
-  - 成功闭环后按 **`final_messages` 条数 N** 写入 **N 行** `role=assistant`（每行一条气泡正文，连续 `sort_seq`，共享 `round_id`，见 **STEP-011** / §2.8.1）并异步后置任务（成长、记忆、`ai_emotion` 等；记忆拼接仍用整轮 `ai_reply`）；**Step6 入参仍仅用 Step5 原始 messages 合并结果**，不受 Step5.5 与安全替换后的对外文案影响（R-BND-05）；**Step6 记忆 LLM + 向量 + 关系写回**在落库成功后 **`asyncio.create_task` 异步入队**，不阻塞 SSE（**STEP-016** / §2.8.4 M2）
+  - 主答任一条内容安全违规，整轮失败，用户行标 `failed_blocked`，不加工、不写回复。通过后按[交付许可](#voice-delivery)处理。
+  - 每个成功气泡一行 `assistant`，连续 `sort_seq`，共享 `round_id`。提交成功才异步派发成长、记忆和情绪任务。Step6 取 Step5 原稿，详见[普通聊天提取](../memory-knowledge/api.md#ordinary-step6-extraction)。
 - **SSE 与后台 bundle 时限**：工作区新链以 SQL 准入时刻为起点固定 **180 秒**，Step1.5/检索各 **45 秒**并取原 D 较早者；真实改写单调用 **20 秒**、失败最多一次重试，回复、安全/5.5和提交均受原 D 限制，见[召回消费](#m8-retrieval-consumption)。服务端等待余量与客户端 transport margin 仅用于观察，不能延长业务 D。既有未切换部署的 120 秒等待属于旧环境事实，不能用于推定新链生效。
 - **关联与权威**：conversation_log、emotion_log 与 [SQL lifecycle](data.md#chat-lifecycle)；generation owner/epoch/dispatch/终态由 SQL 决定，Redis 仅保留实际防抖、情绪等辅助用途。Step6 在确认成功后后台异步写四类记忆及原关系标量/Future；失败或作废不派发 Step6，后置收尾不能反转已确认成功。
 - **状态**：已实现
@@ -44,9 +106,8 @@ H5 调用 `POST /api/chat/send` 可附 `visitor_reference={event_id, visitor_id}
 
 - **所属端**：H5
 - **鉴权**：Bearer（**与 send 同域**；**禁止**管理端或 `/api/admin/` 代用户重发，L1）
-- **请求 Body**：`ChatResendRequest` — `client_resend_id` 可选（≤128）
-- **响应**：与 send 成功时相同 **SSE** 契约；当前未闭环窗口 **无** 叹号态 user 时 **10107**（`ERR_CHAT_NOTHING_TO_RESEND`）；超过 **2 次/分钟** 时 **10105**（`ERR_CHAT_RESEND_LIMIT`）
-- **语义**：**不**插入新 user 行，仅对当前未闭环失败窗口再次调度 LLM
+- `ChatResendRequest` 带点击时的 `group_id, group_version` 以及 `client_resend_id`（最多 128 字符）。原 ID 重放先核对已有结果。新重试必须匹配[当前资格](#resend-eligibility)。
+- 成功沿用 send 的 SSE。只重试原组，不插入新用户消息。失效或不匹配返回 `10107`，每组 60 秒最多受理两次，超额 `10105`。
 - **状态**：已实现
 
 #### GET /api/chat/history
@@ -54,7 +115,7 @@ H5 调用 `POST /api/chat/send` 可附 `visitor_reference={event_id, visitor_id}
 - **所属端**：H5
 - **鉴权**：Bearer
 - **Query**：`page` int ≥1 默认 1；`page_size` int 1–50 默认 20
-- **响应**：`ApiResponse`；`data`: `{ messages: [{id, role, content, emotion_label, created_at}], total, page, page_size }`
+- `ApiResponse.data` 返回 `messages, total, page, page_size`。保留 `id, role, emotion_label, created_at`，正文与媒体按[气泡投影](#voice-projection)返回。
 - **说明（H1）**：`messages[]` **不保证**包含 `delivery_status`、`sort_seq` 等送达字段；叹号恢复、与 Admin 列表对齐的送达态以 **`GET /api/chat/timeline`** 的 **`items[]`** 为准；history 与 timeline **能力可不一致**
 - **关联表**：conversation_log
 - **状态**：已实现
@@ -74,14 +135,15 @@ H5 调用 `POST /api/chat/send` 可附 `visitor_reference={event_id, visitor_id}
 - **鉴权**：Bearer
 - **Query**：`cursor` 向前加载更早的消息，`after` 向后加载严格大于该序号的消息，两者互斥。`limit` 取 1–50，默认 20。`pending_reload` 默认 false。两种方向都按序号升序展示，序号超出 JavaScript 安全整数范围时，客户端使用额外的 `sort_seq_text`。
 - **响应**：`ApiResponse`；`data`: `{ items: [...], next_cursor, has_more }`
-- **`items[]`（conversation_log 来源）**：`source`, `sort_seq`, `id`, `content`, `created_at`, `emotion_label`, **`delivery_status`**, **`skipped_in_prompt`**, `is_read`, `trigger_type`（H5 的 assistant 与 agent 行返回布尔 `is_read`，user 与 call 返回 null。仅 agent 有 `trigger_type`）；**`delivery_status` 取值**与 **`backend/constants.py`** 中单点常量一致（示例：`delivered`、`pending_llm`、`failed_timeout`、`failed_error`、`failed_blocked`），**不在**契约全文复制枚举表（J2）；**多气泡**：同一 `round_id` 下可有 **多条** `source=assistant` 行，按 `sort_seq` **升序**即为气泡展示顺序（与 SSE `done.messages` 下标一致，STEP-011）
+- **`items[]`（消息来源）**：`source`, `sort_seq`, `id`, [正文或语音](#voice-projection), `created_at`, `emotion_label`, **`delivery_status`**, **`skipped_in_prompt`**, `is_read`, `trigger_type`（H5 的 assistant 与 agent 行返回布尔 `is_read`，user 与 call 返回 null。仅 agent 有 `trigger_type`）。
+- **`delivery_status` 取值**与 **`backend/constants/__init__.py`** 中单点常量一致（示例：`delivered`、`pending_llm`、`failed_timeout`、`failed_error`、`failed_blocked`），**不在**契约全文复制枚举表（J2）；**多气泡**：同一 `round_id` 下可有 **多条** `source=assistant` 行，按 `sort_seq` **升序**即为气泡展示顺序（与 SSE `done.messages` 下标一致，STEP-011）
 - **只读恢复投影**：timeline GET 不仲裁、恢复或修改聊天业务状态。持久 dispatch 的 startup/周期有限扫描见 [SQL lifecycle](data.md#chat-lifecycle)；原请求状态核实见 [SubmissionStatus](#submission-status)。
 - **assistant / agent 行**：`delivery_status`、`skipped_in_prompt` **键存在且值为 `null`**（A1）
 - **关联表**：conversation_log, agent_message
 - **状态**：已实现
 
 <a id="voice-timeline"></a>
-#### H5语音时间线扩展
+#### H5 通话卡片时间线扩展
 
 H5调用内部get_timeline时固定`include_calls=True`；**include_calls不是公开Query参数**。增加source=call，复用同一sort_seq排序，item增加`call_id,duration_seconds,call_status,summary_status,call_summary`；其他来源这五字段为null。call_summary仅在ready、未过期、未删除时可读；摘要稍后完成只更新原卡片，不新增sort_seq。危机资源以`crisis_resource`安全投影加入，不泄露隔离原文；其他项目为null。
 
@@ -89,19 +151,65 @@ H5调用内部get_timeline时固定`include_calls=True`；**include_calls不是�
 
 #### 部署与网关（对话 SSE）
 
-- **Nginx**：仓库 `nginx/nginx.conf` 的 **300 秒**为代理 idle timeout，不是整轮业务 D。新链整轮固定180秒，服务端等待余量与 H5 transport margin 见[计时参数](data.md#chat-timing)及[客户端配置](../h5-app/api.md#chat-client-timing)。此前基于旧120秒等待的130秒建议不作为新链有效上界；这些源码/配置事实不代表本轮部署或业务开放。
+- **Nginx**：仓库 `nginx/nginx.conf` 的 **300 秒**为代理 idle timeout，不是整轮业务 D。新链整轮固定180秒，服务端等待余量与 H5 transport margin 见[计时参数](data.md#chat-timing)及[客户端配置](../h5-app/chat.md#chat-client-timing)。此前基于旧120秒等待的130秒建议不作为新链有效上界；这些源码/配置事实不代表本轮部署或业务开放。
 
 ##### 环境与通用 LLM HTTP 超时
 
 - **配置**：环境变量 **`LLM_TIMEOUT`**（秒），由 **`backend/config.py`** 的 **`get_llm_timeout_seconds()`** 读取；**代码默认值 45**（与 **`LLM_TIMEOUT_CHAT`** 默认对齐）。本地/部署时在项目根目录 **`.env`** 中设置（模板见 **`.env.example`**）；**`backend/config.py`** 在 import 时对 **`项目根目录/.env`** 执行 **`load_dotenv`**。
 - **语义**：单次 HTTP 上限作用于 **`httpx` 请求**；同一调用仍可能经 **`llm_client.chat_sync` 内最多 3 次 POST**（`LLM_MAX_RETRIES=2`）+ **1s / 2s** 退避。
-- **典型落点**（`timeout_sec` **未**传入 **`chat_sync`** 或与 **`get_llm_timeout_seconds()`** 同源）：**AI 日记**（`diary_service` 主/兜底两次 **`chat_sync`**）、**对话记忆提取 LLM**、**管理后台配置发布前人格测试集**（`admin_config_service` → **`chat_with_parse`**）、**`llm_client.chat_stream`**。
+- AI 日记、管理后台配置发布前人格测试集和 `llm_client.chat_stream` 使用通用超时。
+- **Step6 记忆提取**独立读取 `STEP6_THINKING_MODE`（默认 `disabled`，可选 `low`）和 `STEP6_TIMEOUT_SECONDS`（默认 60 秒，范围 1～80 秒）。普通聊天、OpenAPI 和预约主动消息在提取前一次读取，配置无效时直接记录失败。每次模型调用同时限制 HTTP 等待和请求总耗时，关闭客户端内部重试。编排器首次失败后等待 0.5 秒再试一次，每轮至多发出两次提取请求。Step5 回复设置独立生效。[任务状态与原因](../memory-knowledge/api.md#step6-effect-status)
 - **P0–P4 主动消息（与上条区分）**：**`agent_service._call_llm_for_agent_prompt`** → **`chat_with_step5_parse`**，显式传入 **`get_llm_timeout_chat_seconds()`**（默认 **45s**）；**不**走 **`generate_with_fallback`**。本轮未改其回复模型、超时或兜底行为。
 - **新链的有界调用**：H5/OpenAPI/Step8 的真实 Step1.5 改写按冻结 profile 限单调用20秒及最多一次失败重试；新主链回复按原冻结 profile 和 D。该局部例外不修改本节通用 `LLM_MAX_RETRIES`、普通 Agent 或其它模型调用配置，见[召回消费](#m8-retrieval-consumption)。
 
 ---
 
-H5 与 OpenAPI 的发送及合格重发在执行领取时冻结已发布 Step 5 的正文、回复模型、思考开关及强度、联网策略和版本。同一轮在首次模型请求之前遇到执行器换手时，通过领取记录恢复原版本。历史清理保留尚可由新执行器接手的版本。之后新发起的轮次读取新的生效配置。生成前按该型号官方计数并复核预算，实际请求显式传 `thinking.type=enabled|disabled`。指定强度时发送 `reasoning_effort`，允许联网时发送 `web_search_options={}`，搜索由供应方按需决定。关闭联网时省略该参数。同一模型适用于生成和对应的官方分词。Turbo 上下文上限为 256K token，并受业务预算和输出预留约束。路由跟随项独立取环境型号。需要查询时用新 Lite 关闭思考改写，落库后异步 Step 6 使用新 Lite 和润色前的原始 Step 5 消息。客户端沿用原消息格式与重发资格。
+<a id="voice-decision"></a>
+### 普通聊天回复与收听许可
+
+普通聊天 H5 和 v1 从本次领取的 Step5 生效正文派生 `chat-voice-1.7.1`，保留版本、原版与派生版摘要、兼容判据。共享正文和其他业务入口不改。兼容旧版不产生发布资格。[模板版本与测试](../persona-prompt-world-state/api.md#ordinary-prompts) · [输入预算与裁剪](../persona-prompt-world-state/data.md#dialogue-shared-context)
+
+- 本轮按正式输入顺序组装，历史轮只读，按已完成轮及关联媒体计算近十轮频率。保留完整入包历史、正文及必需 ID，辅助坐标仅来自实际入包消息。预算紧张先舍弃辅助坐标、代拟和事实提示，记录裁剪原因。缺少必要定位说明时关闭合成，必需输入放不下仍按预算失败。辅助提示不进入召回和历史。
+- 识别线索只在执行上下文中使用。本人末句明确否定尾段识别情绪，或明确开心、悲伤与末段相反时，整条丢弃线索，其他消息独立处理。保留原转写，不猜测新标签、不重识别、不改变记忆。处理结束清除临时分句。
+- 本组本人明确指令按顺序核对最后改口，可分在多条消息。评价文字效果、录音输入、朗读内容里的「只」均不能决定回复形式。混发指定台词和可复制文字分列，书面材料保留可用文字。申诉材料分别核对提交与截止、否定与更正，不能从提交记录推定附件、来源、截图或处罚。拦截范围受[两项独立开关](#chat-reply-checks)约束。
+
+| Step5 输出 | 约定 |
+|---|---|
+| 原业务字段 | `inner_monologue, messages, relation_change, future, emotion, knowledge_expand` 保留。全部正文放在 1～5 条 `{type:"text",content}` 原稿，坐标不能代写正文。 |
+| 意愿与选择 | `voice_request` 为 `auto/prefer_voice/voice_only/text_only/unknown/conflict`，冲突可附 `conflict_voice_request`。`reply_mode=text/voice`，语音分支要求布尔 `need_voice_processing`，可带 `speech_style`，默认自然。 |
+| 收听动作 | `listening_state_action=keep/disable/restore`。持续禁听或恢复提供 `trigger_message_id, trigger_span`。禁听另有 `time_kind=default/duration/until`，后两种另给 `time_message_id, time_span`。单次文字要求不改变长期状态。 |
+| 指定目标 | `voice_targets[]` 包含 `message_id, span, kind=verbatim/requested, draft_positions`。历史引文另给 `source_message_id, source_role, source_span` 或标 `source_status=unresolved`。区间按单条 Unicode 码点从 0 起左闭右开，稿位从 1 起。ID 原则上为正整数，校验也接受等值、无前导零的 ASCII 十进制字符串，最大为有符号 64 位正值，保留类型异常。 |
+
+服务端保留受限原值，另以本人来源、完整引文、目标位置和本轮实际能力核实意愿。只继承同组要求。账号与有效代加锁后分别核对动作和时间的来源、顺序、正文、指代及区间，先提交[收听结论](data.md#voice-listening)，交付失败不回滚。解除未经确认时仍限制语音。重复依据不再执行，不得承诺未经核准的状态或时长。
+
+<a id="voice-delivery"></a>
+#### 加工、合成与提交
+
+1. **选择分支**　`direct` 直读、`process` 语音加工、`text` 文字、`d3` 技术回退、`status` 仅提示和 `failed` 失败互斥。服务端不代选语音。文字按原开关与双路抽样，语音只按主答判断，不用文字开关。出站前短事务领取本代一次加工机会。语音加工关闭思考，最多 `min(30 秒, 剩余时间 − 17 秒)`，不足不调用。Step8 不变。
+2. **校验整稿**　文字沿用六段模板和消息数组，语音返回含 `messages` 数组的对象，至少一条语音，文字项仅含 `type,content`，语音可加 `speech_style`。有已核实目标时必须附 `target_map`，键与目标逐一对应，无目标时省略。原始结构、内容安全、语义、收听承诺和位置均要核对。指定只读部分时通过 `only_target_audio` 约束目标，分条、合读及混排逐项核准。不得朗读其余文字、书面材料或链接。错拆合或任一加工项无效都整份作废，重新核对整份原稿。原稿不能安全拆开时不得整段照读，只有已许可文字才可保留。
+3. **核对原句**　逐项按指定位置比对，允许首尾空白与不影响读法的停顿。整张目标表缺失只允许从单条可信指令和唯一原文、完整稿位独立核验。历史须由当前本人指令指向实际可读的唯一发言人、消息和出现位置，合成前及提交时均复查。引用的旧承诺或旧禁令不影响其他位置和当前状态。原稿逐字不符报 `verbatim_mismatch`，禁止借文字或技术回退交付。来源不明或失权为 `history_unresolved`，只提示「请重新发一下要逐字朗读的原句」。
+4. **逐条合成**　`final_script` 仅返回核准台词。每代一次领取，按位置及尝试号核对资格、剩余时间、资源与锁定音色。自然、未指定、冲突或未验证的语气用 `seed-tts-2.0-standard`。每次只提交一句已核准台词和当前快照。仅开启且验证匹配的语气用 `seed-tts-2.0-expressive`，通过固定 `additions.context_texts` 设置，禁止传情绪标签或对话上下文。增强已明确结束且符合可降级条件才可再试一次 Standard，未知结果不重播。
+5. **整轮提交**　仅完整、经 FFmpeg 解码核准、非静音且已私有保存的成功项可交付。单条最多 30 秒，按顺序累计最多 60 秒，超限项剔除，封闭后迟到结果不补发。`commit_success` 在同一事务复查有效代、许可、来源、目标、限制、时长、音色及资源，按顺序绑定消息。仅明确的能力、超时、合成或存储等技术原因可按 D3 回退文字。有效禁听按文字许可处理，只收语音且冲突时仅返回状态。提交未知先核实，未引用的资源待清理。
+6. **失败与提示**　被拦的原稿不合成、不发原稿、不派发成功后置任务。开启事实校验时，`unsupported_fact, reminder_claim, extra_commitment` 分别指无依据断言、提醒和额外代办，整轮失败沿用 `llm_failed`，客户端为 `model_invalid`。原稿与预览使用同一检查。H5 返回 `failure_reason, failure_message, can_resend, retry_denied_reason`，必要时附 `failure_note`。内容拦截、冲突、历史或来源缺失、执行丢失及被替代的代不允许原组重试。其他情形仍按[当前资格](#resend-eligibility)裁决。
+
+H5 与 OpenAPI 的发送及合格重发在执行领取时冻结已发布 Step 5 的正文、回复模型、思考开关及强度、联网策略和版本。同一轮在首次模型请求之前遇到执行器换手时，通过领取记录恢复原版本。历史清理保留尚可由新执行器接手的版本。之后新发起的轮次读取新的生效配置。生成前按该型号官方计数并复核预算，实际请求显式传 `thinking.type=enabled|disabled`。指定强度时发送 `reasoning_effort`，允许联网时发送 `web_search_options={}`，搜索由供应方按需决定。关闭联网时省略该参数。同一模型适用于生成和对应的官方分词。Turbo 上下文上限为 256K token，并受业务预算和输出预留约束。路由跟随项独立取环境型号。需要查询时用新 Lite 关闭思考改写，落库后异步 Step 6 使用新 Lite 和润色前的原始 Step 5 消息。客户端按各自入口接收气泡及重试资格。
+
+<a id="chat-reply-checks"></a>
+##### 普通聊天回复校验开关
+
+后台「聊天语音消息 → 开放与发布」通过 `GET /api/admin/chat-voice/config` 读取两个独立开关。未配置时两项均为 `enabled=false`、`version=0`。H5 和 OpenAPI 普通聊天在首次领取时冻结各自的值。执行器换手沿用本轮记录，后续新轮次读取最新配置。
+
+| 校验 | 读取字段 | 写入接口 | 配置键 |
+|---|---|---|---|
+| 普通聊天事实校验 | `data.fact_check` | `POST /api/admin/chat-voice/config/fact-check` | `chat_fact_check_enabled` |
+| 语音加工一致性校验 | `data.voice_consistency` | `POST /api/admin/chat-voice/config/voice-consistency` | `chat_voice_consistency_enabled` |
+
+`super_admin` 和 `tech_ops` 可提交布尔值 `enabled` 和该项当前整数 `version`。旧版本拒绝更新。实际变更时写入 `admin_config`，该项版本递增并记录操作。其他有查看权限的角色只读。两项开关均独立于语音草稿、验收和发布。
+
+- 事实校验开启时检查文字及语音原稿、加工结果和回退内容，拦截缺乏依据的事实、虚假提醒及额外承诺。关闭时跳过这三类回复拦截。
+- 语音加工一致性校验开启时比较 Step5 原稿与 Step5.5 语音加工稿。触发 `changed_content` 时丢弃加工稿。用户明确要求听整轮普通闲聊，未指定局部、分条或文字，且每条原稿都安全、可朗读并且不含需复制的信息或书面材料时，可按原顺序逐条合成原稿。其余场景沿用原回退规则。
+- 关闭语音加工一致性校验后，语音加工仍由 Step5 按轮选择。跳过上述原稿比对，措辞、时间及数字可能变化。文字润色的抽样开关 `step5_5_enabled` 和文字稿的一致性校验不受影响。
+- 内容安全、收听权限、真实预约写入、指定逐字朗读、链接原样交付和气泡结构检查始终保留。两项校验的准确性改进见 [TD-045](../../../tech-debt/active/chat-emotion.md#td-045)。
 
 <a id="m8-retrieval-consumption"></a>
 ### 新文字链的同源召回与 Prompt 消费
@@ -114,18 +222,18 @@ H5 与 OpenAPI 在同一 generation/lease 冻结本轮包、配置与可见上�
 
 每路按自身 final_top_k；角色三路按 character_global→character_private→character_knowledge 逐名次轮转，user 独立预算。计数覆盖整条正文、标题、标签和分隔符，首条放不下即停该路；总超限沿原裁剪优先级，角色逆成功选入序删尾，保留前缀且不补位。最终身份/代/当前正文核验失效时，同路后缀一并淘汰，重新渲染及计数。候选正文是数据，控制字符及模块分隔符转义；标签与 key:value 由可信 metadata 得出，ID/归属保留结构化 DTO，不将正文/Prompt 放入 repr 或日志。[Prompt 结果与身份结构](../memory-knowledge/data.md)不以候选命中替代最终选入。
 
-`reserve_prompt` 在SQL最终核验、持久 claim 和原 D 下重计数，返回 `use_claim_id/use_deadline_at`。`GuardedModelClient.send` 核原 claim、模型及预算，使用原 datetime D 与 monotonic D 较早者；body.complete 后持久确认 handoff，无合法原预留结果不得发送。生成调用最多 60 秒，并受原 D 扣除 5 秒提交预留的时限约束。对同一持久使用凭据只做一次模型发送，响应超时沿原生成失败或核实流程处理。上下文、检索、回复、安全/5.5及提交均受原D约束；回复模型及人格保持原冻结 profile。诊断只消费同源读取/改写/召回/重排/选入，不调用回复模型、不触发Step6、不写聊天业务状态，诊断操作与历史规则见[记忆后台契约](../memory-knowledge/api.md)。
+`reserve_prompt` 在SQL最终核验、持久 claim 和原 D 下重计数，返回 `use_claim_id/use_deadline_at`。`GuardedModelClient.send` 核原 claim、模型及预算，使用原 datetime D 与 monotonic D 较早者；body.complete 后持久确认 handoff，无合法原预留结果不得发送。普通聊天 H5 和 OpenAPI 的 Step5 主模型单次调用最多 90 秒，Step8 预约消息生成最多 60 秒。两者都受原 D 扣除 5 秒提交预留的时限约束。对同一持久使用凭据只做一次模型发送，响应超时沿原生成失败或核实流程处理。上下文、检索、回复、安全/5.5及提交均受原D约束；回复模型及人格保持原冻结 profile。诊断只消费同源读取/改写/召回/重排/选入，不调用回复模型、不触发Step6、不写聊天业务状态，诊断操作与历史规则见[记忆后台契约](../memory-knowledge/api.md)。
 
 `PromptBuilder.build_memory_prompt` 返回结构化结果。后台旧 Prompt Test 固定走 `build_legacy_mock_prompt -> str`，保留当前/草稿/override、原角色、原回复模型及 len 文本语义，不调用真实索引；三个只读预览不启用外部调用或业务写，不能由客户端借 mock 开关豁免真实候选身份。普通 Agent 保留原 helper/读取算法。
 
 Step6 在提取模型调用前冻结 writer；`upsert_step6_vectors` 返回 `{counts,items}`，源确认即计源成功，索引 pending 由独立 IndexWorker 恢复；BM25故障不能导致重新提取或重复关系副作用。原11字段、Step5原回复输入、成功后异步边界、标量写回和同 Key 覆盖保持，回执唯一结构见[记忆写入接口](../memory-knowledge/api.md)。
 
-成功历史轮含该 generation 实际入包的用户消息与本轮全部回复。旧记录按完整 round_id 或已闭合的连续段归轮，按 sort_seq/id 确定顺序，排除失败、未闭合及当前包。Step5.5、Step6 仍用原最近 10 条；公开入参、幂等、取消和成功后处理沿用各入口协议。[冻结上下文](../persona-prompt-world-state/data.md#dialogue-shared-context)
+成功历史轮含该 generation 实际入包的用户消息与本轮全部回复。旧记录按完整 round_id 或已闭合的连续段归轮，按 sort_seq/id 确定顺序，排除失败、未闭合及当前包。文字润色沿用原上下文，Step6 按[当前窗口与候选边界](../memory-knowledge/api.md#ordinary-step6-extraction)执行；公开入参、幂等、取消和成功后处理沿用各入口协议。[冻结上下文](../persona-prompt-world-state/data.md#dialogue-shared-context)
 
 <a id="chat-idempotency"></a>
 ### 准入身份与重复请求
 
-`chat_service.submit` 经 `chat_lifecycle.admit` 原子保存可信 user、operation、原 request ID、源消息/序号、额度、承接代及 dispatch；锁内归属/窗口使用 current read 并刷新 ORM，避免锁前 RR 旧快照。SQL 提交确认后派发。身份以同用户+operation+原Unicode字节确定，不按 H5/OpenAPI/API key 拆域，不 trim ID。H5 `client_message_id`≤64、`client_resend_id`≤128；OpenAPI 可选 Idempotency-Key 同限。空串合法，缺失/null 生成内部 UUID；send 指纹使用已接受 strip 正文。同ID同输入只读复用原次，异输入10109；不新增 user、扣额度、换代、重复LLM或续 D。resend 冻结原消息集合且不新增user；原2次/60秒额度不因重复请求刷新。
+`chat_service.submit` 经 `chat_lifecycle.admit` 原子保存可信 user、operation、原 request ID、源消息/序号、额度、承接代及 dispatch；锁内归属/窗口使用 current read 并刷新 ORM，避免锁前 RR 旧快照。SQL 提交确认后派发。身份以同用户+operation+原Unicode字节确定，不按 H5/OpenAPI/API key 拆域，不 trim ID。H5 `client_message_id`≤64、`client_resend_id`≤128；OpenAPI 可选 Idempotency-Key 同限。普通文字的空串 ID 合法，缺失或 null 时生成内部 UUID。文字首发指纹 v1 取已受理的去首尾空白正文，语音 v2 绑定草稿 ID 和已验证音频摘要。同ID同输入只读复用原次，异输入10109；不新增 user、扣额度、换代、重复LLM或续 D。resend 冻结原消息集合且不新增user；原2次/60秒额度不因重复请求刷新。
 
 SQL 准入 accepted_at 冻结180秒及计时版本；最终成功决定、提交未知、lease/dispatch 与有限恢复唯一依据见[持久状态](data.md#chat-lifecycle)。10110/未核实期间不可盲重发，不按正文或时间猜请求身份。
 
@@ -146,8 +254,10 @@ SQL 准入 accepted_at 冻结180秒及计时版本；最终成功决定、提交
 | accepted_generation_id / effective_generation_id | 原接受代与当前承接有效代，未知为null |
 | accepted_at / original_deadline_at / effective_deadline_at | 原接受时间、原代D、当前有效代D，未知为null |
 | reconcile_until / dedupe_expires_at | 原核实截止与身份保留截止，未知为null |
-| source_messages | 原submission ordinal排序 `{source:'user',id,sort_seq:<十进制字符串>}[]` |
-| result | 确认成功为 `{round_id,messages:[{id,sort_seq:<字符串>,type:'text',content,is_read:<布尔>}],emotion:{label,confidence}}`，其它null |
+| source_messages | 原请求按 ordinal 排列的 `{source:'user',id,sort_seq:<十进制字符串>}`，语音附受限媒体字段。 |
+| carried_messages | 有效代实际承接的输入，有序返回，不覆盖原请求来源。 |
+| pending_message_ids / capacity_revision | 当前待处理正式输入 ID 与十进制容量修订，旧版不得覆盖新版。 |
+| result | 成功为 `{round_id,messages,emotion}` 及适用的收听提示，其他为 null。气泡含 `id,sort_seq,type,is_read` 及[对应内容](#voice-projection)。 |
 | can_resend | 后端原窗口/额度/活动代判断；未知一律false |
 
 读存储失败输出 unverified/storage_unavailable/unavailable，空源/结果且不可重发；过D或lease未知也不伪造成功/失败终态。GET不仲裁、不恢复、不写业务状态。原记录墓碑为expired，与not_found及读取未知分开。
@@ -155,19 +265,21 @@ SQL 准入 accepted_at 冻结180秒及计时版本；最终成功决定、提交
 <a id="chat-sse-state"></a>
 ### SSE 与历史状态投影
 
-H5 每个已保存气泡的最后一个 delta 带 `completed_message:{id,sort_seq}`，其中序号为十进制字符串。已取得提交状态时同时携带 `is_read`，即使重放同一个请求，已经确认的气泡也保持已读。H5 和 Open 提交状态查询的 `result.messages[]` 同时返回当前 `is_read`。原 meta.message_count、delta.message_index、done.messages/emotion 及 failed/obsolete 保留。meta/done 增 `operation/request_id/source_messages/accepted_generation_id/effective_generation_id/effective_deadline_at/reconcile_until/state_revision/can_resend`；delta 增 generation_id/state_revision；done 增 round_id 与已保存 assistant id/sort_seq。成功 messages 仍以最终入库气泡为真相，不预铺空气泡；旧代/低修订不能覆盖新代。H5 的消息身份与有界等待消费见[客户端同步](../h5-app/api.md#chat-submission-sync)，Open 成功仍为 messages/emotion/round_id，原 timeline 十字段不扩展。
+H5 纯文字回复轮中，每个已保存气泡的最后一个 `delta` 带 `completed_message:{id,sort_seq}`，其中序号为十进制字符串。已取得提交状态时同时携带 `is_read`，即使重放同一个请求，已经确认的气泡也保持已读。H5 和 Open 提交状态查询的 `result.messages[]` 同时返回当前 `is_read`。原 meta.message_count、delta.message_index、done.messages/emotion 及 failed/obsolete 保留。
+
+meta/done 增 `operation/request_id/source_messages/accepted_generation_id/effective_generation_id/effective_deadline_at/reconcile_until/state_revision/can_resend`；身份已核实时另带 carried_messages、pending_message_ids 和 capacity_revision。delta 增 generation_id/state_revision；done 增 round_id 与已保存 assistant id/sort_seq。成功 messages 仍以最终入库气泡为真相，不预铺空气泡；旧代/低修订不能覆盖新代。H5 的消息身份与有界等待消费见[客户端同步](../h5-app/chat.md#chat-submission-sync)，Open 成功仍为 messages/emotion/round_id，原 timeline 十字段不扩展。
 
 Admin既有历史先按原规则计数/分页，再按(conversation或agent,id)批量投影；仅user行增加 processing_state/status_reason/state_origin/state_revision/status_observed_at。origin 可 lifecycle/legacy/unavailable，assistant/普通agent不造user状态；原角色、日期、分页、sort_seq不变，GET只读。后台页面、权限及手动刷新唯一见[后台契约](../admin-security-accounts/api.md#memory-admin-history-state)。
 
 <a id="resend-eligibility"></a>
 ### GET /api/chat/resend-eligibility
 
-Bearer用户只读 `ApiResponse.data={can_resend,message_ids,state_origin}`。复用原窗口、2次/60秒额度和活动代谓词；候选须确认为 failed_timeout/failed_error 且不是content_blocked。存储未知返回false/[]/unavailable。POST仍重新校验；此接口不自动重发，不给管理端代理用户重发资格。
+Bearer 用户只读。返回 `can_resend, message_ids, state_origin` 及可核实的 `pending_message_ids, capacity_revision`。有候选时给出 `group_id, group_version`。仅当前未关闭失败组、输入均为 `failed_timeout/failed_error`、终态可重试且未耗尽额度才允许重试。存储未知返回 false、空集合及 unavailable。POST 在账号锁内复查。禁止后台代理重发。
 
 <a id="client-timing-operation"></a>
 ### GET /api/chat/client-timing
 
-Bearer用户只读 `ApiResponse.data` 为 `chat_client_timing.CLIENT_TIMING` 的配置投影，不写 SQL/Redis、不调用模型。字段、范围及客户端消费唯一见[H5计时](../h5-app/api.md#chat-client-timing)；返回 timing_config_version/server_timing_config_version。非法参数在 chat router/真实main装载时拒绝，不延长原业务D。
+Bearer用户只读 `ApiResponse.data` 为 `chat_client_timing.CLIENT_TIMING` 的配置投影，不写 SQL/Redis、不调用模型。字段、范围及客户端消费唯一见[H5计时](../h5-app/chat.md#chat-client-timing)；返回 timing_config_version/server_timing_config_version。非法参数在 chat router/真实main装载时拒绝，不延长原业务D。
 
 ## AppShell 源码增量（2026-10-23）
 

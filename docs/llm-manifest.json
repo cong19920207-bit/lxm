@@ -225,17 +225,22 @@
         "shared-auth-rbac"
       ],
       "keywords": [
-        "shared-auth-rbac"
+        "shared-auth-rbac",
+        "语音消息权限",
+        "播放名单"
       ],
       "code_paths": [
         "backend/utils/admin_auth.py",
-        "backend/routers/admin/auth.py"
+        "backend/routers/admin/auth.py",
+        "backend/services/chat_voice_permissions.py"
       ],
       "route_prefixes": [],
       "depends_on": [
         "contract-shared-conventions"
       ],
-      "related_documents": [],
+      "related_documents": [
+        "contract-chat-emotion-admin"
+      ],
       "related_td": [],
       "max_lines": 400,
       "legacy_order": 2
@@ -329,7 +334,9 @@
         "文案组",
         "entry-copy",
         "消息页",
-        "敲窗"
+        "敲窗",
+        "语音首次说明",
+        "chat_voice_notice"
       ],
       "code_paths": [
         "backend/routers/app.py",
@@ -373,7 +380,8 @@
         "frontend/static/js/app/entry-performance.js",
         "frontend/static/css/home-window.css",
         "alembic/versions/v10z_entry_copy.py",
-        "alembic/versions/v11a_entry_seed.py"
+        "alembic/versions/v11a_entry_seed.py",
+        "frontend/static/js/chat-voice-recorder.js"
       ],
       "route_prefixes": [
         "/api/app",
@@ -388,7 +396,8 @@
         "contract-life-feed-api",
         "contract-bgm-api",
         "contract-pet-system-api",
-        "contract-daily-star-api"
+        "contract-daily-star-api",
+        "contract-h5-app-chat"
       ],
       "related_td": [
         "TD-015",
@@ -397,6 +406,56 @@
       ],
       "max_lines": 480,
       "legacy_order": 5
+    },
+    {
+      "id": "contract-h5-app-chat",
+      "path": "docs/contract/current/h5-app/chat.md",
+      "status": "current",
+      "authority": "canonical",
+      "scopes": [
+        "h5-app"
+      ],
+      "keywords": [
+        "聊天语音消息",
+        "按住说话",
+        "上滑取消",
+        "语音气泡",
+        "已听",
+        "转文字",
+        "发送队列",
+        "重试回复",
+        "思考中",
+        "chat_send_queue",
+        "chat-voice-recorder"
+      ],
+      "code_paths": [
+        "frontend/pages/chat.html",
+        "frontend/static/js/pages/chat.js",
+        "frontend/static/js/chat-voice-activity.js",
+        "frontend/static/js/chat-voice-input.js",
+        "frontend/static/js/chat-voice-messages.js",
+        "frontend/static/js/chat-voice-recorder.js",
+        "frontend/static/js/chat-voice-worklet.js",
+        "frontend/static/js/chat-submissions.js",
+        "frontend/static/js/chat-send-queue.js",
+        "frontend/static/js/chat-reply-timing.js",
+        "frontend/static/js/chat-thinking.js"
+      ],
+      "route_prefixes": [
+        "/api/chat/voice",
+        "/api/chat/submissions"
+      ],
+      "depends_on": [
+        "contract-h5-app-api",
+        "contract-chat-emotion-api"
+      ],
+      "related_documents": [
+        "contract-bgm-api",
+        "contract-realtime-voice-api"
+      ],
+      "related_td": [],
+      "max_lines": 320,
+      "legacy_order": 221
     },
     {
       "id": "contract-chat-emotion-data",
@@ -410,7 +469,22 @@
         "chat-emotion",
         "chat-emotion-data",
         "AppShell",
-        "memory_router_trace"
+        "memory_router_trace",
+        "聊天语音消息",
+        "chat_voice_message",
+        "chat_voice_listening",
+        "chat_voice_draft",
+        "chat_voice_cleanup",
+        "chat_send_intent",
+        "chat_group_attempt",
+        "chat_voice_usage",
+        "chat_voice_alert",
+        "chat_voice_admin_grant",
+        "chat_voice_admin_audit",
+        "chat_voice_config",
+        "message_type",
+        "heard_at",
+        "transcript_viewed_at"
       ],
       "code_paths": [
         "backend/routers/chat.py",
@@ -419,16 +493,49 @@
         "frontend/static/js/pages/chat.js",
         "frontend/static/js/chat-submissions.js",
         "backend/services/memory_router_trace.py",
-        "alembic/versions/v9y_dialogue_router.py"
+        "alembic/versions/v9y_dialogue_router.py",
+        "backend/models/chat_group.py",
+        "backend/models/chat_lifecycle.py",
+        "backend/models/chat_send.py",
+        "backend/models/chat_voice.py",
+        "backend/models/chat_voice_access.py",
+        "backend/models/chat_voice_alert.py",
+        "backend/models/chat_voice_cleanup.py",
+        "backend/models/chat_voice_draft.py",
+        "backend/models/chat_voice_usage.py",
+        "backend/models/conversation_log.py",
+        "alembic/versions/v11b_chat_voice.py",
+        "alembic/versions/v11c_chat_voice_listening.py",
+        "alembic/versions/v11d_chat_voice_draft.py",
+        "alembic/versions/v11e_chat_send_intent.py",
+        "alembic/versions/v11f_chat_group.py",
+        "alembic/versions/v11g_chat_origin.py",
+        "alembic/versions/v11h_chat_playback.py",
+        "alembic/versions/v11i_chat_delivery.py",
+        "alembic/versions/v11j_chat_transcript_view.py",
+        "alembic/versions/v11k_chat_timing.py",
+        "alembic/versions/v11l_chat_admin_access.py",
+        "alembic/versions/v11m_chat_usage.py",
+        "alembic/versions/v11n_chat_alert.py",
+        "alembic/versions/v11o_chat_cleanup.py",
+        "backend/services/chat_voice_messages.py",
+        "backend/services/chat_voice_listening.py",
+        "backend/services/chat_voice_storage.py",
+        "backend/services/chat_voice_reset.py",
+        "backend/services/chat_timing.py"
       ],
       "route_prefixes": [
-        "/api/chat"
+        "/api/chat",
+        "/api/chat/voice"
       ],
       "depends_on": [
         "contract-shared-conventions"
       ],
       "related_documents": [
-        "contract-h5-app-api"
+        "contract-h5-app-api",
+        "contract-chat-emotion-api",
+        "contract-chat-emotion-admin",
+        "contract-memory-knowledge-data"
       ],
       "related_td": [
         "TD-015",
@@ -454,7 +561,22 @@
         "chat-emotion",
         "chat-emotion-api",
         "AppShell",
-        "聊天未读"
+        "聊天未读",
+        "聊天语音消息",
+        "录音草稿",
+        "ASR",
+        "TTS",
+        "转文字",
+        "混发",
+        "已听",
+        "收听限制",
+        "语音回放",
+        "语音加工",
+        "voice_capability",
+        "voice_draft_id",
+        "chat.voice.v1",
+        "chat-voice-1.7.1",
+        "chat_group_attempt"
       ],
       "code_paths": [
         "backend/routers/chat.py",
@@ -464,10 +586,43 @@
         "frontend/static/js/chat-submissions.js",
         "backend/services/chat_unread.py",
         "frontend/static/js/chat-unread.js",
-        "frontend/static/js/chat-unread-view.js"
+        "frontend/static/js/chat-unread-view.js",
+        "backend/routers/chat_voice.py",
+        "backend/routers/chat_voice_media.py",
+        "backend/schemas/chat.py",
+        "backend/services/chat_lifecycle.py",
+        "backend/services/chat_send_identity.py",
+        "backend/services/chat_groups.py",
+        "backend/services/chat_client_timing.py",
+        "backend/services/chat_execution_context.py",
+        "backend/services/timeline_read_service.py",
+        "backend/services/chat_voice_drafts.py",
+        "backend/services/chat_voice_asr.py",
+        "backend/services/chat_voice_tts.py",
+        "backend/services/chat_voice_storage.py",
+        "backend/services/chat_voice_projection.py",
+        "backend/services/chat_voice_listening.py",
+        "backend/services/chat_voice_decision.py",
+        "backend/services/chat_voice_delivery.py",
+        "backend/services/chat_voice_processing.py",
+        "backend/services/chat_voice_arrangement.py",
+        "backend/services/chat_voice_synthesis.py",
+        "backend/services/chat_voice_terminal.py",
+        "backend/services/chat_voice_reply.py",
+        "backend/services/chat_voice_targets.py",
+        "backend/services/chat_voice_history.py",
+        "backend/services/chat_voice_claims.py",
+        "backend/services/chat_voice_origin.py",
+        "backend/services/chat_voice_capabilities.py",
+        "backend/services/chat_voice_prompt.py",
+        "backend/services/chat_voice_context.py",
+        "backend/services/chat_voice_instructions.py",
+        "backend/services/chat_voice_timing.py"
       ],
       "route_prefixes": [
-        "/api/chat"
+        "/api/chat",
+        "/api/chat/voice",
+        "/api/chat/submissions"
       ],
       "depends_on": [
         "contract-shared-conventions"
@@ -476,7 +631,13 @@
         "contract-realtime-voice-api",
         "contract-realtime-voice-data",
         "contract-realtime-voice-admin-ui",
-        "contract-h5-app-api"
+        "contract-h5-app-api",
+        "contract-chat-emotion-admin",
+        "contract-chat-emotion-data",
+        "contract-h5-app-chat",
+        "contract-memory-knowledge-api",
+        "contract-persona-api",
+        "contract-openapi-api"
       ],
       "related_td": [
         "TD-015",
@@ -485,10 +646,82 @@
         "TD-019",
         "TD-020",
         "TD-023",
-        "TD-030"
+        "TD-030",
+        "TD-045"
       ],
       "max_lines": 400,
       "legacy_order": 7
+    },
+    {
+      "id": "contract-chat-emotion-admin",
+      "path": "docs/contract/current/chat-emotion/admin-ui.md",
+      "status": "current",
+      "authority": "canonical",
+      "scopes": [
+        "chat-emotion"
+      ],
+      "keywords": [
+        "聊天语音消息",
+        "语音消息后台",
+        "配置发布",
+        "分端验收",
+        "试听",
+        "盲听",
+        "用量",
+        "满足率",
+        "告警",
+        "播放授权",
+        "清理重试",
+        "chat_voice_usage",
+        "chat_voice_config",
+        "chat_voice_acceptance"
+      ],
+      "code_paths": [
+        "admin/pages/chat-voice.html",
+        "backend/routers/admin/chat_voice.py",
+        "backend/routers/admin/chat_voice_ops.py",
+        "backend/tasks/scheduler.py",
+        "admin/static/js/chat-voice-access.js",
+        "admin/static/js/chat-voice-cleanup.js",
+        "admin/static/js/chat-voice-listen.js",
+        "admin/static/js/chat-voice-ops.js",
+        "admin/static/js/chat-voice-service.js",
+        "admin/static/js/chat-voice-stats.js",
+        "admin/static/js/chat-voice.js",
+        "admin/static/css/chat-voice-listen.css",
+        "admin/static/css/chat-voice-ops.css",
+        "admin/static/css/chat-voice.css",
+        "backend/services/chat_voice_admin.py",
+        "backend/services/chat_voice_permissions.py",
+        "backend/services/chat_voice_acceptance.py",
+        "backend/services/chat_voice_samples.py",
+        "backend/services/chat_voice_trials.py",
+        "backend/services/chat_voice_records.py",
+        "backend/services/chat_voice_access.py",
+        "backend/services/chat_voice_stats.py",
+        "backend/services/chat_voice_usage.py",
+        "backend/services/chat_voice_alerts.py",
+        "backend/services/chat_voice_cleanup.py"
+      ],
+      "route_prefixes": [
+        "/api/admin/chat-voice"
+      ],
+      "depends_on": [
+        "contract-shared-auth-rbac",
+        "contract-chat-emotion-api",
+        "contract-chat-emotion-data"
+      ],
+      "related_documents": [
+        "contract-admin-security-api",
+        "contract-realtime-voice-admin-ui",
+        "contract-persona-api",
+        "contract-memory-knowledge-api"
+      ],
+      "related_td": [
+        "TD-045"
+      ],
+      "max_lines": 400,
+      "legacy_order": 220
     },
     {
       "id": "contract-memory-knowledge-data",
@@ -500,12 +733,19 @@
       ],
       "keywords": [
         "memory-knowledge",
-        "memory-knowledge-data"
+        "memory-knowledge-data",
+        "旧失败候选",
+        "S15语音清理",
+        "INDEPENDENT_TABLES"
       ],
       "code_paths": [
         "backend/routers/memory.py",
         "backend/services/memory_service.py",
-        "backend/services/step6_orchestrator.py"
+        "backend/services/step6_orchestrator.py",
+        "backend/services/chat_step6_window.py",
+        "backend/services/chat_step6_facts.py",
+        "backend/services/chat_voice_reset.py",
+        "backend/services/memory_reset_policy.py"
       ],
       "route_prefixes": [
         "/api/memory",
@@ -514,7 +754,9 @@
       "depends_on": [
         "contract-shared-conventions"
       ],
-      "related_documents": [],
+      "related_documents": [
+        "contract-chat-emotion-data"
+      ],
       "related_td": [
         "TD-017",
         "TD-022",
@@ -540,14 +782,24 @@
         "memory-knowledge-api",
         "router_only",
         "runtime_path",
-        "router-runs"
+        "router-runs",
+        "普通聊天记忆",
+        "旧失败候选",
+        "Step6超时",
+        "chat-memory-1.7.2",
+        "S15语音清理"
       ],
       "code_paths": [
         "backend/routers/memory.py",
         "backend/services/memory_service.py",
         "backend/services/step6_orchestrator.py",
         "backend/services/memory_query_router.py",
-        "backend/services/memory_router_records.py"
+        "backend/services/memory_router_records.py",
+        "backend/services/chat_step6.py",
+        "backend/services/chat_step6_window.py",
+        "backend/services/chat_step6_facts.py",
+        "backend/services/chat_voice_reset.py",
+        "backend/services/memory_reset_policy.py"
       ],
       "route_prefixes": [
         "/api/memory",
@@ -559,7 +811,9 @@
       "related_documents": [
         "contract-realtime-voice-api",
         "contract-realtime-voice-data",
-        "contract-realtime-voice-admin-ui"
+        "contract-realtime-voice-admin-ui",
+        "contract-chat-emotion-api",
+        "contract-chat-emotion-data"
       ],
       "related_td": [
         "TD-017",
@@ -584,13 +838,15 @@
       "keywords": [
         "memory-knowledge",
         "memory-knowledge-admin",
-        "线上路由记录"
+        "线上路由记录",
+        "普通聊天记忆增补"
       ],
       "code_paths": [
         "backend/routers/memory.py",
         "backend/services/memory_service.py",
         "backend/services/step6_orchestrator.py",
-        "admin/static/js/memory-router-records.js"
+        "admin/static/js/memory-router-records.js",
+        "admin/static/js/chat-prompt-lab.js"
       ],
       "route_prefixes": [
         "/api/memory",
@@ -599,7 +855,10 @@
       "depends_on": [
         "contract-shared-conventions"
       ],
-      "related_documents": [],
+      "related_documents": [
+        "contract-persona-api",
+        "contract-chat-emotion-admin"
+      ],
       "related_td": [
         "TD-017",
         "TD-022",
@@ -957,24 +1216,40 @@
       "keywords": [
         "persona-prompt-world-state",
         "persona-api",
-        "memory_query_router_config"
+        "memory_query_router_config",
+        "普通聊天模板",
+        "语音加工",
+        "记忆增补",
+        "chat_step55_voice",
+        "chat_step6_supplement"
       ],
       "code_paths": [
         "backend/models/world_state.py",
         "backend/services/prompt_builder.py",
         "backend/routers/admin/persona.py",
         "backend/routers/admin/memory_router_config.py",
-        "backend/services/memory_router_config.py"
+        "backend/services/memory_router_config.py",
+        "backend/routers/admin/chat_prompt_lab.py",
+        "backend/routers/admin/prompt_mgmt.py",
+        "backend/services/chat_prompt_governance.py",
+        "backend/services/chat_prompt_preview.py",
+        "backend/services/chat_voice_prompt.py"
       ],
       "route_prefixes": [
         "/api/admin/persona",
         "/api/admin/prompts",
-        "/api/admin/prompt/memory-router"
+        "/api/admin/prompt/memory-router",
+        "/api/admin/prompt/ordinary",
+        "/api/admin/prompt/step5",
+        "/api/admin/prompt/test"
       ],
       "depends_on": [
         "contract-shared-conventions"
       ],
-      "related_documents": [],
+      "related_documents": [
+        "contract-chat-emotion-api",
+        "contract-chat-emotion-admin"
+      ],
       "related_td": [
         "TD-002",
         "TD-003",
@@ -995,23 +1270,31 @@
       "keywords": [
         "persona-prompt-world-state",
         "persona-admin",
-        "记忆查询路由"
+        "记忆查询路由",
+        "语音加工",
+        "普通聊天样例"
       ],
       "code_paths": [
         "backend/models/world_state.py",
         "backend/services/prompt_builder.py",
         "backend/routers/admin/persona.py",
-        "admin/static/js/memory-router-config.js"
+        "admin/static/js/memory-router-config.js",
+        "admin/static/js/chat-prompt-lab.js",
+        "admin/pages/prompt.html",
+        "admin/pages/chat-prompt-step3.html"
       ],
       "route_prefixes": [
         "/api/admin/persona",
         "/api/admin/prompts",
-        "/api/admin/prompt/memory-router"
+        "/api/admin/prompt/memory-router",
+        "/api/admin/prompt/ordinary"
       ],
       "depends_on": [
         "contract-shared-conventions"
       ],
-      "related_documents": [],
+      "related_documents": [
+        "contract-persona-api"
+      ],
       "related_td": [
         "TD-002",
         "TD-003",
@@ -1213,7 +1496,9 @@
       ],
       "keywords": [
         "admin-security-accounts",
-        "admin-security-api"
+        "admin-security-api",
+        "聊天语音消息",
+        "voice_status"
       ],
       "code_paths": [
         "backend/routers/admin/accounts.py",
@@ -1229,7 +1514,9 @@
         "contract-shared-conventions",
         "contract-shared-auth-rbac"
       ],
-      "related_documents": [],
+      "related_documents": [
+        "contract-chat-emotion-admin"
+      ],
       "related_td": [],
       "max_lines": 400,
       "legacy_order": 27
@@ -1400,7 +1687,9 @@
         "关系成长外部 API",
         "通话记录",
         "WebSocket",
-        "OpenAPI JSON"
+        "OpenAPI JSON",
+        "语音占位",
+        "语音消息兼容"
       ],
       "code_paths": [
         "backend/routers/open/chat.py",
@@ -1428,14 +1717,17 @@
         "backend/services/daily_star_wishes.py",
         "backend/schemas/open_feed.py",
         "backend/schemas/open_pet.py",
-        "scripts/export_openapi_v1.py"
+        "scripts/export_openapi_v1.py",
+        "backend/services/open_chat_service.py",
+        "backend/services/chat_voice_projection.py"
       ],
       "route_prefixes": [
         "/api/open/v1",
         "/api/admin/users/{user_id}/open-api-key",
         "/api/open/v1/relationship",
         "/api/open/v1/voice",
-        "/api/open/v1/daily-star"
+        "/api/open/v1/daily-star",
+        "/api/open/v1/chat"
       ],
       "depends_on": [
         "contract-shared-conventions",
@@ -1795,7 +2087,8 @@
         "TD-041",
         "TD-042",
         "TD-043",
-        "TD-044"
+        "TD-044",
+        "TD-045"
       ],
       "max_lines": 150,
       "legacy_order": -1
@@ -1842,15 +2135,24 @@
       ],
       "keywords": [
         "chat-emotion",
-        "技术债"
+        "技术债",
+        "TD-045",
+        "事实校验",
+        "语音加工一致性校验",
+        "误拦",
+        "漏判"
       ],
       "code_paths": [
         "backend/routers/chat.py",
         "backend/services/chat_service.py",
-        "backend/models/emotion_log.py"
+        "backend/models/emotion_log.py",
+        "backend/services/chat_voice_claims.py",
+        "backend/services/chat_voice_arrangement.py",
+        "backend/services/chat_voice_admin.py"
       ],
       "route_prefixes": [
-        "/api/chat"
+        "/api/chat",
+        "/api/admin/chat-voice/config"
       ],
       "depends_on": [],
       "related_documents": [
@@ -1861,7 +2163,8 @@
         "TD-015",
         "TD-016",
         "TD-019",
-        "TD-020"
+        "TD-020",
+        "TD-045"
       ],
       "max_lines": 700,
       "legacy_order": 1047
@@ -2823,7 +3126,8 @@
         "语音记忆",
         "CALL-01",
         "VOICE-MEM-01",
-        "VOICE-RECALL-01"
+        "VOICE-RECALL-01",
+        "通话音色来源"
       ],
       "code_paths": [
         "admin/pages/voice-calls.html",
@@ -2862,7 +3166,8 @@
         "contract-diary-api",
         "contract-relationship-api",
         "contract-agent-future-api",
-        "tech-debt-realtime-voice"
+        "tech-debt-realtime-voice",
+        "contract-chat-emotion-admin"
       ],
       "related_td": [
         "TD-038",
@@ -3967,6 +4272,31 @@
       "from": "contract-openapi-data",
       "type": "related_to",
       "to": "contract-life-feed-data"
+    },
+    {
+      "from": "contract-chat-emotion-admin",
+      "type": "depends_on",
+      "to": "contract-shared-auth-rbac"
+    },
+    {
+      "from": "contract-chat-emotion-admin",
+      "type": "depends_on",
+      "to": "contract-chat-emotion-api"
+    },
+    {
+      "from": "contract-chat-emotion-admin",
+      "type": "depends_on",
+      "to": "contract-chat-emotion-data"
+    },
+    {
+      "from": "contract-h5-app-chat",
+      "type": "depends_on",
+      "to": "contract-h5-app-api"
+    },
+    {
+      "from": "contract-h5-app-chat",
+      "type": "depends_on",
+      "to": "contract-chat-emotion-api"
     }
   ],
   "coverage": {
@@ -4113,7 +4443,9 @@
       "TD-040",
       "TD-041",
       "TD-042",
-      "TD-043"
+      "TD-043",
+      "TD-044",
+      "TD-045"
     ]
   },
   "migration_coverage": {
@@ -5682,15 +6014,63 @@
         "draft",
         "archive"
       ]
+    },
+    {
+      "id": "chat-voice-message",
+      "query": "普通聊天语音消息录音、混发、回放和转文字",
+      "required": [
+        "contract-chat-emotion-api",
+        "contract-chat-emotion-data",
+        "contract-h5-app-chat",
+        "contract-h5-app-api",
+        "contract-openapi-api"
+      ],
+      "forbidden_scopes": [
+        "history",
+        "draft",
+        "archive"
+      ]
+    },
+    {
+      "id": "chat-voice-admin",
+      "query": "聊天语音消息分端开放、试听、授权、计量与清理",
+      "required": [
+        "contract-chat-emotion-admin",
+        "contract-shared-auth-rbac",
+        "contract-chat-emotion-data",
+        "contract-admin-security-api",
+        "contract-memory-knowledge-api"
+      ],
+      "forbidden_scopes": [
+        "history",
+        "draft",
+        "archive"
+      ]
+    },
+    {
+      "id": "chat-voice-prompts",
+      "query": "语音加工、普通聊天 Step6 记忆增补及失败状态",
+      "required": [
+        "contract-chat-emotion-api",
+        "contract-persona-api",
+        "contract-persona-admin",
+        "contract-memory-knowledge-api",
+        "contract-memory-knowledge-data"
+      ],
+      "forbidden_scopes": [
+        "history",
+        "draft",
+        "archive"
+      ]
     }
   ],
   "code_surface_coverage": {
     "counts": {
-      "admin-page": 55,
+      "admin-page": 56,
       "h5-page": 10,
-      "model": 132,
-      "route": 459,
-      "scheduled-job": 31
+      "model": 142,
+      "route": 497,
+      "scheduled-job": 34
     },
     "entries": [
       {
@@ -6216,7 +6596,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 410,
+        "line": 415,
         "symbol": "daily_star_retention",
         "scope": "daily-star",
         "contract_document": "contract-daily-star-data"
@@ -6224,7 +6604,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 413,
+        "line": 418,
         "symbol": "daily_star_tick",
         "scope": "daily-star",
         "contract_document": "contract-daily-star-data"
@@ -7096,7 +7476,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 370,
+        "line": 375,
         "symbol": "pet_rule_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7104,7 +7484,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 375,
+        "line": 380,
         "symbol": "pet_care_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7112,7 +7492,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 380,
+        "line": 385,
         "symbol": "pet_daily_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7120,7 +7500,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 385,
+        "line": 390,
         "symbol": "pet_generation_candidates_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7128,7 +7508,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 390,
+        "line": 395,
         "symbol": "pet_generation_queue_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7136,7 +7516,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 395,
+        "line": 400,
         "symbol": "pet_generation_cleanup_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7144,7 +7524,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 400,
+        "line": 405,
         "symbol": "pet_birthday_scan_task",
         "scope": "pet-system",
         "contract_document": "contract-pet-system-data"
@@ -7498,8 +7878,8 @@
         "path": "frontend/pages/chat.html",
         "line": 1,
         "symbol": "chat.html",
-        "scope": "chat-emotion",
-        "contract_document": "contract-chat-emotion-api"
+        "scope": "h5-app",
+        "contract_document": "contract-h5-app-chat"
       },
       {
         "kind": "h5-page",
@@ -7608,7 +7988,7 @@
       {
         "kind": "model",
         "path": "backend/models/conversation_log.py",
-        "line": 13,
+        "line": 14,
         "symbol": "ConversationLog",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-data"
@@ -8536,7 +8916,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 137,
+        "line": 171,
         "symbol": "get_step5_prompt",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8544,7 +8924,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 160,
+        "line": 179,
         "symbol": "get_step5_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8552,7 +8932,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 165,
+        "line": 184,
         "symbol": "put_step5_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8560,7 +8940,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 178,
+        "line": 211,
         "symbol": "delete_step5_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8568,7 +8948,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 189,
+        "line": 216,
         "symbol": "publish_step5",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8576,7 +8956,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 234,
+        "line": 246,
         "symbol": "step5_history",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8584,7 +8964,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 245,
+        "line": 263,
         "symbol": "step5_history_detail",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8592,7 +8972,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 273,
+        "line": 288,
         "symbol": "step5_rollback",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8600,7 +8980,15 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 298,
+        "line": 314,
+        "symbol": "step5_restore",
+        "scope": "persona-prompt-world-state",
+        "contract_document": "contract-persona-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/prompt_mgmt.py",
+        "line": 332,
         "symbol": "get_step5_5_fragments",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8608,7 +8996,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 321,
+        "line": 341,
         "symbol": "get_step5_5_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8616,7 +9004,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 326,
+        "line": 353,
         "symbol": "put_step5_5_fragment_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8624,7 +9012,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 363,
+        "line": 370,
         "symbol": "delete_step5_5_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8632,7 +9020,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 374,
+        "line": 375,
         "symbol": "publish_step5_5",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8640,7 +9028,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 421,
+        "line": 393,
         "symbol": "step5_5_history",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8648,7 +9036,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 432,
+        "line": 404,
         "symbol": "step5_5_history_detail",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8656,7 +9044,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 460,
+        "line": 432,
         "symbol": "step5_5_rollback",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8664,7 +9052,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 485,
+        "line": 448,
         "symbol": "get_step5_5_switch",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8672,7 +9060,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 508,
+        "line": 471,
         "symbol": "get_step5_5_switch_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8680,7 +9068,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 513,
+        "line": 476,
         "symbol": "put_step5_5_switch_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8688,7 +9076,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 526,
+        "line": 489,
         "symbol": "delete_step5_5_switch_draft",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8696,7 +9084,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 537,
+        "line": 500,
         "symbol": "publish_step5_5_switch",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8704,7 +9092,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 580,
+        "line": 543,
         "symbol": "step5_5_switch_history",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8712,7 +9100,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 591,
+        "line": 554,
         "symbol": "step5_5_switch_rollback",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8720,7 +9108,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/prompt_mgmt.py",
-        "line": 616,
+        "line": 579,
         "symbol": "test_prompt",
         "scope": "persona-prompt-world-state",
         "contract_document": "contract-persona-api"
@@ -8944,7 +9332,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 56,
+        "line": 57,
         "symbol": "list_users",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -8952,7 +9340,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 163,
+        "line": 164,
         "symbol": "get_user_detail",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -8960,7 +9348,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 260,
+        "line": 261,
         "symbol": "get_user_conversations",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -8968,7 +9356,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 407,
+        "line": 425,
         "symbol": "get_user_emotion_rounds",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -8976,7 +9364,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 656,
+        "line": 674,
         "symbol": "list_user_memories",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -8984,7 +9372,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 673,
+        "line": 691,
         "symbol": "create_user_memory",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -8992,7 +9380,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 690,
+        "line": 708,
         "symbol": "update_user_memory",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9000,7 +9388,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 708,
+        "line": 726,
         "symbol": "delete_user_memory",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9008,7 +9396,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 726,
+        "line": 744,
         "symbol": "list_private_settings",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9016,7 +9404,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 743,
+        "line": 761,
         "symbol": "create_private_setting",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9024,7 +9412,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 760,
+        "line": 778,
         "symbol": "update_private_setting",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9032,7 +9420,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 778,
+        "line": 796,
         "symbol": "delete_private_setting",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9040,7 +9428,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 798,
+        "line": 816,
         "symbol": "list_user_diaries",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9048,7 +9436,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 832,
+        "line": 850,
         "symbol": "get_user_open_api_key",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9056,7 +9444,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 852,
+        "line": 870,
         "symbol": "create_or_regenerate_open_api_key",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9064,7 +9452,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 911,
+        "line": 929,
         "symbol": "update_user_status",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9072,7 +9460,7 @@
       {
         "kind": "route",
         "path": "backend/routers/admin/users.py",
-        "line": 985,
+        "line": 1008,
         "symbol": "reset_user_password",
         "scope": "admin-security-accounts",
         "contract_document": "contract-admin-security-api"
@@ -9672,7 +10060,47 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 595,
+        "line": 664,
+        "symbol": "chat_resend_eligibility",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat.py",
+        "line": 670,
+        "symbol": "chat_client_timing",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat.py",
+        "line": 676,
+        "symbol": "prepare_send",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat.py",
+        "line": 689,
+        "symbol": "abandon_send",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat.py",
+        "line": 690,
+        "symbol": "abandon_send",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat.py",
+        "line": 714,
         "symbol": "chat_send",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9680,7 +10108,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 618,
+        "line": 745,
         "symbol": "chat_resend",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9688,7 +10116,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 641,
+        "line": 772,
         "symbol": "chat_history",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -9696,8 +10124,16 @@
       {
         "kind": "route",
         "path": "backend/routers/chat.py",
-        "line": 685,
+        "line": 820,
         "symbol": "chat_timeline",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat.py",
+        "line": 849,
+        "symbol": "chat_submission_status",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
       },
@@ -9832,7 +10268,7 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 19,
+        "line": 25,
         "symbol": "open_chat_send",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
@@ -9840,7 +10276,7 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 29,
+        "line": 35,
         "symbol": "open_chat_resend",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
@@ -9848,8 +10284,16 @@
       {
         "kind": "route",
         "path": "backend/routers/open/chat.py",
-        "line": 38,
+        "line": 44,
         "symbol": "open_chat_timeline",
+        "scope": "openapi",
+        "contract_document": "contract-openapi-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/open/chat.py",
+        "line": 57,
+        "symbol": "open_submission_status",
         "scope": "openapi",
         "contract_document": "contract-openapi-api"
       },
@@ -10372,38 +10816,6 @@
         "symbol": "get_publication",
         "scope": "memory-knowledge",
         "contract_document": "contract-memory-knowledge-api"
-      },
-      {
-        "kind": "route",
-        "path": "backend/routers/chat.py",
-        "line": 583,
-        "symbol": "chat_resend_eligibility",
-        "scope": "chat-emotion",
-        "contract_document": "contract-chat-emotion-api"
-      },
-      {
-        "kind": "route",
-        "path": "backend/routers/chat.py",
-        "line": 589,
-        "symbol": "chat_client_timing",
-        "scope": "chat-emotion",
-        "contract_document": "contract-chat-emotion-api"
-      },
-      {
-        "kind": "route",
-        "path": "backend/routers/chat.py",
-        "line": 710,
-        "symbol": "chat_submission_status",
-        "scope": "chat-emotion",
-        "contract_document": "contract-chat-emotion-api"
-      },
-      {
-        "kind": "route",
-        "path": "backend/routers/open/chat.py",
-        "line": 51,
-        "symbol": "open_submission_status",
-        "scope": "openapi",
-        "contract_document": "contract-openapi-api"
       },
       {
         "kind": "admin-page",
@@ -10976,7 +11388,7 @@
       {
         "kind": "scheduled-job",
         "path": "backend/tasks/scheduler.py",
-        "line": 407,
+        "line": 412,
         "symbol": "h5_visitor_retention",
         "scope": "observability-third-party",
         "contract_document": "contract-observability-api"
@@ -10992,7 +11404,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat_unread.py",
-        "line": 19,
+        "line": 21,
         "symbol": "chat_unread_summary",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -11000,7 +11412,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat_unread.py",
-        "line": 25,
+        "line": 27,
         "symbol": "chat_unread_status",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -11008,7 +11420,7 @@
       {
         "kind": "route",
         "path": "backend/routers/chat_unread.py",
-        "line": 35,
+        "line": 40,
         "symbol": "chat_message_read",
         "scope": "chat-emotion",
         "contract_document": "contract-chat-emotion-api"
@@ -11188,6 +11600,390 @@
         "symbol": "feed_image_recovery",
         "scope": "life-feed",
         "contract_document": "contract-life-feed-api"
+      },
+      {
+        "kind": "admin-page",
+        "path": "admin/pages/chat-voice.html",
+        "line": 1,
+        "symbol": "chat-voice.html",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_group.py",
+        "line": 9,
+        "symbol": "ChatGroupAttempt",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_send.py",
+        "line": 12,
+        "symbol": "ChatSendIntent",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice.py",
+        "line": 11,
+        "symbol": "ChatVoiceMessage",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice.py",
+        "line": 54,
+        "symbol": "ChatVoiceListening",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice_access.py",
+        "line": 9,
+        "symbol": "VoiceGrant",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice_access.py",
+        "line": 23,
+        "symbol": "VoiceAudit",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice_alert.py",
+        "line": 9,
+        "symbol": "VoiceAlert",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice_cleanup.py",
+        "line": 9,
+        "symbol": "VoiceCleanup",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice_draft.py",
+        "line": 14,
+        "symbol": "VoiceDraft",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "model",
+        "path": "backend/models/chat_voice_usage.py",
+        "line": 9,
+        "symbol": "VoiceUsage",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-data"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_prompt_lab.py",
+        "line": 60,
+        "symbol": "state",
+        "scope": "persona-prompt-world-state",
+        "contract_document": "contract-persona-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_prompt_lab.py",
+        "line": 82,
+        "symbol": "preview",
+        "scope": "persona-prompt-world-state",
+        "contract_document": "contract-persona-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_prompt_lab.py",
+        "line": 95,
+        "symbol": "draft",
+        "scope": "persona-prompt-world-state",
+        "contract_document": "contract-persona-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_prompt_lab.py",
+        "line": 103,
+        "symbol": "operate",
+        "scope": "persona-prompt-world-state",
+        "contract_document": "contract-persona-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice.py",
+        "line": 36,
+        "symbol": "config",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice.py",
+        "line": 44,
+        "symbol": "update",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice.py",
+        "line": 61,
+        "symbol": "service_status",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice.py",
+        "line": 69,
+        "symbol": "trial",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice.py",
+        "line": 84,
+        "symbol": "recover",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 37,
+        "symbol": "grants",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 42,
+        "symbol": "change_grant",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 47,
+        "symbol": "issue",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 52,
+        "symbol": "stream",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 58,
+        "symbol": "summary",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 63,
+        "symbol": "cleanup_jobs",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 68,
+        "symbol": "retry",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 73,
+        "symbol": "alarms",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 78,
+        "symbol": "handle",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 83,
+        "symbol": "costs",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 89,
+        "symbol": "listing",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 95,
+        "symbol": "detail",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 100,
+        "symbol": "unsubmitted",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/admin/chat_voice_ops.py",
+        "line": 105,
+        "symbol": "source",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice.py",
+        "line": 30,
+        "symbol": "create_draft",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice.py",
+        "line": 41,
+        "symbol": "retry_draft",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice.py",
+        "line": 50,
+        "symbol": "get_draft",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice.py",
+        "line": 59,
+        "symbol": "remove_draft",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 68,
+        "symbol": "capabilities",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 94,
+        "symbol": "observe",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 112,
+        "symbol": "play",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 118,
+        "symbol": "audio",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 126,
+        "symbol": "transcript",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 138,
+        "symbol": "listened",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "route",
+        "path": "backend/routers/chat_voice_media.py",
+        "line": 151,
+        "symbol": "transcript_viewed",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-api"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 370,
+        "symbol": "chat_voice_cleanup",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 372,
+        "symbol": "chat_voice_monitor",
+        "scope": "chat-emotion",
+        "contract_document": "contract-chat-emotion-admin"
+      },
+      {
+        "kind": "scheduled-job",
+        "path": "backend/tasks/scheduler.py",
+        "line": 410,
+        "symbol": "h5_analytics_coverage",
+        "scope": "observability-third-party",
+        "contract_document": "contract-observability-api"
       }
     ],
     "path": "docs/contract/code-surface-coverage.md"

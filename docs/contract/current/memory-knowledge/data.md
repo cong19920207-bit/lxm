@@ -2052,3 +2052,28 @@ identity按环境/目标epoch/type/user/doc身份唯一、generation严格单调
 ### 本地 MySQL 迁移版本记录
 
 从原 v8h 库通过 Alembic 升级时，v9a 先将已有 `alembic_version.version_num` 从小于128字符的 VARCHAR 扩为128，避免33字符的 revision 在业务DDL提交后无法记录；不改 revision 身份、业务字段或已有配置。无版本表的直接隔离迁移调用保持可用，SQLite不执行该MySQL专用变更。真实CLI升级、再次进入及保留行验证见本轮STEP §3。
+
+<a id="chat-step6-sources"></a>
+### 普通聊天的旧失败候选
+
+在当前代成功事务内、插入回复前，冻结上次成功轮边界和最近十个消息位置。先定位置再过滤，不补位。`chat_group_attempt.delivery.memory` 仅记录归属、边界、窗口、候选引用和排除原因。引用包含消息 ID、顺序、组与代、原始受理代、受理时刻和摘要，不存正文副本。
+
+排除当前组、上次成功边界及以前、未实际入包、被安全拦截、纯指令、非本人或来源不明、已清理或已撤权的消息。仅已核准的 H5 本人 `failed_error/failed_timeout` 输入可作为[旧用户事实候选](api.md#ordinary-step6-extraction)。失败本身不派发 Step6。下次成功后只取冻结引用，恢复及写前重查归属、代、顺序、原文和可用性。既往成功输入须核实早于当前代且仍可见，仅用于理解，不能独立证明新事实。
+
+<a id="voice-reset-policy"></a>
+### S15 的语音对象和独立表
+
+[维护流程](api.md#voice-reset)先确认私有对象删除，再按 [memory_reset_policy.py](../../../../backend/services/memory_reset_policy.py) 的顺序清理 `chat_voice_cleanup`、组尝试、首发意图、录音草稿、正式媒体、收听状态和聊天记录。保留不含原文或可用凭据的计量、授权、审计和脱敏告警。此顺序只列涉及语音的相对位置，其他表仍按原清单处理。
+
+`INDEPENDENT_TABLES` 逐名登记 89 张独立业务表，S15 期间只读，正常到期、归档及专项清理仍由原模块管理。原 71 张表的策略与相对顺序保持。未登记表或与 ORM 不一致的列拒绝执行。
+
+| 模块 | 表数 | 保留范围 |
+|---|---:|---|
+| [背景音乐](../bgm/data.md) | 5 | 曲目、目录、资产、操作与处理槽位 |
+| [入口文案](../h5-app/api.md#entry-copy) | 1 | 后台维护的文案组 |
+| [朋友圈](../life-feed/data.md#feed-image-batch-v15) | 17 | 与保留帖子关联的配图、[视频和发布](../life-feed/data.md#feed-video-storage)、置顶、草稿、媒体和操作 |
+| [访客统计](../observability-third-party/api.md#h5-usage-v1) | 10 | 访客、覆盖区间及行为事实。`h5_visitor_chat_fact` 仅留[受理和成功轮标识](../chat-emotion/data.md#h5-usage-chat)等统计信息，不留正文或音频，受理满 30 天按原规则清理。 |
+| [养宠](../pet-system/data.md) | 32 | 宠物状态、互动、资源、任务、预算和配置审计 |
+| [每日星语](../daily-star/data.md#star-private) | 24 | 公共版本、寄语、心愿、抽牌、限频和业务回执 |
+
+冻结后按主键顺序读取整行，记录只留表名、列名、行数和摘要，不另存访客标识、请求号和正文。处理时、确认完成前及恢复访问前均校验，内容或行数变化时保持维护状态。

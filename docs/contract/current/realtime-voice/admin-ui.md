@@ -5,7 +5,7 @@
 - 功能范围：`realtime-voice`
 - 必读依赖：`contract-shared-auth-rbac`, `contract-realtime-voice-api`, `contract-realtime-voice-data`
 - 相关技术债：[TD-038～043](../../../tech-debt/active/realtime-voice.md)
-- 更新：2026-09-29；本文件定义现有页面行为，不替代后端权限/审计约束。
+- 更新：2026-12-22，补充聊天语音消息的独立管理入口。服务端仍逐项核对权限与审计。
 
 <a id="pages"></a>
 ## 页面与权限
@@ -14,6 +14,7 @@
 
 | 页面 | 可读角色 | 可写角色与边界 |
 |---|---|---|
+| `chat-voice.html` | 五角色看摘要 | 超管与运维管理[聊天语音配置和试听](../chat-emotion/admin-ui.md#voice-config)。按[独立角色表](../_shared/auth-rbac.md#chat-voice-roles)查看明细或申请播放。仅引用已发布通话音色，聊天开关与通话独立。 |
 | `voice-master-switch.html` | 五角色 | 超管/运维发布独立总开关、发起连接诊断；五角色可刷新诊断状态 |
 | `voice-config.html` | 五角色 | 运行配置超管/运维；话术超管/训练；测连/能力/播放超管/运维；强测最终仅超管 |
 | `voice-calls.html` | 超管/运营/观察 | 导出超管/运营；debug/删除仅超管；不因读权限开放管理操作 |

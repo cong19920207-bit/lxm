@@ -32,12 +32,17 @@
 - **实现状态**：已实现（STEP-026；2026-07-13 侧栏收入「对话流 Prompt」）。Query **`?tab=step5`**（默认）| **`?tab=step55`** 控制首屏主 Tab 与侧栏高亮（`cp-step5` / `cp-step55`）。顶栏标题随 Tab：「Step5 主对话」/「Step5.5 润色」。`super_admin` / `ai_trainer` 可编辑，`observer` 可读但不可草稿、测试、发布、回滚或删除。
 - **主 Tab**：**Step5 System**（整段 `textarea`，对应 `GET|PUT /api/admin/prompt/step5/draft`，配置键 **`step5_system_prompt`**）| **Step5.5 片段**（六个子 Tab：`system`、`style_rules`、`ctx_readonly`、`relation_brief`、`history_brief`、`messages_input`，对应 `PUT /api/admin/prompt/step5-5/draft/{fragment_key}`）。
 - **首屏加载**：`GET /api/admin/prompt/step5`、`GET /api/admin/prompt/step5-5/fragments`；草稿优先：`GET .../step5/draft`、`GET .../step5-5/draft` 与生效内容合并后填入编辑区。
-- **保存草稿**：Step5 — `PUT /api/admin/prompt/step5/draft`；Step5.5 — `PUT /api/admin/prompt/step5-5/draft/{fragment_key}`（仅当前子 Tab）。
-- **丢弃草稿**：`DELETE /api/admin/prompt/step5/draft`、`DELETE /api/admin/prompt/step5-5/draft`。
+- 主对话保存、六段文字模板保存及两者丢弃草稿都校验当前生效版本和修订。主答正文和语音指引一起保存。改动后原测试资格失效。
 - **在线测试**：Modal；`POST /api/admin/prompt/test`，Body 含 `use_draft`（为 `true` 时使用 **`step5_system_prompt`** 草稿覆盖模块1）。服务端 **`build_legacy_mock_prompt`** 保留旧mock用途，不接真实召回（见[当前测试边界](#memory-persona-test-and-preview)）；成功展示 `ai_reply`（messages 合并）、人格匹配条、内容安全、`full_prompt` 折叠区。
 - **发布资格**。Step 5 编辑区显示 Lite、Character、Turbo 的完整模型 ID，思考可选关闭、开启·模型默认、低、中、高，联网可选关闭或允许按需搜索。旁边展示生效配置，说明文字和预约生成共同使用。弹窗标明测试来源、实际返回型号、档位、联网策略、供应方返回的搜索次数、引用来源、可得思考用量及失败原因。启用联网的草稿需要至少一条实际搜索回执。只有服务端确认当前已保存草稿通过测试时，页面才允许发布。未保存的编辑须先保存并重测。Step 5.5 保留独立的发布按钮状态。
-- **发布**：`POST /api/admin/prompt/step5/publish` / `POST /api/admin/prompt/step5-5/publish`，Body `confirm_text:'CONFIRM'`、`test_passed:true`（须先在线测试通过）。
-- **版本历史**：两块独立列表 — **`GET /api/admin/prompt/step5/history`** 与 **`GET /api/admin/prompt/step5-5/history`**；查看 `GET .../history/{version}`；回滚 `POST .../rollback` + `CONFIRM`。
+- 发布前核对当前草稿、同版验证与确认文本。历史列表有 `rollback_error` 时只提供恢复草稿，其他合格版本可回滚并生成新生效版本。版本、确认及请求字段见[普通聊天模板接口](api.md#ordinary-prompts)。
+
+<a id="ordinary-lab"></a>
+#### 普通聊天样例对比
+
+`prompt.html` 主对话区展示语音选择与加工判断，Step5.5 区分语音加工和六段文字润色。`memory-rules.html` 单独维护[普通聊天记忆增补](../memory-knowledge/admin-ui.md)。`chat-prompt-step3.html` 仅提供生效版样例预览。超级管理员和 AI 训练员可编辑、测试、发布和回滚，观察者只读。
+
+生效版和选中版本并列比较，区分模拟与可能计费的真实模型测试。展示变量来源、裁剪、保护内容、加工路径、目标与预计气泡。被拦时保留失败原因，不显示虚构的交付结果。须以服务端的 `publish_ready` 判断发布资格。
 
 ### `admin/pages/step5-5-switch.html`（Step5.5 总开关）
 

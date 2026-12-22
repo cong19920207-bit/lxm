@@ -38,12 +38,14 @@
 - **世界观**：`GET|PUT /world-state/config`；`GET /world-state/history`
 - **Prompt**（实现见 `backend/routers/admin/prompt_mgmt.py`；读权限包括 `observer`，编辑、测试、发布和回滚要求 `super_admin` 或 `ai_trainer`）：
   - **废弃说明**：旧版 **`prompt_modules`**（七模块）相关接口 **`GET /prompt/modules`、`PUT /prompt/draft/{module_name}`、`DELETE /prompt/draft`（旧）、`POST /prompt/publish`（旧）、`GET /prompt/history`（旧）、`POST /prompt/rollback`（旧）** 已移除；库内若仍存在 `config_key=prompt_modules` 的历史行可运维手工删除，**运行时不再读取**。
-  - **运行时配置键**：**`step5_system_prompt`** — Step 5 同版存储 `content`、`model_id`、`thinking_enabled`、`reasoning_effort` 和 `web_search_enabled`；**`step5_5_prompt_fragments`** — Step5.5 六段（JSON 对象，键：`system`、`style_rules`、`ctx_readonly`、`relation_brief`、`history_brief`、`messages_input`，占位符与发布校验见服务端）；**`step5_5_enabled`** — 总开关（与 STEP-009 一致）。
-  - **Step 5 主对话**。GET `/api/admin/prompt/step5` 返回生效配置、`version`、`models`、`baseline_is_builtin`、`has_draft` 和可空的 `draft`。可选型号为 `doubao-seed-2-1-lite-260915`、`doubao-seed-character-260628`、`doubao-seed-2-1-turbo-260628`。无配置或旧正文版取环境默认型号，缺失、留空时取新 Lite，思考默认关闭。旧思考开关继续有效。思考开启时 `reasoning_effort` 支持 default、low、medium、high，default 沿用供应方默认档。关闭思考时强度恢复 default。联网开关默认为 false。GET/PUT/DELETE `/prompt/step5/draft` 读取、保存和丢弃草稿。保存可只提交一个字段。单独指定低、中、高档会同时开启思考。同时提交关闭思考与低、中、高档时返回 HTTP 422。未提交项优先继承草稿，其次继承生效版。
-    - POST `/prompt/step5/publish` 要求 `confirm_text=CONFIRM`、`test_passed=true` 及该已保存草稿的服务端成功测试凭据。可传 `revision` 防止基于已过期的页面发布。发布仍校验原六项关键词。GET `/prompt/step5/history` 分页，GET `/prompt/step5/history/{version}` 返回该版完整配置。POST `/prompt/step5/rollback` 以 `version` 和 `confirm_text=CONFIRM` 恢复已有历史版本的完整配置，并创建新生效版本。回滚复用已发布历史，无需新草稿测试。
-  - **Step5.5 六段**：`GET /api/admin/prompt/step5-5/fragments`（`data.fragments`、`fragment_keys`、`version`、`has_draft`）；`GET /api/admin/prompt/step5-5/draft`；`PUT /api/admin/prompt/step5-5/draft/{fragment_key}` Body `{ "content": string }`（`fragment_key` 限于六键）；`DELETE /api/admin/prompt/step5-5/draft`；`POST /api/admin/prompt/step5-5/publish`（占位符与 system 段契约关键词校验）；`GET /api/admin/prompt/step5-5/history`、`GET .../history/{version}`、`POST .../rollback`。
+  - **运行时配置键**：**`step5_system_prompt`** — Step 5 同版存储 `content`、`model_id`、`thinking_enabled`、`reasoning_effort` 和 `web_search_enabled`；**`step5_5_prompt_fragments`** — Step5.5 六段（JSON 对象，键：`system`、`style_rules`、`ctx_readonly`、`relation_brief`、`history_brief`、`messages_input`，占位符与发布校验见服务端）；**`step5_5_enabled`** 控制文字润色抽样。
+  - **Step 5 主对话**。GET `/api/admin/prompt/step5` 返回生效配置、`version`、`models`、`baseline_is_builtin`、`has_draft` 和可空的 `draft`。可选型号为 `doubao-seed-2-1-lite-260915`、`doubao-seed-character-260628`、`doubao-seed-2-1-turbo-260628`。无配置或旧正文版取环境默认型号，缺失、留空时取新 Lite，思考默认关闭。
+    旧思考开关继续有效。思考开启时 `reasoning_effort` 支持 default、low、medium、high，default 沿用供应方默认档。关闭思考时强度恢复 default。联网开关默认为 false。GET/PUT/DELETE `/prompt/step5/draft` 读取、保存和丢弃草稿。保存时除版本与修订外，可只修改一个业务字段。单独指定低、中、高档会同时开启思考。同时提交关闭思考与低、中、高档时返回 HTTP 422。未提交项优先继承草稿，其次继承生效版。
+    - POST `/prompt/step5/publish` 需要 `confirm_text=CONFIRM`、`test_passed=true`、已保存草稿当前 `revision` 和同版服务端验证凭据。仍校验原六项关键词及协议、模型和环境依赖。GET `/prompt/step5/history` 分页并返回 `rollback_error`，GET `/prompt/step5/history/{version}` 返回该版配置。[历史恢复与回滚](#ordinary-prompts)分别改变草稿和生效版本。
+  - **Step5.5 六段**：`GET /api/admin/prompt/step5-5/fragments`（`data.fragments`、`fragment_keys`、`version`、`has_draft`）；`GET /api/admin/prompt/step5-5/draft`；`PUT /api/admin/prompt/step5-5/draft/{fragment_key}` Body 含 `content, active_version, revision`（`fragment_key` 限于六键）；`DELETE /api/admin/prompt/step5-5/draft`；`POST /api/admin/prompt/step5-5/publish`（占位符与 system 段契约关键词校验）；`GET /api/admin/prompt/step5-5/history`、`GET .../history/{version}`、`POST .../rollback`。
   - **Step5.5 总开关**：`GET /api/admin/prompt/step5-5-switch`（`enabled`、`draft_enabled`、`version`、`has_draft`）；`GET /api/admin/prompt/step5-5-switch/draft`；`PUT /api/admin/prompt/step5-5-switch/draft` Body `{ "enabled": bool }`；`DELETE .../draft`；`POST .../publish` Body `confirm_text: CONFIRM`（**不要求**先跑主链 LLM 在线测试；可与 `test_passed` 一并提交）；`GET .../history`、`POST .../rollback`。
-  - **在线测试**。POST `/api/admin/prompt/test` 接受 `test_input`、`relationship_level`、`emotion_label`、`mock_memories` 和 `use_draft`。按指定来源调用真实型号，按该版本的思考档位和联网策略请求，只解析最终正文。成功保留原有回复、人格、安全、完整 Prompt 和 token 估算。新增 `test_result`，含来源、版本或草稿 revision、请求及供应方型号、思考档位、联网策略、实际搜索次数、引用来源、可得推理用量、成功标志、发布资格和错误原因。开启联网的草稿须收到 `usage.tool_usage.web_search` 正整数且业务回复解析通过，方可发布。未返回计数时显示未返回。正文解析成功但搜索次数为零或缺失时，测试仍展示正文，`publish_ready=false` 并返回未获得搜索回执的原因。开启联网的测试请求在响应超时后只保留本次尝试。草稿有改动、丢弃或被更新测试替代后，旧结果失效。[模拟记忆边界](#memory-legacy-prompt-test)
+  - **原有在线测试**使用 POST `/api/admin/prompt/test` 接受 `test_input`、`relationship_level`、`emotion_label`、`mock_memories` 和 `use_draft`。按指定来源调用真实型号，按该版本的思考档位和联网策略请求，只解析最终正文。成功保留原有回复、人格、安全、完整 Prompt 和 token 估算。新增 `test_result`，含来源、版本或草稿 revision、请求及供应方型号、思考档位、联网策略、实际搜索次数、引用来源、可得推理用量、成功标志、发布资格和错误原因。
+    开启联网的草稿须收到 `usage.tool_usage.web_search` 正整数且业务回复解析通过，方可发布。未返回计数时显示未返回。正文解析成功但搜索次数为零或缺失时，测试仍展示正文，`publish_ready=false` 并返回未获得搜索回执的原因。开启联网的测试请求在响应超时后只保留本次尝试。草稿有改动、丢弃或被更新测试替代后，旧结果失效。[模拟记忆边界](#memory-legacy-prompt-test)
 - **对话流 Prompt 只读展示**（实现见 `backend/routers/admin/chat_prompt_view.py` + `backend/services/chat_prompt_view_service.py`；鉴权 **`super_admin` / `ai_trainer`**；**无**草稿/发布/写库）：
   - **GET** `/api/admin/chat-prompt-view/step15` — Step1.5 查询重写模板；`data`：`readonly`、`title`、`description`、`source_file`、`variants[]`（`key=main|step8`，`content` 为占位符拼装全文，与 `_build_step1_5_prompt` 同源）。
   - **GET** `/api/admin/chat-prompt-view/step3` — Step3 拼装规则；`data`：`module_order`、`trim_priority`、`empathy_rules`、`emotion_mapping`、`level_definitions`、`silence_corrections`（与 `prompt_builder` 常量同源）。
@@ -102,3 +104,21 @@ GET `/api/admin/chat-prompt-view/step15`沿实际Step1.5生成函数展示13字�
 ### 角色知识CRUD的当前源/索引回执
 
 character_global/character_knowledge仍无正文MySQL镜像、Stable Key与原value-only和合法三层Key规则保留。已实现writer控制表/身份/代次/索引任务是提交与恢复权威，不是正文历史。新增或改value按当前业务writer先登记完整意图和源确认，再派生索引；key_l1/key_l2/stable_key/type/归属合法元数据保持，CandidateKeys过滤只限旧保留消费者，不绕新链当前源校验。原POST/PUT/DELETE成功对象附write_result、未知核原operation、索引在途不冒source失败，见[写入回执](../memory-knowledge/api.md#memory-write-receipts)。旧语音/正文使用相同当前身份和value语义，无新增个人事实。
+
+<a id="ordinary-prompts"></a>
+### 普通聊天模板、样例和版本治理
+
+路径相对 `/api/admin/prompt`。`ordinary/{module}` 的 `step5, text, voice, memory` 对应 `step5_system_prompt, step5_5_prompt_fragments, chat_step55_voice, chat_step6_supplement`。原共享正文保留，普通聊天的[语音协议](../chat-emotion/api.md#voice-decision)由服务器绑定。文字润色开关只控制普通聊天文字抽样，语音加工独立选择。
+
+| 操作 | 参数及结果 |
+|---|---|
+| `GET /ordinary/{module}` | 返回生效版本、环境及依赖、专用场景和 `can_write`。写入角色另见草稿、修订、测试记录及历史。`GET /ordinary/{module}/preview?case=…` 用生效版与专用样例，只看变量来源、实际入包、保护区间、预算裁剪、分支、预计气泡和适用的核验结果。 |
+| `PUT /step5/draft` | 带 `active_version`、已有草稿的 `revision`、`include_voice_rules` 和适用的 `guidance`，语音规则由服务器附加。原 Step5 与文字模板丢弃草稿的 DELETE 均核对版本和修订。 |
+| `PUT /ordinary/{module}/draft` | 仅关联模块。传 `active_version, revision, edits`。文字保留六段和变量，语音、记忆只编辑 `guide, example`，受保护字段、权限和分支不可改。 |
+| `POST /test` | 除原 `test_input` 格式外，样例请求传 `module, case, mode, use_draft, active_version, revision`。`simulate` 本地估算，可给 `mock`。`model` 确认 `confirm_cost=CONFIRM`，按目标环境真实计数及请求模型。返回 `active, selected, dependencies, verified, publish_ready` 和模型、用量及计费提示。 |
+| `POST /step5/restore`、`POST /step5/rollback` | 传 `version, active_version, revision, confirm_text=CONFIRM`。恢复只覆盖草稿并作废测试。仅历史协议、环境与验证依赖仍有效时可直接回滚，生成新的生效版本。有 `rollback_error` 的版本只能先恢复再补齐规则与验证。 |
+| `POST /ordinary/{module}/{action}` | 关联模块的 `restore, publish, rollback` 传 `active_version, revision, confirm_text=CONFIRM`。恢复和回滚另传历史 `version`。发布与回滚核对目标模板、环境、型号、解析器和依赖版本，回滚生成新版本。 |
+
+未配置 `CHAT_VOICE_ENV` 时仅可模拟。自定义模拟结果不能签发验证。主对话必须通过真实型号及适用的联网回执验证，关联模块可在配置环境通过受控样例套件验证。真实语音加工测试关闭思考，单次最多 30 秒，主答按所选修订执行。预览与普通聊天共用适用的事实和承诺检查，原稿被拦时显示原因且最终气泡为空。测试不写用户消息、未读、关系、预约、记忆、通话或正式用量。
+
+普通聊天首次领取同时冻结主答、文字、语音和记忆模板版本。执行器换手和历史裁剪保护在途引用，运行时仍复核发送与合成权限。共享记忆、预约、通话与外部 v1 协议保持独立。

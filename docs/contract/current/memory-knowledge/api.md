@@ -4,7 +4,6 @@
 
 > 提交范围说明：生产快照继续使用 `new_lxm_memory_long_collection`；本文 `local_test_collection` 仅代指历史本地隔离目标，不是可直接复制的部署配置。本地验收结果不代表生产验收。
 
-
 - 文档 ID：`contract-memory-knowledge-api`
 - 权威状态：`canonical`
 - 功能范围：`memory-knowledge`
@@ -81,7 +80,7 @@
 
 > **长记忆第一套下线（PRD v1.3）**：旧 **`GET/PUT /memory-rules`** 已删除（C-02/C-08：`memory_rules` 后台不展示、不提供 API，历史配置行仅保留库内不读取）；改为 **`GET/PUT /step6-memory-prompt`**。`memories/global` 改向量检索、`batch-delete` 改按 `doc_ids`。本系列权限 **`super_admin` / `ai_trainer`**（P5）。运行时**不过滤 `mem_*`**（P1）。
 - **GET** `/step6-memory-prompt` — 成功 `data` 为当前生效 Step6 记忆 Prompt 6 块结构；**无生效配置时返回 DEFAULT**（`STEP6_PROMPT_DEFAULT`，逐字复刻旧硬编码，P6）。6 块：`system_instruction` / `output_format_rules` / `kv_field_rules` / `task_fields`（dict，**恰好 11 项**，key/顺序同 `_ALL_FIELD_NAMES`）/ `merge_rules` / `few_shot_example`。
-- **PUT** `/step6-memory-prompt` — Body `Step6MemoryPromptRequest`（6 块）：5 个文本块非空 + `task_fields` 恰含 11 个 key 且各项非空（C-10 Pydantic 必填校验，不做 persona 测试集 / CONFIRM 门禁）；**保存即发布**（`publish_config` 更新 MySQL+Redis `active_config:step6_memory_prompt`，~100ms，免重启），写 `admin_operation_log`。运行时由 `memory_llm_service.build_step6_prompt`（已 `async`）三级回退 Redis→DB→DEFAULT 读取；动态注入区块（时间/人格/关系/历史/本轮对话）**不可配置覆盖**。
+- **PUT** `/step6-memory-prompt` — Body `Step6MemoryPromptRequest`（6 块）：5 个文本块非空 + `task_fields` 恰含 11 个 key 且各项非空（C-10 Pydantic 必填校验，不做 persona 测试集 / CONFIRM 门禁）；**保存即发布**（`publish_config` 更新 MySQL+Redis `active_config:step6_memory_prompt`，~100ms，免重启），写 `admin_operation_log`。未传入 `chat_material` 时，`memory_llm_service.build_step6_prompt` 按 Redis→DB→DEFAULT 读取共享模板。动态注入区块（时间/人格/关系/历史/本轮对话）**不可配置覆盖**。普通聊天使用[独立提取模板](#ordinary-step6-extraction)。
 - **GET/PUT** `/vector-db-config`、**POST** `/vector-db-config/test-connection` — GET返回许可公开配置/版本/来源、legacy TopK只读及凭据配置状态；PUT VectorDbConfigRequest仅endpoint/collection_name/api_key可选dirty字段，禁止top_k/need_test_first与未知字段，后端按canonical provider发布并测连。test可省略字段或null以使用解析配置组，公开connected/latency_ms/安全error；固定新目标和来源/回执规则见[有效配置](#memory-config-publication)。observer不返回掩码片段。
 - **GET** `/memories/global` — 全局用户记忆检索（Step6 user 向量，**仅 type=user，不含 character_private**，§6.4.1）。Query：`keyword`、`user_id`（**可选**）、`page`、`page_size`（**移除** `start_date`/`end_date`/`source`）。有 `user_id` → `top_k=USER_LIST_TOPK=500`（P4）；无 → `top_k=GLOBAL_LIST_TOPK_NO_USER=300`（R-01/P4）。`keyword` 先 `list_by_filter` 再内存子串过滤（key/value/content）后分页。
   - `data`：`{ total, page, page_size, list:[{doc_id, user_id, key, value, content}] }`；**未传 `user_id` 且候选命中上限（==300）时附 `truncated: true`**（R-01）。 当前列表还附generation/index_state/legacy_read_only并核当前SQL归属/代/hash/墓碑；此cap读取算法保持，不证明全来源，见[当前写回执](#memory-write-receipts)。
@@ -111,7 +110,8 @@ Token配置GET `/api/admin/configs/prompt_token_config`返回完整冻结预算�
 
 代码默认 max_total=49152、system=2048、persona=3072、character_knowledge=3072、relationship=1024、memory=4096、emotion=512、time_activity=256、recent_chat=24576、user_nickname=50、user_input=8192，已发布值优先。同一读取冻结 Token、召回、provider 与 memory_query_router_config。后者未发布时关闭、timeout_ms=5000、max_retries=0，跟随环境默认模型（缺失或留空取 `doubao-seed-2-1-lite-260915`），独立使用路由自己的思考开关，固定行为 router_boolean_v1。已发布坏值按读取错误处理。向量目标指纹只由向量目标决定。[Router 配置接口](../persona-prompt-world-state/api.md#dialogue-router-config)
 
-两个向量配置入口（本模块 `/api/admin/vector-db-config`与第三方 `dashvector`）共用 `vector_db_config` canonical head；embedding/rerank分别为 `third_party:embedding`和`third_party:rerank`。输入、已发布JSON及显式允许的初始环境来源按组解析，不在字段/HTTP适配层隐式换来源；已发布坏配置/读取失败不改用默认。rerank未发布时必须显式设置`ALIYUN_RERANK_ENDPOINT`和`ALIYUN_RERANK_MODEL`，代码不默认接口或模型；可选`ALIYUN_RERANK_API_KEY`留空复用`ALIYUN_ACCESS_KEY_ID`中的百炼凭据。已发布配置仍优先。`EffectiveMemoryConfig`一次冻结 retrieval/prompt/provider版本、来源与凭据handle、目标指纹、encoder/统计/语料摘要、reply model、官方counter和阶段参数，rerank profile的model与本次有效provider一致。preview没有active epoch；active resolver校验fence，不负责激活。
+两个向量配置入口（本模块 `/api/admin/vector-db-config`与第三方 `dashvector`）共用 `vector_db_config` canonical head；embedding/rerank分别为 `third_party:embedding`和`third_party:rerank`。输入、已发布JSON及显式允许的初始环境来源按组解析，不在字段/HTTP适配层隐式换来源；已发布坏配置/读取失败不改用默认。
+rerank未发布时必须显式设置`ALIYUN_RERANK_ENDPOINT`和`ALIYUN_RERANK_MODEL`，代码不默认接口或模型；可选`ALIYUN_RERANK_API_KEY`留空复用`ALIYUN_ACCESS_KEY_ID`中的百炼凭据。已发布配置仍优先。`EffectiveMemoryConfig`一次冻结 retrieval/prompt/provider版本、来源与凭据handle、目标指纹、encoder/统计/语料摘要、reply model、官方counter和阶段参数，rerank profile的model与本次有效provider一致。preview没有active epoch；active resolver校验fence，不负责激活。
 
 发布可选规范小写 UUIDv7 `Idempotency-Key`，缺省由服务器生成。actor+发布ID+原输入摘要首次持久登记，先DB确认再更新缓存；重复原ID/摘要复读原结果，冲突20121、首次时间窗过去120秒/未来30秒、过窗20123、revision冲突20127、依赖不可读20129、未知提交20122。同次未知不能由更晚active版本推成功，保留原ID查询。
 
@@ -124,32 +124,56 @@ Token配置GET `/api/admin/configs/prompt_token_config`返回完整冻结预算�
 
 `MemoryBusinessWriter`要求服务器 `MEMORY_RUNTIME_ENVIRONMENT_ID`与已验证新目标fence；缺失20126/runtime_environment_missing。一次冻结writer、目标/epoch/encoder/配置版本，恢复不能借新版本重发旧payload。四类Admin CRUD、文字Step6、语音user/private及合法旧mem正文均经持久 `prepare→dispatch/reconcile`；可信actor、完整intent、同identity单在途、更新/墓碑/同ID重建generation单调。源确认与派生索引ready分别判断，不因索引pending重复提取、关系副作用或源写。
 
+<a id="ordinary-step6-extraction"></a>
+#### 普通聊天的用户事实提取
+
+文字和语音最终转写共用 `chat-memory-1.7.2`，叠加领取时冻结的 `chat_step6_supplement`。输入仍为本轮入包原文、Step5 合并原稿及已核准的旧失败候选。可独立理解的偏好、居住和养宠陈述在没有旧候选时可省略近期对话。涉及指代或改期时保留上下文。此裁剪只影响 Step6，不改变主答历史或长期记忆检索路由。
+
+`UserSettings` 每条事实都要有用户陈述依据。历史、角色回复、追问及回复形式要求本身不能作为新增事实来源。验明来源后，可拆分各自带动作的肯定并列偏好。原句与模型值优先按完整陈述核对，数量和对象一致的养宠改写、唯一可还原动作的球类偏好简称可按来源保留原动作。计划仍须核对受理日期、地点、时态和更正。歧义或不合规候选不写入。用户印象、角色设定和用户事实分别处理，列表只返回用户事实。
+
+路由和改写只处理当前有效组，将文字与最终转写按本人发言顺序合并，最后明确更正优先。历史只辅助理解指代，旧失败请求不重新执行。回复加工稿、回退、识别线索、音频及听感不参与事实提取。朗读、拆合引文、代拟申诉、口头问候和转发行程本身不建立角色经历、偏好、关系或预约。真实预约另核本轮本人明确的提醒或取消，缺乏依据时同时跳过时间与动作，不能用引用或旧候选覆盖现有预约。
+
+旧失败候选仅可补入 `UserSettings`。按原受理日理解相对日期，来源逐条匹配完整事实，同源去重，歧义、混合值或无法证明的改写丢弃。混有旧候选或引文时，除本人当轮明确给出的姓名或称呼外，不据此补写其他字段。沿用 11 字段、原索引及写入回执。[冻结窗口与写前复核](data.md#chat-step6-sources)
+
+<a id="step6-effect-status"></a>
+#### Step6 任务状态
+
+普通聊天与预约主动消息共用 `chat_lifecycle_effect`。后台聊天记录详情将 `last_reason` 映射到 `effects[].reason`，同时返回 `state` 与 `completed_at`。语音统计按任务状态汇总。提取失败不改变已经送达的回复。只有 `done` 写入完成时间，`attempts` 统计领取次数。编排器的尝试次数及失败阶段见每轮诊断。
+
+| 处理结果 | 任务状态 | 原因 |
+| --- | --- | --- |
+| 正常返回写入回执，含没有可写事实、旧值已被替代或源已确认但索引待处理 | `done` | 空 |
+| 配置无效或初始化写入器失败 | `failed` | `step6_config_invalid` 或 `step6_writer_init_failed` |
+| 提取重试耗尽 | `failed` | 按末次失败记录超时、HTTP 状态码或具体阶段，如 `step6_llm_timeout`、`step6_llm_http_429`、`step6_parse_failed` |
+| 缺少有效的结果结构，或至少一条源写入明确失败 | `failed` | `step6_no_result` 或 `step6_source_failed` |
+| 没有明确失败，但源回执仍待确认或无法识别 | `unverified` | `step6_source_unverified` |
+
+任务原因只保存受控代码。源和索引状态分别核对，单条回执不会触发整轮重放。旧记录中的 `done` 可能包含已放弃的任务，核查时需结合当轮诊断、写入回执和关系变更记录。缺少历史证据时保留未知。
+
 <a id="step6-diagnostic-logs"></a>
-**Step6诊断日志（内部观察）**：`execute_step6`每次尝试结束时以INFO汇总一条`step6_diagnostic`事件，关联`user_id/round_id/attempt`及执行阶段；writer初始化失败也记录对应阶段并保持原异常传播。诊断采集或日志输出失败不改变原返回、异常、取消和重试行为；该事件不新增公开API或持久业务状态。
-
-四类KV字段按解析所得JSON、在原默认值/类型转换前区分`input_state=explicit_none/missing/null/empty/non_string/text`；仅字段存在且原值为去首尾空白后等于“无”的字符串时记`explicit_none`，不能把缺字段或默认回填算作LLM明确返回“无”。摘要分别统计解析行、有效KV、格式/Key校验丢弃原因及写入尝试；整体JSON解析失败由阶段和异常类型定位，不推断字段返回“无”。
-
-写入按已有回执分别观察`source_result/index_result`，保留可得的`doc_id/ordinal/generation/internal_operation_id`；源`pending/unknown`不归为已确认失败，源`confirmed`也不等于索引`ready`。等待写入期间取消且未取得回执时仅记`unobserved/receipt_not_observed`，未知代次/操作ID为空；`unobserved`只表示本次未观察到回执，不扩展持久状态枚举，也不触发额外核实或重写。`relationship_result=committed`仅在实际提交后记录；未到达、已开始和缺记录跳过分别为`not_reached/started/skipped_missing`。尝试`completed`或原任务`done`不代表所有候选写入成功或索引已就绪。
-
-新增摘要仅记录元数据、白名单原因和异常类型，不记录Prompt、LLM原文、Key/Value、凭据或任意异常正文；并发轮次的诊断上下文隔离。原六块Prompt、11字段解析/默认值、KV提取、四路写入身份、源/索引判断及关系更新逻辑保持，`output`协议边界不变。
+**Step6 诊断日志（内部观察）**。每次尝试结束时，`execute_step6` 以 INFO 汇总一条 `step6_diagnostic` 事件，关联 `user_id/round_id/attempt` 及执行阶段。配置或写入器初始化失败会记录原异常类型。直接调用保留原有返回与异常约定，聊天与预约的持久任务接收受控失败原因。诊断采集或日志输出失败不改变执行结果、取消和重试行为。
+- 四类KV字段按解析所得JSON、在原默认值/类型转换前区分`input_state=explicit_none/missing/null/empty/non_string/text`；仅字段存在且原值为去首尾空白后等于“无”的字符串时记`explicit_none`，不能把缺字段或默认回填算作LLM明确返回“无”。摘要分别统计解析行、有效KV、格式/Key校验丢弃原因及写入尝试；整体JSON解析失败由阶段和异常类型定位，不推断字段返回“无”。
+- 写入按已有回执分别观察`source_result/index_result`，保留可得的`doc_id/ordinal/generation/internal_operation_id`；源`pending/unknown`不归为已确认失败，源`confirmed`也不等于索引`ready`。等待写入期间取消且未取得回执时仅记`unobserved/receipt_not_observed`，未知代次/操作ID为空；`unobserved`只表示本次未观察到回执，不扩展持久状态枚举，也不触发额外核实或重写。`relationship_result=committed`仅在实际提交后记录；未到达、已开始和缺记录跳过分别为`not_reached/started/skipped_missing`。尝试`completed`或原任务`done`不代表所有候选写入成功或索引已就绪。
+- 新增摘要仅记录元数据、白名单原因和异常类型，不记录Prompt、LLM原文、Key/Value、凭据或任意异常正文；并发轮次的诊断上下文隔离。原六块Prompt、11字段解析/默认值、KV提取、四路写入身份、源/索引判断及关系更新逻辑保持，`output`协议边界不变。
 
 2026-10-15本地Docker部署与验收：镜像`lxm_for-backend:step6-diagnostic-20261015-199c731343f7`在doc_op修复镜像上仅叠加两个Step6服务模块，原运行配置及向量适配器保持。经明确授权的两轮合成对话分别观察到私有字段`explicit_none`且零写入，以及有效私有约定源`confirmed`、索引从`pending`自动到`ready`；不据此归因历史缺失原因，历史未知记录未处理。镜像摘要、回滚镜像、文件哈希及两轮实际结果见本地部署与验收证据（仓库忽略文件）（本地留存，未随本次提交；原引用：`../../../../data/runtime-checks/step6-diagnostics-20261015.json`）的`local_docker_deployment/runtime_diagnosis`。
 
 原Stable Key、同Key创建冲突、value-only编辑、请求体和成功字段保持；写入可选规范小写UUIDv7 `Idempotency-Key`，无Header兼容内部UUIDv4。非法Header422先于副作用；同ID不同内容20121、首次窗20123，unknown仅核实原tag，不换ID重发。成功原code0附 `write_result`；源pending/unknown为20122，索引pending单独展示。
 
-后台首次新增的存在性预检：通用HTTP fetch成功但缺`output`仍为unknown，仅内部原因细分为`read_output_missing`。只有尚无原持久操作的create分支遇到此原因，才追加一次独立gRPC只读核实；沿用冻结provider凭据、同一cluster/collection/partition/doc_id，校验SDK返回的集合名称，拒绝改变目标的URL路径及SDK明文传输覆盖。只有成功码严格为整数0、有效request_id及明确空文档字典才可继续原prepare/dispatch；非空、异常、超时或容量已满仍返回20129，不生成写入intent。核实总截止5秒覆盖SDK初始化、集合读取与fetch，每次RPC上限1.5秒，每进程最多4个并行核实且不排队、不自动重试；超时/取消后的实际线程退出前继续占槽，迟到结果不推进写入，并释放底层连接。原目标fence、同identity单在途和幂等保护继续执行；更新/删除/批量、未知操作对账、写后确认和索引核实不使用此路径。该增量于2026-10-14完成工作区代码与隔离验证，随后已获准部署到local-docker:lxmfor并完成下述真实验收；未恢复积压。
+后台首次新增的存在性预检：通用HTTP fetch成功但缺`output`仍为unknown，仅内部原因细分为`read_output_missing`。只有尚无原持久操作的create分支遇到此原因，才追加一次独立gRPC只读核实；沿用冻结provider凭据、同一cluster/collection/partition/doc_id，校验SDK返回的集合名称，拒绝改变目标的URL路径及SDK明文传输覆盖。只有成功码严格为整数0、有效request_id及明确空文档字典才可继续原prepare/dispatch；非空、异常、超时或容量已满仍返回20129，不生成写入intent。
+核实总截止5秒覆盖SDK初始化、集合读取与fetch，每次RPC上限1.5秒，每进程最多4个并行核实且不排队、不自动重试；超时/取消后的实际线程退出前继续占槽，迟到结果不推进写入，并释放底层连接。原目标fence、同identity单在途和幂等保护继续执行；更新/删除/批量、未知操作对账、写后确认和索引核实不使用此路径。该增量于2026-10-14完成工作区代码与隔离验证，随后已获准部署到local-docker:lxmfor并完成下述真实验收；未恢复积压。
 
-此次代码验证：新增63项与相关回归210项合计273项通过，另16个子用例通过。覆盖真实Admin路由/隔离SQLite控制表、受控HTTP响应及已安装SDK1.0.23的真实Client/get/fetch与protobuf解析（仅替换RPC传输，无远端访问），以及超时零写、幂等、并发在途保护、目标切换和原未知对账。测试进程使用空`MEMORY_RUNTIME_ENVIRONMENT_ID`隔离本机运行环境，目标/身份保护由隔离fixture显式提供；未改变应用运行配置。部署前本轮重跑新增63项全部通过；此前273项组合回归及16个子用例结果沿用，真实运行证据另列如下。
-
-2026-10-14实际部署与验收：本次修改已在main工作区，保留全部既有改动；以原运行镜像为基底，仅叠加`memory_vector_client.py`、`admin_memory_write_service.py`和新`memory_create_verifier.py`，镜像标签`memory-create-20261014`（摘要`18bc44b0b00b573009e1a8cff76de86b27571b9dd4aa07d761b0abac0ef4dab1`），回滚镜像`lxm-index-rollback:20261014`。运行环境、端口和挂载逐项相同。真实浏览器点击后台新增并保存一次，返回code0/source succeeded（约1.75秒），随后约4.05秒自动index ready，索引attempt1/round0；远端dense1024、sparse9项及generation/body hash/encoder/操作tag/归属均匹配。用户页与全局页的新条目无待修复警告，旧条目显示本轮超时/需人工处理/尝试0次，维护链接可读，浏览器无脚本错误。临时验收记忆已按正常DELETE协议删除并确认远端墓碑、列表移除。部署前86条任务在验收及清理后逐条未变，其中82条manual任务attempt/round均0；不将上一轮83条数量视为本轮基线。另对未写入ID只读实测：通用fetch仍为unknown/read_output_missing，同冻结目标的专用gRPC核实成功，零写入。脱敏证据见仓库忽略文件`data/runtime-checks/memory-create-20261014.json`。
-
-2026-10-14后续获准小批恢复：以87条任务、其中82条manual为本次基线，只选择3条符合`retry_eligible`且无在途未知操作的user任务，通过原后台重试API携带当前revision及独立UUIDv7逐条执行；每条确认成功后才提交下一条，没有重复提交或直接修改控制表。3条均在round1/attempt1完成（约4.84、1.71、5.27秒），远端稀疏项从0变为11、13、8；只读回查确认原正文/业务字段、dense1024向量、generation及源操作未变，索引操作tag、冻结encoder版本及重算稀疏权重匹配。真实浏览器核对用户页、全局页均无待修复警告，维护页为completed/ready且重试按钮禁用；剩余条目仍正确显示本轮超时及尝试0次。恢复前后逐项比对：其余84条任务、未选identity及无关operation均未变，仅新增3个retry和3个index操作，fence未变；剩余79条manual仍round0/attempt0，等待用户另行确认，不继续恢复。未改应用代码、配置、通用远端核实或未知操作对账规则。脱敏证据及截图见仓库忽略文件`data/runtime-checks/memory-backlog-pilot-20261014.json`。
-
-2026-10-14剩余积压分批恢复：用户后续授权继续恢复上述79条，每批正常后才继续、遇异常立即暂停。实际按10/10/10/10/10/10/10/9共8批执行，包含user41、character_global30、character_knowledge8；每条只提交一次原后台重试请求，均round1/attempt1完成。每条严格只读回查源数据、业务字段及dense向量摘要未变，索引tag、encoder及稀疏权重与冻结编码器结果匹配；每批真实浏览器核对维护详情及对应业务列表，完成前不进入下一批，并逐项确认未选任务/identity/无关operation及fence未变。第4批发生一次验收脚本分页时序异常后立即停止后续提交：只读复现确认接口响应到达时列表仍在加载、下一页按钮尚未启用，8条知识技能实际均在第2页且ready；仅给临时验收脚本补充DOM渲染完成等待，保留全部断言，重新只读核验本批远端、页面及控制记录正常后继续，没有重复重试或改变应用代码。最终79条均completed/ready，累计控制表86条completed及1条原superseded，无manual/pending/running/retry_wait；本轮仅新增79个retry及79个index操作，全部原源数据及其余8条任务未变。后台manual_required筛选总数0，用户页44条、知识库两页39条均ready且无待修复标记。运行镜像及通用远端核实、未知操作对账规则不变；脱敏证据、每批截图及最终零积压截图见仓库忽略文件`data/runtime-checks/memory-backlog-batches-20261014.json`。
-
-2026-10-14收尾只读复查：当前镜像仍为上述18bc44b0版本，执行器启动1次、无停止或不可用日志；15个运行文件与工作区一致，其中新增核实相关3个文件的哈希与部署记录一致。83条live/ready记忆（user44、character_global31、character_knowledge8）逐条严格fetch，dense1024、epoch/generation/body hash/encoder/index tag/归属/未删除标志及重算稀疏权重均匹配；此前恢复82条的业务字段和dense摘要未变。当前自动索引任务的维护页显示completed/ready、round0/attempt1、无人工原因且重试禁用；另只读核对此前真实新增验收的原持久回执，仍为约4.05秒自动完成、无retry操作，已按原验收清理的样本不当作当前live记忆。本轮未新增测试记忆，新建行为沿用此前真实验收证据，未声称本轮进行了新写入验收。真实浏览器用户页44条、全局用户记忆3页44条、知识库2页39条均ready且无待修复标记，manual_required总量0。实际未写入ID的通用fetch仍unknown/read_output_missing，仅专用create核实可获同目标gRPC空结果，零写入；新增、超时、通用确认和未知操作保护等92项隔离回归通过，原用户/全局原因渲染浏览器夹具也通过。原因异常场景为隔离夹具覆盖，不向当前已就绪数据注入故障。复查前后task/identity/operation/fence逐项未变，未执行创建、删除、重试、部署或执行器启停；现有运行记录`data/runtime-checks/memory-backlog-batches-20261014.json`已追加`readonly_closure_review`及截图。本次范围内未发现遗漏，状态VERIFIED，无剩余运行操作。
-
-2026-10-14补做真实新增验收：用户另行明确授权一条临时测试记忆及正常协议删除。实际浏览器在用户1的新增表单只提交一次POST，code0/source succeeded（约1.40秒），未返回20129；初始真实行显示“等待处理／等待执行器领取并补建BM25索引／写入尝试0次”，约2.18秒自动转completed/ready，round0/attempt1、零人工retry。远端dense1024、sparse11项，正文、key、owner/type、epoch/generation/body hash、encoder与index tag及重算稀疏权重全部匹配；用户页、全局页均无待修复标记，维护页current/completed/ready、无人工原因且重试禁用。验收后只发送一次原认证DELETE（约0.46秒、code0），确认generation2远端墓碑及原delete tag、用户/全局列表移除，真实全局搜索为空态。有效记忆恢复83条；原87条任务、全部原identity/operation及fence逐项未变，仅增加该测试身份的create/index/delete共3个operation及1条已完成索引历史，当前87条completed与1条原superseded，无manual/pending/running/retry_wait。正常协议保留已删除identity和历史回执，不以直接物理清理替代墓碑。15个运行文件仍与工作区一致、3个新增核实文件哈希仍与部署记录一致，未改应用代码、配置或核实规则。现有记录`data/runtime-checks/memory-backlog-batches-20261014.json`已追加`real_create_followup`及实际截图；本次为新执行的真实新增、自动索引和删除验收，不再仅依赖前述历史新增证据，状态VERIFIED，临时认证文件已清除，无剩余运行操作。
+- 此次代码验证：新增63项与相关回归210项合计273项通过，另16个子用例通过。覆盖真实Admin路由/隔离SQLite控制表、受控HTTP响应及已安装SDK1.0.23的真实Client/get/fetch与protobuf解析（仅替换RPC传输，无远端访问），以及超时零写、幂等、并发在途保护、目标切换和原未知对账。测试进程使用空`MEMORY_RUNTIME_ENVIRONMENT_ID`隔离本机运行环境，目标/身份保护由隔离fixture显式提供；未改变应用运行配置。部署前本轮重跑新增63项全部通过；此前273项组合回归及16个子用例结果沿用，真实运行证据另列如下。
+- 2026-10-14实际部署与验收：本次修改已在main工作区，保留全部既有改动；以原运行镜像为基底，仅叠加`memory_vector_client.py`、`admin_memory_write_service.py`和新`memory_create_verifier.py`，镜像标签`memory-create-20261014`（摘要`18bc44b0b00b573009e1a8cff76de86b27571b9dd4aa07d761b0abac0ef4dab1`），回滚镜像`lxm-index-rollback:20261014`。运行环境、端口和挂载逐项相同。
+  真实浏览器点击后台新增并保存一次，返回code0/source succeeded（约1.75秒），随后约4.05秒自动index ready，索引attempt1/round0；远端dense1024、sparse9项及generation/body hash/encoder/操作tag/归属均匹配。用户页与全局页的新条目无待修复警告，旧条目显示本轮超时/需人工处理/尝试0次，维护链接可读，浏览器无脚本错误。临时验收记忆已按正常DELETE协议删除并确认远端墓碑、列表移除。部署前86条任务在验收及清理后逐条未变，其中82条manual任务attempt/round均0；不将上一轮83条数量视为本轮基线。另对未写入ID只读实测：通用fetch仍为unknown/read_output_missing，同冻结目标的专用gRPC核实成功，零写入。脱敏证据见仓库忽略文件`data/runtime-checks/memory-create-20261014.json`。
+- 2026-10-14后续获准小批恢复：以87条任务、其中82条manual为本次基线，只选择3条符合`retry_eligible`且无在途未知操作的user任务，通过原后台重试API携带当前revision及独立UUIDv7逐条执行；每条确认成功后才提交下一条，没有重复提交或直接修改控制表。3条均在round1/attempt1完成（约4.84、1.71、5.27秒），远端稀疏项从0变为11、13、8；只读回查确认原正文/业务字段、dense1024向量、generation及源操作未变，索引操作tag、冻结encoder版本及重算稀疏权重匹配。
+  真实浏览器核对用户页、全局页均无待修复警告，维护页为completed/ready且重试按钮禁用；剩余条目仍正确显示本轮超时及尝试0次。恢复前后逐项比对：其余84条任务、未选identity及无关operation均未变，仅新增3个retry和3个index操作，fence未变；剩余79条manual仍round0/attempt0，等待用户另行确认，不继续恢复。未改应用代码、配置、通用远端核实或未知操作对账规则。脱敏证据及截图见仓库忽略文件`data/runtime-checks/memory-backlog-pilot-20261014.json`。
+- 2026-10-14剩余积压分批恢复：用户后续授权继续恢复上述79条，每批正常后才继续、遇异常立即暂停。实际按10/10/10/10/10/10/10/9共8批执行，包含user41、character_global30、character_knowledge8；每条只提交一次原后台重试请求，均round1/attempt1完成。每条严格只读回查源数据、业务字段及dense向量摘要未变，索引tag、encoder及稀疏权重与冻结编码器结果匹配；每批真实浏览器核对维护详情及对应业务列表，完成前不进入下一批，并逐项确认未选任务/identity/无关operation及fence未变。
+  第4批发生一次验收脚本分页时序异常后立即停止后续提交：只读复现确认接口响应到达时列表仍在加载、下一页按钮尚未启用，8条知识技能实际均在第2页且ready；仅给临时验收脚本补充DOM渲染完成等待，保留全部断言，重新只读核验本批远端、页面及控制记录正常后继续，没有重复重试或改变应用代码。最终79条均completed/ready，累计控制表86条completed及1条原superseded，无manual/pending/running/retry_wait；本轮仅新增79个retry及79个index操作，全部原源数据及其余8条任务未变。后台manual_required筛选总数0，用户页44条、知识库两页39条均ready且无待修复标记。运行镜像及通用远端核实、未知操作对账规则不变；脱敏证据、每批截图及最终零积压截图见仓库忽略文件`data/runtime-checks/memory-backlog-batches-20261014.json`。
+- 2026-10-14收尾只读复查：当前镜像仍为上述18bc44b0版本，执行器启动1次、无停止或不可用日志；15个运行文件与工作区一致，其中新增核实相关3个文件的哈希与部署记录一致。83条live/ready记忆（user44、character_global31、character_knowledge8）逐条严格fetch，dense1024、epoch/generation/body hash/encoder/index tag/归属/未删除标志及重算稀疏权重均匹配；此前恢复82条的业务字段和dense摘要未变。当前自动索引任务的维护页显示completed/ready、round0/attempt1、无人工原因且重试禁用；另只读核对此前真实新增验收的原持久回执，仍为约4.05秒自动完成、无retry操作，已按原验收清理的样本不当作当前live记忆。本轮未新增测试记忆，新建行为沿用此前真实验收证据，未声称本轮进行了新写入验收。
+  真实浏览器用户页44条、全局用户记忆3页44条、知识库2页39条均ready且无待修复标记，manual_required总量0。实际未写入ID的通用fetch仍unknown/read_output_missing，仅专用create核实可获同目标gRPC空结果，零写入；新增、超时、通用确认和未知操作保护等92项隔离回归通过，原用户/全局原因渲染浏览器夹具也通过。原因异常场景为隔离夹具覆盖，不向当前已就绪数据注入故障。复查前后task/identity/operation/fence逐项未变，未执行创建、删除、重试、部署或执行器启停；现有运行记录`data/runtime-checks/memory-backlog-batches-20261014.json`已追加`readonly_closure_review`及截图。本次范围内未发现遗漏，状态VERIFIED，无剩余运行操作。
+- 2026-10-14补做真实新增验收：用户另行明确授权一条临时测试记忆及正常协议删除。实际浏览器在用户1的新增表单只提交一次POST，code0/source succeeded（约1.40秒），未返回20129；初始真实行显示“等待处理／等待执行器领取并补建BM25索引／写入尝试0次”，约2.18秒自动转completed/ready，round0/attempt1、零人工retry。远端dense1024、sparse11项，正文、key、owner/type、epoch/generation/body hash、encoder与index tag及重算稀疏权重全部匹配；用户页、全局页均无待修复标记，维护页current/completed/ready、无人工原因且重试禁用。验收后只发送一次原认证DELETE（约0.46秒、code0），确认generation2远端墓碑及原delete tag、用户/全局列表移除，真实全局搜索为空态。
+  有效记忆恢复83条；原87条任务、全部原identity/operation及fence逐项未变，仅增加该测试身份的create/index/delete共3个operation及1条已完成索引历史，当前87条completed与1条原superseded，无manual/pending/running/retry_wait。正常协议保留已删除identity和历史回执，不以直接物理清理替代墓碑。15个运行文件仍与工作区一致、3个新增核实文件哈希仍与部署记录一致，未改应用代码、配置或核实规则。现有记录`data/runtime-checks/memory-backlog-batches-20261014.json`已追加`real_create_followup`及实际截图；本次为新执行的真实新增、自动索引和删除验收，不再仅依赖前述历史新增证据，状态VERIFIED，临时认证文件已清除，无剩余运行操作。
 
 `write_result`为 `operation_id/internal_operation_id/source_state/index_state/generation/identity_id/result_revision/maintenance_task_id/receipt_state/reason/observed_at`；数值身份/代/修订为十进制字符串或null，manual索引另给maintenance_state=manual_required。内部source confirmed→succeeded、superseded→failed；index manual→unknown、superseded→not_executed，delete源确认且not_required映为ready。`MemoryWriteResult(str)`兼容doc_id并附receipt；`VoiceAtomResult(str)`兼容原written/existing状态并附receipt，trace只证明源曾确认。
 
@@ -167,6 +191,8 @@ Step1.5共享模板保留13字段：InnerMonologue及四组 `CharacterGlobal/Cha
 新目标 `new_lxm_memory_long_collection`，1024/FLOAT/DotProduct；dense写查统一严格L2，拒零/nonfinite/错维度，合法负分保留；BM25保原权重，空词项零查询，独立sparse请求仅协议alpha0使用零dense占位，剔零分填充而不影响dense。固定dashtext0.0.7与发布的 `memory-bm25-zh-v1:17dbc3fe3a4d2ed8dd70a72bef5bf8812abea09585a137e07cbd2fd76b4db194`；请求不fit/下载。Embedding新缓存v2含query/document语义profile和原value SHA256，命中仍验证L2。
 
 2026-10-15生产发布按用户决定采用临时固定目标：仅生产发布快照将后端目标常量及两处后台表单的测试库字面量统一替换为 `new_lxm_memory_long_collection`。工作区本地测试库保持原值；通用库名配置改造延期，没有新增 `target_collection` 响应字段。该快照已部署到生产并开放epoch2；实际清理、运行与验收证据见唯一STEP §3.40的生产发布补记。
+
+2026-12-20 本机修复。后端启动时，仅 `MEMORY_RUNTIME_ENVIRONMENT_ID=local-docker:lxmfor` 使用本机已启用的固定测试库。其他环境沿用原固定目标。聊天上下文和索引任务共用该校验，仍须核对集群、目标指纹、启用记录与 epoch。单改 `DASHVECTOR_COLLECTION_NAME` 不能切换库。后台表单与通用配置改造仍见 [TD-044](../../../tech-debt/active/memory-knowledge.md#td-044)。
 
 `CandidateValidator.merge`逐通道以当前SQL源/代/hash/归属/fence为权威，剔旧证据后重新计名次；legacy仅可匹配confirmed初始baseline且未分配新代；index未ready仅dense可用。四路各自独立候选、去重/排名/空因，不跨路比分。每路以Question及完整合法去重value调用本次冻结的rerank模型、top_n=N；本地env及配置示例使用`qwen3.7-text-rerank`，不限制为固定模型名，升级模型仍须兼容现有DashScope文本重排协议及本地准入约束。返回须完整唯一范围内int index及有限0～1分数，先排序后阈值，同分按输入序/身份稳定。故障整路RRF K=60或单通道名次，rerank_score=null，不套正常门槛；已成功路保留正常准入。
 
@@ -190,7 +216,8 @@ Step1.5共享模板保留13字段：InnerMonologue及四组 `CharacterGlobal/Cha
 <a id="memory-maintenance-and-backfill"></a>
 ### 有限执行器、持久回填与S15工具
 
-应用 lifespan 通过 `memory_index_runtime` 管理普通索引执行器的启动与停止。每5秒只读核对 DashVector 已发布配置、环境激活 fence/epoch/目标和本地 BM25 profile；未配置环境不启动，依赖不可用则停止执行器并定期限流记录脱敏原因，恢复后重新启动。配置或凭据变更时先等待旧实例停止，再启动新实例；不依赖回复模型、embedding 或 rerank 配置。运行异常日志只含白名单原因或异常类型，不输出原始异常文本、凭据或记忆正文。此增量于2026-10-13 17:54部署到local-docker:lxmfor，镜像标签`memory-index-20261013`，沿用原运行环境，仅叠加本轮7个后端文件。业务MemoryBusinessWriter写入的新记忆约3秒自动ready，远端读回dense1024、13个稀疏词项及正确encoder版本；临时验收记忆随后按正常删除协议清理。83条旧积压仅按原截止规则转manual，attempt/round仍为0，未重试或恢复。后台新增入口另实测返回20129/memory_source_unreadable：远端不存在ID的成功响应缺output，原严格协议仍判unknown；该入口在当时尚未通过，不以业务写入验证替代；2026-10-14新增修复的实际验收见上文。该次脱敏部署证据见仓库忽略文件`data/runtime-checks/memory-index-20261013.json`。
+应用 lifespan 通过 `memory_index_runtime` 管理普通索引执行器的启动与停止。每5秒只读核对 DashVector 已发布配置、环境激活 fence/epoch/目标和本地 BM25 profile；未配置环境不启动，依赖不可用则停止执行器并定期限流记录脱敏原因，恢复后重新启动。配置或凭据变更时先等待旧实例停止，再启动新实例；不依赖回复模型、embedding 或 rerank 配置。运行异常日志只含白名单原因或异常类型，不输出原始异常文本、凭据或记忆正文。此增量于2026-10-13 17:54部署到local-docker:lxmfor，镜像标签`memory-index-20261013`，沿用原运行环境，仅叠加本轮7个后端文件。
+业务MemoryBusinessWriter写入的新记忆约3秒自动ready，远端读回dense1024、13个稀疏词项及正确encoder版本；临时验收记忆随后按正常删除协议清理。83条旧积压仅按原截止规则转manual，attempt/round仍为0，未重试或恢复。后台新增入口另实测返回20129/memory_source_unreadable：远端不存在ID的成功响应缺output，原严格协议仍判unknown；该入口在当时尚未通过，不以业务写入验证替代；2026-10-14新增修复的实际验收见上文。该次脱敏部署证据见仓库忽略文件`data/runtime-checks/memory-index-20261013.json`。
 
 MemoryIndexWorker显式start/stop，持久claim/renew/process；全环境4槽、同identity单在途；每轮120秒、3次明确失败写及5/30秒退避；unknown最多24次只读核实、5秒间隔/单次3秒。retry先登记actor+UUIDv7固定结果，running/completed/rejected也可复读；manual新轮受revision及滚动24h最多3轮约束，unknown只核原intent不重发/解锁。终态清临时正文payload，详细无正文回执7天、墓碑30天，未决不回收；维护展示事件不承担恢复权威。
 
@@ -202,9 +229,15 @@ MemoryBackfillService在冻结target/epoch/partition按持久identity目录扫�
 
 `scripts.memory_maintenance` reset默认preview只读，apply须显式配置/原manifest/run授权；先maintenance、排空原操作后T0重取基线、epoch只增一次。SQL固定PK清理与cursor同事务，提交未知查原run，completed读回后独立open，opened重入不得清新数据。正常回填和实际业务S15是不同动作；本轮文档不授权或声明实际业务清理。
 
-2026-10-15新增工作区专用入口 `scripts.memory_production_release`，默认同样为只读preview。依据本次生产授权，manifest显式记录 `production_policy={old_vectors:preserve,data_backup:none}`；旧库只读核对分区/数量不变，新库必须真实空态，不调用向量删除或伪造删除/退役回执。该模式用 `old_runtime_target_isolated` 替代不适用的 `old_credentials_revoked` 封闭证明，其他停写/排空/结算证据仍须齐全；普通S15入口的原保护未放宽。SQL/Redis/同run断点、completed/opened及禁止重清复用原实现。精确已停旧backend通过Docker移除（不带卷删除），Compose只创建已冻结新backend且禁止重建已有依赖；日志/临时对象仅核对该旧容器可写层退出在线，不复制业务数据或日志归档，存在未盘点持久可写挂载则拒绝。该入口已在生产run `81d3901d-e39c-4766-9d23-b750739a4211` 完成清理及独立open：66项confirmed、58张表保留摘要一致，旧库245条未变；临时合成记忆新增/自动索引/dense及BM25查询/正常删除通过，普通重启后仍为唯一opened run、epoch2。新库仅留该测试的1个已删除墓碑、业务列表为空。生产结果不替代完整语义质量评测；详细证据见唯一STEP §3.40。
+2026-10-15新增工作区专用入口 `scripts.memory_production_release`，默认同样为只读preview。依据本次生产授权，manifest显式记录 `production_policy={old_vectors:preserve,data_backup:none}`；旧库只读核对分区/数量不变，新库必须真实空态，不调用向量删除或伪造删除/退役回执。该模式用 `old_runtime_target_isolated` 替代不适用的 `old_credentials_revoked` 封闭证明，其他停写/排空/结算证据仍须齐全；普通S15入口的原保护未放宽。SQL/Redis/同run断点、completed/opened及禁止重清复用原实现。
+精确已停旧backend通过Docker移除（不带卷删除），Compose只创建已冻结新backend且禁止重建已有依赖；日志/临时对象仅核对该旧容器可写层退出在线，不复制业务数据或日志归档，存在未盘点持久可写挂载则拒绝。该入口已在生产run `81d3901d-e39c-4766-9d23-b750739a4211` 完成清理及独立open：66项confirmed、58张表保留摘要一致，旧库245条未变；临时合成记忆新增/自动索引/dense及BM25查询/正常删除通过，普通重启后仍为唯一opened run、epoch2。新库仅留该测试的1个已删除墓碑、业务列表为空。生产结果不替代完整语义质量评测；详细证据见唯一STEP §3.40。
 
 清理矩阵保留资料/数值/日记/朋友圈/指标/账本身份与值，只清relationship既定六字段及对应历史、语音正文/提取/config副本/旧队列并留cleared墓碑；未落地planned表仅核策略/schema，不能称已执行。HTTP/WS/scheduler明确environment时冻结env/epoch/target，SQL flush含autoflush与DML同事务校fence；旧epoch、maintenance或无上下文拒写。未配置environment不会自动启用部署维护，新writer仍需activation。
+
+<a id="voice-reset"></a>
+#### S15 聊天语音清理
+
+`scripts/memory_maintenance.py` 和 `scripts/memory_production_release.py` 的保留旧向量模式共用 `MemoryResetService`。预览绑定环境、存储目标摘要、逐个语音对象的归属及摘要。沿用各入口原授权、封存、清单与恢复校验。冻结后拒绝访问，确认物理删除再清 SQL，失败保持维护状态，仅允许同一授权恢复。[删除顺序与独立业务表](data.md#voice-reset-policy)不新增业务账号或单条对话删除权限。
 
 pre-T0源unknown只fetch核原tag/gen/hash，use保护只按原transport交付/join-close事实收口，语音仅原进程活handle可真实end/final_flush/结算；TTL/重启/自报值不替代完成。terminate_unsent限原run可证未dispatch intent，batch只在原child全核实后聚合，未知阻断T0。Redis按T0固定键形状/类型/值摘要Lua compare-delete+原run marker；向量精确cluster/collection/partition，delete_all未知不能因count0闭合。Docker/日志/音频只处理原明确范围，恢复材料离线0700/0600、不含SQL/manifest明文凭据，容器rm不带-v、恢复create不start；不能扫描其他容器/OSS。恢复采用新数据恢复与前向修复，不回切旧事实。结构见[data](data.md#memory-control-retention)，运维执行仍以具体授权/022证据为准。
 
@@ -282,7 +315,8 @@ retry资格由005后端只读判定，POST再锁验，旧代/源未知/已删/�
 <a id="dialogue-router-runs"></a>
 ### 线上聊天路由记录
 
-GET `/api/admin/memory-diagnostics/router-runs` 及 `/{generation_id}` 读取 generation 及可选 trace。默认最近 24 小时，最大 30 天，可按用户、generation、状态及路径、原因、配置版本筛选。覆盖率分母取基础时间/用户/generation/状态范围；路径等筛选后的合法模型 true/false 为 false 占比分母，成功且租约匹配的合法判定另计。没有合法判定时占比为 null。实际 Router 局部耗时按 100ms 分桶，缺失另计。详情区分当前/旧租约、缺证据、执行终态及后处理记录。正文按原用户对话读取权限及来源摘要复核，关系变更仅关联当轮记录。新诊断使用新的 request_id。列表条目同时返回 `id` 与 `generation_id`，两者均为本次 generation 的 UUID。当前输入按当时渲染版本核对摘要后，`source_reference.current.verified_text` 返回本轮使用的输入区间，`scope` 标记 `full/fragment`；`messages` 仅含该区间涉及的正文。新诊断使用该核验文本预填。缺少证据、来源无权、版本不可识别或摘要不符时，返回状态并省略正文。
+GET `/api/admin/memory-diagnostics/router-runs` 及 `/{generation_id}` 读取 generation 及可选 trace。默认最近 24 小时，最大 30 天，可按用户、generation、状态及路径、原因、配置版本筛选。覆盖率分母取基础时间/用户/generation/状态范围；路径等筛选后的合法模型 true/false 为 false 占比分母，成功且租约匹配的合法判定另计。没有合法判定时占比为 null。实际 Router 局部耗时按 100ms 分桶，缺失另计。详情区分当前/旧租约、缺证据、执行终态及后处理记录。
+正文按原用户对话读取权限及来源摘要复核，关系变更仅关联当轮记录。新诊断使用新的 request_id。列表条目同时返回 `id` 与 `generation_id`，两者均为本次 generation 的 UUID。当前输入按当时渲染版本核对摘要后，`source_reference.current.verified_text` 返回本轮使用的输入区间，`scope` 标记 `full/fragment`；`messages` 仅含该区间涉及的正文。新诊断使用该核验文本预填。缺少证据、来源无权、版本不可识别或摘要不符时，返回状态并省略正文。
 
 <a id="diagnostic-delete"></a>
 ### DELETE /api/admin/memory-diagnostics/{execution_id}
@@ -415,7 +449,8 @@ write DTO顶层仅id/vector/fields/sparse_vector；只读fetch score不写回，
 
 `full_upsert`在HTTP 200、顶层code严格为整数0、output恰有一条且文档ID匹配、逐条code严格为整数0时，接受字符串`doc_op=insert/update/upsert`直接确认成功，不额外fetch。仅在HTTP 200且顶层code严格为整数0、但逐条回执未满足直接确认条件时，沿原完整载荷读回核实；HTTP或顶层code不满足原成功条件时仍直接unknown。output缺失/null/空/非法结构、fetch/query及未知操作的判断不变。
 
-2026-10-15已部署本地Docker，镜像`lxm_for-backend:doc-op-20261015-632fffbdb8e4`，回滚镜像`lxm_for-backend:doc-op-rollback-20261015-5749696e8ab1`。以原运行镜像为基底仅叠加该适配器；298个后端源码文件逐项核对仅此文件变化，原环境变量、端口、挂载和网络保持一致。真实Admin HTTP API对用户1的专用临时私有状态执行新增、编辑：源均succeeded，索引分别约3.7秒、4.7秒从pending到ready，任务均completed/attempt1；编辑保持doc_id/key，generation从1增至2，列表、SQL和远端正文摘要一致，dense1024及sparse有效。临时条目已通过正常DELETE清理并确认列表移除、远端墓碑；原私有条目及1条历史未知操作逐字段未变。该验收不代表Step6 LLM自动提取或浏览器UI写入验收；未恢复或改写历史未知操作。脱敏证据见仓库忽略文件`data/runtime-checks/doc-op-20261015.json`。
+2026-10-15已部署本地Docker，镜像`lxm_for-backend:doc-op-20261015-632fffbdb8e4`，回滚镜像`lxm_for-backend:doc-op-rollback-20261015-5749696e8ab1`。以原运行镜像为基底仅叠加该适配器；298个后端源码文件逐项核对仅此文件变化，原环境变量、端口、挂载和网络保持一致。
+真实Admin HTTP API对用户1的专用临时私有状态执行新增、编辑：源均succeeded，索引分别约3.7秒、4.7秒从pending到ready，任务均completed/attempt1；编辑保持doc_id/key，generation从1增至2，列表、SQL和远端正文摘要一致，dense1024及sparse有效。临时条目已通过正常DELETE清理并确认列表移除、远端墓碑；原私有条目及1条历史未知操作逐字段未变。该验收不代表Step6 LLM自动提取或浏览器UI写入验收；未恢复或改写历史未知操作。脱敏证据见仓库忽略文件`data/runtime-checks/doc-op-20261015.json`。
 
 legacy源删除第一次SQL快照同事务冻结目录身份/代/hash和原SQL摘要；原writer持久tombstone确认后再校原行/epoch/delete-op软删SQL，未知/回执丢失复用原intent。prepare可选期望代/hash只加强原快照，旧缺省调用不变。cleared receipt保mt/授权域、opaque operation/child、固定源/索引计数和原结果，去Key/doc_id等语义文本；自有GET直接读白名单，不聚合空items或reconcile。
 

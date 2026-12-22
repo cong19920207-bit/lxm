@@ -23,9 +23,17 @@
 - 业务码：10101/10102/10104/10108 等同 H5 规则
 - 发送及合格重发均由服务端在该轮领取时确定已发布的正文、模型和思考模式。下一次发布或回滚只影响新开始的轮次。[文字轮次与模型](../chat-emotion/api.md#m8-retrieval-consumption)
 
+<a id="chat-voice-v1"></a>
+#### 普通聊天语音消息兼容
+
+v1 仅接收原文字请求。发送、重发、提交核实及 `10110` 内嵌状态均按原字段重新构造，保留原请求身份、状态枚举及消息 ID。涉及 H5 语音时，回复项仍为 `type=text`，`content` 仅给「[语音] N秒」，按毫秒向上取整，时长缺失则给「[语音已失效]」。[十字段时间线](#voice-compatibility)采用相同占位。不得输出文稿、语音元数据、收听提示、草稿、票据或 H5 专用重试字段。内部正式正文和模型上下文不受占位影响。
+
+仅有 API Key 的请求不能签发本人收听证据。新发明确只收语音时，按[交付许可与安全检查](../chat-emotion/api.md#voice-delivery)允许一次技术性文字回退，不合成。发生冲突时保留原失败路径。
+
 ### POST `/api/open/v1/chat/resend`
 
 - **无 Body 参数**（空 POST），成功结果与 send 相同。
+- 先按原身份重放。新重试仅在原受理依据仍在保留期、能唯一绑定当前失败组且原许可允许时开放。存在多组歧义、无法核准或原组只收语音时返回 `10107`，需要语音的重试提示切换到支持语音消息的聊天页。
 - 10107/10105 等同 H5；`failed_blocked` 不可 resend（TD-030）
 
 ### GET `/api/open/v1/chat/timeline`
@@ -234,7 +242,8 @@ curl "$LXM_BASE_URL/api/open/v1/feed/$POST_ID/comments" \
 <a id="bgm-openapi"></a>
 ### BGM 曲库（2026-11-14）
 
-`GET /api/open/v1/bgm/catalog` 沿用现有 Bearer API Key，无参数。每次请求先校验 Key 和账号状态；缺少或无效 Key、账号禁用均返回 HTTP 401。目录和媒体版本与 [H5 公开曲库](../bgm/api.md)共用，成功返回 `code=0` 和 `data={catalog_version,default_track_id,tracks}`。数组按发布顺序排列，每项含 `id,name,media_version,audio_url,duration_seconds,cover_url,cover_version`。播放器匿名读取 HTTPS 音频及可选封面。合法空目录仍为 HTTP 200，`default_track_id=null, tracks=[]`。目录服务暂不可用返回 HTTP 503、`code=20207, data=null` 和 `Retry-After: 2`。HTTP 200 和 503 响应均设置 `Cache-Control: private, no-store` 和 `Vary: Authorization`。
+`GET /api/open/v1/bgm/catalog` 沿用现有 Bearer API Key，无参数。每次请求先校验 Key 和账号状态；缺少或无效 Key、账号禁用均返回 HTTP 401。目录和媒体版本与 [H5 公开曲库](../bgm/api.md)共用，成功返回 `code=0` 和 `data={catalog_version,default_track_id,tracks}`。数组按发布顺序排列，每项含 `id,name,media_version,audio_url,duration_seconds,cover_url,cover_version`。
+播放器匿名读取 HTTPS 音频及可选封面。合法空目录仍为 HTTP 200，`default_track_id=null, tracks=[]`。目录服务暂不可用返回 HTTP 503、`code=20207, data=null` 和 `Retry-After: 2`。HTTP 200 和 503 响应均设置 `Cache-Control: private, no-store` 和 `Vary: Authorization`。
 
 本地 Docker 已通过既有 Key 读取曲库并对照 H5 核对快照。两首已发布曲目的音频分段请求均返回 206，完整音频均可解码，封面可读取。调用示例见[第三方接入指南](../../../partner/林小梦-OpenAPI-宠物端接入指南.md#partner-bgm)。
 

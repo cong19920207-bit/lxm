@@ -5,7 +5,7 @@
 - 默认详情：`docs/tech-debt/active/`
 - 归档门禁：只有代码核验完成且用户明确确认后才移入 `archive/`
 
-本文件保留全部 44 个编号，但不再承载详情正文。TD-001～TD-037 状态文字来自迁移源，未在本次迁移中改判；TD-038 为 2026-09-27 经确认新增，TD-039～TD-040 为 2026-09-28 核实的语音技术债；TD-041～TD-043 为 2026-09-29 经用户决定延期的 P1 问题 R03、R05、R09；TD-044 为 2026-10-16 经用户确认的 Collection 库名配置技术债，优先级最高（P0）。
+本文件收录 45 个编号，详情见各功能台账。TD-001～TD-037 状态文字来自迁移源，未在本次迁移中改判；TD-038 为 2026-09-27 经确认新增，TD-039～TD-040 为 2026-09-28 核实的语音技术债；TD-041～TD-043 为 2026-09-29 经用户决定延期的 P1 问题 R03、R05、R09；TD-044 为 2026-10-16 经用户确认的 Collection 库名配置技术债，优先级最高（P0）。TD-045 于 2026-12-21 记录普通聊天两项校验的准确性问题。
 
 | 编号 | 原标题 | 迁移状态 | 主要功能 | 唯一详情 |
 |---|---|---|---|---|
@@ -53,3 +53,4 @@
 | TD-041 | R03：运行配置发布与回滚缺目标绑定的连接预检 | 待清偿（P1 延期） | `realtime-voice` | [docs/tech-debt/active/realtime-voice.md](tech-debt/active/realtime-voice.md#td-041) |
 | TD-042 | R05：强制 test 能力未贯通测试用户的实际通话 | 待清偿（P1 延期） | `realtime-voice` | [docs/tech-debt/active/realtime-voice.md](tech-debt/active/realtime-voice.md#td-042) |
 | TD-043 | R09：后台通话列表缺按 voice_id 筛选 | 待清偿（P1 延期） | `realtime-voice` | [docs/tech-debt/active/realtime-voice.md](tech-debt/active/realtime-voice.md#td-043) |
+| TD-045 | 普通聊天事实校验与语音加工一致性校验的误拦和漏判 | 待清偿 | `chat-emotion` | [docs/tech-debt/active/chat-emotion.md](tech-debt/active/chat-emotion.md#td-045) |

@@ -7,7 +7,7 @@
 - 功能范围：`h5-app`
 - 必读依赖：`contract-shared-conventions`
 - 相关技术债：`TD-015`, `TD-024`, `TD-025`
-- 最近同步：2026-12-14，AppShell 消息页电话、唱片、通话返回与时间线同步。
+- 最近同步：2026-12-22，聊天语音输入、发送队列、气泡与回执。
 
 > **当前口径（2026-08-13）**：`GET /api/app/persona-background` 为可选 Bearer。完全缺少 `Authorization` 头返回公共人格背景；有效 token 返回同一公共配置；头存在但无效（空值、非 Bearer、空 Bearer、伪造/过期 token、封禁用户）均 HTTP `401`。朋友圈可选 Bearer 端点见下方白名单。页面访客态、共享登录弹窗与四类 `401` 策略以「H5 认证与页面访问策略」为准。下文「模块：H5 应用」为 2026-07-19 迁移原文，其中“鉴权：Bearer 用户 JWT”已被当前口径取代。
 
@@ -209,7 +209,8 @@ BGM独立公开 `GET /api/bgm/catalog`，不解析Authorization，账号与偏�
 
 - `data-home-scene-mode="dynamic"` 为默认。入口文档根属性显式指定 `legacy` 时优先于首页路由默认值。AppShell 在 `frontend/app.html` 设置后重新构建并激活，独立页在 `frontend/pages/index.html` 设置后刷新。主动旧模式下开场和首页场景只用 `/static/images/Index/Index.png` 的相应版本，不预热七时段和敲窗图层，不触发敲窗或倾斜授权。保留动态偏好值，界面说明动态未运行。
 - 默认模式不预热旧大图。OSS 版首屏核心图失败或等待 3 秒仍未加载时，各自回退到本次构建内的同名文件一次。两张核心图均失败，或核心截止时均不可用，切回旧图。判定以当前挂载的背景与人物为准，已被替换的图片不参与判定。单核心或可选图失败保留其余可用层。回退复用当前加载和数据控制器，保留原始 5 秒和 8 秒截止时间。挂载完成前离开再恢复也沿用原始起点。旧图失败时保留底色和业务入口。
-- 仓库 Nginx 对 `/pages/index.html`、`/pages/settings.html`，场景脚本 `home-data/home-preferences/home-scene-core/home-scene`，BGM脚本 `bgm-preferences/bgm-settings/bgm-controller/bgm-output/bgm-catalog/bgm-player/bgm-session/bgm-page/bgm-record/bgm-home/bgm-bubble/bgm-ducking/bgm-media/bgm-preparation`、`voice-entry`（均位于 `/static/js/`，扩展名 `.js`），及 `/static/css/home-scene.css`、`/static/css/bgm.css` 返回 `Cache-Control: no-cache`，并关闭 ETag 与 If-Modified-Since 判断，以获取更新后的内容和回退设置。媒体对象的独立不可变版本缓存见[BGM接口](../bgm/api.md)。
+- 仓库 Nginx 对 `/pages/index.html`、`/pages/settings.html`，场景脚本 `home-data/home-preferences/home-scene-core/home-scene`，BGM脚本 `bgm-preferences/bgm-settings/bgm-controller/bgm-output/bgm-catalog/bgm-player/bgm-session/bgm-page/bgm-record/bgm-home/bgm-bubble/bgm-ducking/bgm-media/bgm-preparation`、`voice-entry`（均位于 `/static/js/`，扩展名 `.js`），及 `/static/css/home-scene.css`、`/static/css/bgm.css` 返回 `Cache-Control: no-cache`，并关闭 ETag 与 If-Modified-Since 判断，以获取更新后的内容和回退设置。
+  媒体对象的独立不可变版本缓存见[BGM接口](../bgm/api.md)。
 - `/static/images/home-scene/v4/` 与 `/static/images/home-thumbnails/v2/` 下带 `12` 位十六进制内容摘要的 WebP／JPG 成功响应缓存一年：`public, max-age=31536000, immutable`。内容变化必须换 URL；缺失图片的 `404` 不加长期缓存，manifest 不套用此规则。其他页面、共享脚本与语音资源继续原策略。
 - 以上缓存已在本地真实 Nginx 验证，外层 HTTPS／CDN 和正式服部署状态需要在实际环境单独核对。
 
@@ -221,36 +222,19 @@ BGM独立公开 `GET /api/bgm/catalog`，不解析Authorization，账号与偏�
 
 Q201 正式自动降级参数尚未配置、自动降级判定尚未启用；同设备新旧性能／加载专项量测仍保留后续跟进。本次人工通过不将上述配置或量测标为完成，不改写原 STEP 的逐项完成条件与历史统计。正式部署字节、外层缓存及回滚操作也不由人工体验确认代替技术核验。
 
+### 聊天语音消息的首次说明
+
+首次切换到语音输入时显示「试一试语音消息」。点「继续」并成功获得麦克风权限后，立即释放麦克风，在当前站点的 `localStorage` 按账号保存 `chat_voice_notice:v1:<user_id>`，值为 `1`。点「暂不使用」、关闭弹窗或授权失败都不新增确认记录。写入失败时仅在当前聊天页记住。
+
+同一账号再次切换、刷新或重进聊天页时，已有记录且无需重新授权就直接显示「按住说话」。清除记录后，或浏览器报告麦克风需要询问、已拒绝时，再次显示说明。切换输入方式不主动打开麦克风。浏览器不支持查询权限时，按住说话再检查实际授权。取麦被拒绝后清除确认记录。录音前仍须通过服务端能力检查。
+
+[录音及发送队列](chat.md#voice-input)适用于两套聊天入口。[语音气泡与音频占用](chat.md#voice-bubbles)区分可见、实际出声与主动展开文稿。
+
 <a id="chat-client-timing"></a>
-### 文字提交计时配置
-
-本节登记已实现契约；2026-10-13本地Docker环境`local-docker:lxmfor`已完成S15清理/保留核验并开放epoch2，旧库及旧隔离分区已退役。实际版本、验证和保留风险见唯一STEP §3.39。
-
-通过认证只读 [GET /api/chat/client-timing](../chat-emotion/api.md#client-timing-operation)取得 ApiResponse.data。CLIENT_TIMING随chat router/真实main导入校验，非法值启动拒绝；配置未就绪不POST，visible/online/pageshow合并恢复配置后继续原ID/原窗口。下面可配置字段对应同名uppercase环境变量，版本 `chat-client-v1:` 加参数摘要。
-
-| 字段 | 默认 | 有效范围 |
-|---|---:|---|
-| text_status_poll_interval_ms | 2000 | 1000～10000 |
-| text_status_poll_max_interval_ms | 10000 | poll_interval～30000 |
-| text_status_poll_backoff_factor | 2 | >1且≤3 |
-| text_status_max_inflight_per_target | 1 | 固定1 |
-| text_status_max_inflight_per_page | 2 | 1～5 |
-| text_admission_reconcile_window_ms | 240000 | 180000～300000 |
-| text_client_transport_margin_ms | 20000 | server_wait_margin～60000 |
-| text_local_submission_retention_seconds | 604800 | 180+server reconcile秒～server retention |
-
-同时返回服务端派生 text_business_deadline_ms=180000、text_status_probe_timeout_ms（默认3000）、text_status_reconcile_margin_ms（默认60000）、text_server_wait_margin_ms（默认10000）、server_timing_config_version 及 timing_config_version，来源见[服务端计时](../chat-emotion/data.md#chat-timing)。客户端配置不是业务截止权威，不能延长原D。
+### [提交计时配置](chat.md#chat-client-timing)
 
 <a id="chat-submission-sync"></a>
-### 原身份核实、有界轮询与迟到隔离
-
-`chat-submissions.js` Reconciler 在首次send/resend fetch前保存 `chat_submissions:<JWT user_id>` 最小 operation/request_id/首次时间/固定until/exhausted/有效代D/十进制revision/source user ID及sort_seq。无正文或凭据副本，终态清索引；AppShell卸载/退出/主体切换停止本地等待并清无归属草稿，不一概删除按原user白名单/期限保存的有效提交索引；新主体不能显示旧主体提交。规范UTF8 b64路径见[状态GET](../chat-emotion/api.md#submission-status)，meta前断线仍按原身份查询，不按文本猜测。
-
-状态同步独立于历史cursor/loading/noMore；同target最多1、页面默认2在途，失败有限退避，probe取配置及剩余窗较小者。可信D+reconcile或首次未知核实窗固定，不刷新续期；耗尽停循环、显示待核实，以后显式回页仅一次GET。未核实不显示已失败/已保存，不自动POST；显式合法重发才建立新身份，资格来自[服务端资格接口](../chat-emotion/api.md#resend-eligibility)，POST再次校验。
-
-按可信message ID、generation及十进制revision就地收敛；旧GET/SSE不覆盖新版本，assistant按ID去重，迟到history用户排回复前。资格GET不能覆盖其在途期间的新状态；全部异步POST/reader退出写UI须原user/UI epoch/send session/当前record匹配。
-
-transport计时覆盖整个SSE读取，按首次submitted+180秒+margin或可信effectiveD+margin，finally才清timer。隐藏/离页/离线/退出仅停止本地等待，不取消服务端任务、不把未知判failed、不自动重发；本账号合法未知继续待核实，新账号不显示旧流提示。原页面视觉、键盘、300ms防连点及历史分页规则保持。
+### [原身份核实、有界轮询与迟到隔离](chat.md#chat-submission-sync)
 
 ### BGM 页面生命周期
 
@@ -309,7 +293,8 @@ transport计时覆盖整个SSE读取，按首次submitted+180秒+margin或可信
 <a id="appshell-delta-03"></a>
 ### AppShell导航事务
 
-导航：只拦截已注册的同源路由（含养宠）；返回调用即登记navId，迟到pop先补偿原历史位置，较新意图才提交；已完成的补偿不重复执行。准备失败保留旧页，已提交或 pop 失败显示目标错误/重试；准备及挂载等待15秒。目标 blocker 在旧页释放前安装。参数变化 remount，相同语义不重复 push。六页返回（2026-10-25）：Chat/Feed/Diary/Memory/Relationship/Settings共用Router.back；当前受管历史通过schema/build/entryId/position/route校验且position>0时后退一条，否则replace首页；事务去重。保留query/hash、BGM单层历史与通话离页确认；同build刷新保留可信来路，快照仍只在内存。首页/Login不新增返回，认证与局部关闭语义保持。Chat 和 Memory 沿用中性玻璃返回钮。朋友圈、日记和我们的关系使用与每日星语、设置同系的浮动顶栏，固定在顶部安全区下 10px。返回与右侧操作均为 44px 圆形按钮，中央显示林小梦头像、页面标题和署名。朋友圈右侧消息保留未读数，日记右侧星标日历打开选日期界面，关系页使用深色玻璃且不设置右键。三个独立 HTML 回退页同步上述外观，返回和访问权限沿用各自的入口逻辑。
+导航：只拦截已注册的同源路由（含养宠）；返回调用即登记navId，迟到pop先补偿原历史位置，较新意图才提交；已完成的补偿不重复执行。准备失败保留旧页，已提交或 pop 失败显示目标错误/重试；准备及挂载等待15秒。目标 blocker 在旧页释放前安装。参数变化 remount，相同语义不重复 push。六页返回（2026-10-25）：Chat/Feed/Diary/Memory/Relationship/Settings共用Router.back；当前受管历史通过schema/build/entryId/position/route校验且position>0时后退一条，否则replace首页；事务去重。
+保留query/hash、BGM单层历史与通话离页确认；同build刷新保留可信来路，快照仍只在内存。首页/Login不新增返回，认证与局部关闭语义保持。Chat 和 Memory 沿用中性玻璃返回钮。朋友圈、日记和我们的关系使用与每日星语、设置同系的浮动顶栏，固定在顶部安全区下 10px。返回与右侧操作均为 44px 圆形按钮，中央显示林小梦头像、页面标题和署名。朋友圈右侧消息保留未读数，日记右侧星标日历打开选日期界面，关系页使用深色玻璃且不设置右键。三个独立 HTML 回退页同步上述外观，返回和访问权限沿用各自的入口逻辑。
 
 <a id="appshell-delta-04"></a>
 ### AppShell历史与快照

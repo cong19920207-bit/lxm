@@ -161,3 +161,20 @@
 ### BGM 管理读写门禁（2026-10-19 STEP-002～006）
 
 BGM 菜单、直链页面与五个管理 GET 仅 S/O/V 可访问，A/T拒绝。音频/封面上传、封面移除、目录维护、删曲与剩余清理使用 S/O allowlist，保留 observer 统一写总闸。BGM 范围拒绝/失败审计接点在业务回滚后独立持久化，实时撤权同样拒绝；GET不创建、恢复、清理或写业务记录。上传接纳、接收、完成提交及每个对象删除前重核权限；已用实际路由验证角色拒绝和处理期间撤权。删除已发生的外部事实仍登记，撤权阻止后续对象执行。详见 [BGM接口](../bgm/api.md)。
+
+<a id="chat-voice-roles"></a>
+### 聊天语音消息权限
+
+[聊天语音后台](../chat-emotion/admin-ui.md)按 `chat_voice_permissions.OPERATIONS` 与各处理函数核对身份、操作和对象。通过菜单进入不授予真实音频权限。观察者写请求返回 403。
+
+| 操作 | 可用角色 |
+|---|---|
+| `summary` 生效配置、服务状态、统计与用量汇总 | `super_admin, tech_ops, ai_trainer, ops_admin, observer` |
+| `configuration` 草稿、验证、发布、回滚、服务实测及回复校验开关 | `super_admin, tech_ops` |
+| `prompt_preview` 普通聊天模板预览 | `super_admin, ai_trainer, observer` |
+| `prompt_edit, polish` 模板变更、测试及文字润色开关 | `super_admin, ai_trainer` |
+| `conversation` 会话原文、未受理明细、逐笔用量 | `super_admin, ops_admin, observer` |
+| `records` 发送记录与详情 | 上述会话角色，另允许 `tech_ops` 读取故障投影。`ai_trainer` 只看汇总。 |
+| `faults` 故障查看 | `super_admin, tech_ops, observer`。告警接口另按下行限制。 |
+| `alarm, retry_cleanup` 告警处理、清理读取与失败项重试 | `super_admin, tech_ops`，重试另查原授权。 |
+| `preauthorization, playback` 名单和单条播放 | 仅 `super_admin`。授予对象须为其他有效超管。播放还需有效名单、事由、对象授权和审计成功。[授权与撤销](../chat-emotion/admin-ui.md#voice-access) |

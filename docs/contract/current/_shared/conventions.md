@@ -5,7 +5,7 @@
 - 功能范围：`shared-conventions`
 - 必读依赖：无
 - 相关技术债：无
-- 最近同步：`2026-08-19`（补生活流后台错误码 20053–20070，与 `backend/constants` 一致）
+- 最近同步：2026-12-22，补充聊天语音消息响应和配置错误码。
 
 ### 统一说明
 
@@ -105,6 +105,8 @@
 | `ADMIN_ERR_AGENT_AWARE_NOT_FOUND`                  | 20068 | 感知队列记录不存在 |
 | `ADMIN_ERR_AGENT_AWARE_RETRY_INVALID`              | 20069 | 仅 failed 状态可重试 |
 | `ADMIN_ERR_RELATIONSHIP_NOT_FOUND`                 | 20070 | 用户关系记录不存在（重置特殊档计数） |
+| `ADMIN_ERR_VOICE_CONFIG_INVALID` | 20071 | 语音配置或试验字段无效 |
+| `ADMIN_ERR_VOICE_CONFIG_CONFLICT` | 20072 | 生效版本、草稿修订或依赖冲突 |
 
 
 ---
@@ -129,3 +131,8 @@ H5 用户端默认仍为 `Authorization: Bearer`。以下可选鉴权 GET 允许
 ### BGM 独立匿名读取（2026-10-19 STEP-007）
 
 `GET /api/bgm/catalog`为完全公开的同一音乐元数据快照，不调用用户/Admin鉴权，Authorization内容不影响结果；H5调用须显式不附Token。上方 H5 可选鉴权接口收到无效 Authorization 头时仍返回 401。复用ApiResponse；目录基础不可用明确HTTP503/20207，合法空目录HTTP200/code=0。只返回完整版本、默认、有序成员和必要媒体字段，见[BGM接口](../bgm/api.md)。
+
+<a id="chat-voice-wire"></a>
+### 普通聊天语音消息的响应边界
+
+H5 发送与重试在成功接入 SSE 后以事件传递状态。含任一语音的成功轮不产生文字增量。[接口与状态核实](../chat-emotion/api.md#chat-sse-state)规定完整消息结构。受理前拒绝仍使用 JSON 业务码，`10109` 表示同一身份与原输入冲突，`10110` 表示无法核实，`10111` 表示已读目标不存在或无权读取。播放音频使用 [HTTP 状态与私有字节流](../chat-emotion/api.md#voice-media)。用户播放票与后台逐条授权票不能混用。
