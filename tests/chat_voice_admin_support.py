@@ -98,7 +98,18 @@ async def bridge():
         os.environ["DOUBAO_CHAT_"+name+"_APP_ID"] = "test"
         os.environ["DOUBAO_CHAT_"+name+"_ACCESS_KEY"] = "test-credential"
     async with admin_app() as (client, maker):
-        await provide_proofs(maker, terminals=["desktop_chrome"])
+        if os.getenv("CHAT_MANUAL_BRIDGE") == "1":
+            # 独立子进程内模拟线上 V2 和用户保存的微信 R1，不访问真实存储及服务。
+            from pytest import MonkeyPatch
+            from tests.test_chat_voice_manual_release import seed_pending, release, edit, WINDOW
+            patch = MonkeyPatch()
+            client.headers["Authorization"] = "Bearer super_admin"
+            await seed_pending(client, maker, patch)
+            await release(client)
+            patch.delenv(WINDOW)
+            await edit(client, {("wechat", side): "all" for side in ("recording", "reply")})
+        else:
+            await provide_proofs(maker, terminals=["desktop_chrome"])
         if os.getenv("CHAT_OPS_BRIDGE"):
             from tests.chat_ops_support import seed
             from backend.services.chat_voice_storage import VoiceStorage

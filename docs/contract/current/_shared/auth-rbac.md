@@ -171,7 +171,7 @@ BGM 菜单、直链页面与五个管理 GET 仅 S/O/V 可访问，A/T拒绝。�
 |---|---|
 | `summary` 生效配置、服务状态、统计与用量汇总 | `super_admin, tech_ops, ai_trainer, ops_admin, observer` |
 | `configuration` 草稿、验证、发布、回滚、服务实测及回复校验开关 | `super_admin, tech_ops` |
-| `configuration` 下的 `manual-publish` 生产 V2 三端一次性人工放行 | 仅 `super_admin`，须满足[特定草稿和服务条件](../chat-emotion/admin-ui.md#voice-config) |
+| `configuration` 下的 `manual-publish` 生产五端按收发方向人工放行 | 仅 `super_admin`，须满足[同版草稿和服务条件](../chat-emotion/admin-ui.md#voice-config) |
 | `prompt_preview` 普通聊天模板预览 | `super_admin, ai_trainer, observer` |
 | `prompt_edit, polish` 模板变更、测试及文字润色开关 | `super_admin, ai_trainer` |
 | `conversation` 会话原文、未受理明细、逐笔用量 | `super_admin, ops_admin, observer` |

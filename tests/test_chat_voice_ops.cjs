@@ -52,6 +52,7 @@ async function main() {
       if(role!=='ai_trainer'){
         await tab('records').click()
         await page.locator('[data-detail]').waitFor()
+        assert.equal(await page.locator('#records select[name=terminal] option[value=ios_chrome]').textContent(),'iOS Chrome')
         await page.locator('[data-detail]').first().click()
         const dlg=page.locator('#ops-detail')
         if(role==='tech_ops'){

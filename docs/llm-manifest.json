@@ -692,6 +692,7 @@
         "admin/static/css/chat-voice-ops.css",
         "admin/static/css/chat-voice.css",
         "backend/services/chat_voice_admin.py",
+        "backend/services/chat_voice_manual_release.py",
         "backend/services/chat_voice_permissions.py",
         "backend/services/chat_voice_acceptance.py",
         "backend/services/chat_voice_samples.py",

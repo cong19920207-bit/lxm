@@ -6,6 +6,61 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const {readFileSync} = require('node:fs');
 
+async function checkRelease(page, role) {
+  assert.match(await page.innerText('#summary'), /production.*生效 V2/);
+  assert.equal(await page.locator('.scope-matrix select').count(), 10);
+  assert.equal(await page.locator('.scope-check summary').filter({hasText:'人工放行'}).count(), 6);
+  if (role==='tech_ops') {
+    await page.click('#test');
+    await page.getByText('验证未通过，详见发布前核对。').waitFor();
+    assert.equal(await page.locator('#manual-publish').count(), 0);
+    return;
+  }
+  assert.equal(await page.inputValue('#reason'), '范围调整');
+  for (const side of ['recording','reply']) {
+    assert.equal(await page.inputValue('#wechat-'+side), 'all');
+    assert.equal(await page.inputValue('#ios_chrome-'+side), 'off');
+    await page.selectOption('#ios_chrome-'+side, 'all');
+  }
+  await page.click('#save');
+  await page.getByText('草稿 R2').waitFor();
+  await page.click('#test');
+  await page.waitForSelector('#manual-publish:enabled');
+  assert.equal(await page.locator('.cv-review li').filter({hasText:'待人工放行'}).count(), 4);
+  assert(await page.isDisabled('#publish'));
+  await page.fill('#manual-confirm','RELEASE V2');
+  await page.click('#manual-publish');
+  assert.match(await page.innerText('#message'), /请输入 RELEASE V3/);
+  await page.fill('#manual-confirm','RELEASE V3');
+  page.removeAllListeners('dialog');
+  let dialogText;
+  page.once('dialog', async d=>{ dialogText=d.message(); await d.dismiss(); });
+  await page.click('#manual-publish');
+  assert.match(dialogText,/微信内置浏览器/);
+  assert.match(dialogText,/iOS Chrome/);
+  assert.doesNotMatch(dialogText,/iPhone Safari|安卓 Chrome|桌面 Chrome/);
+  assert.match(await page.innerText('#summary'),/V2/);
+  page.on('dialog', d=>d.accept());
+  await page.click('#manual-publish');
+  await page.locator('#summary').getByText(/生效 V3/).waitFor();
+  assert.equal(await page.locator('.scope-check summary').filter({hasText:'人工放行'}).count(), 10);
+  await page.selectOption('#wechat-reply','off');
+  await page.click('#save');
+  await page.click('#test:enabled');
+  await page.fill('#confirm:enabled','CONFIRM');
+  await page.click('#publish');
+  await page.locator('#summary').getByText(/生效 V4/).waitFor();
+  assert.equal(await page.locator('.scope-check summary').filter({hasText:'人工放行'}).count(), 9);
+  await page.selectOption('#wechat-reply','all');
+  await page.click('#save');
+  await page.click('#test:enabled');
+  await page.fill('#manual-confirm','RELEASE V5');
+  await page.click('#manual-publish');
+  await page.locator('#summary').getByText(/生效 V5/).waitFor();
+  assert.equal(await page.locator('.scope-check summary').filter({hasText:'人工放行'}).count(), 10);
+  assert.equal(await page.innerText('#revision'), '暂无草稿');
+}
+
 async function main() {
   const browser = await chromium.launch({headless:true, executablePath: process.env.CHROME_BIN ||
     (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
@@ -15,7 +70,8 @@ async function main() {
   const lines=createInterface({input:bridge.stdout});
   lines.on('line', s=>{if(s.startsWith('BRIDGE')) queue.shift()(JSON.parse(s.slice(6)));});
   try {
-    for(const role of ['super_admin','tech_ops','ai_trainer','ops_admin','observer']) {
+    const release=process.env.CHAT_MANUAL_BRIDGE==='1';
+    for(const role of release?['tech_ops','super_admin']:['super_admin','tech_ops','ai_trainer','ops_admin','observer']) {
       const page=await browser.newPage({viewport:{width:1440,height:1050}});
       page.setDefaultTimeout(6000);
       page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message);});
@@ -41,6 +97,12 @@ async function main() {
       },role);
       await page.goto('http://test/admin/pages/chat-voice.html');
       await page.waitForSelector('#config h2');
+      if (release) {
+        await checkRelease(page,role);
+        await page.close();
+        console.log(role,'manual release OK');
+        continue;
+      }
       assert.match(await page.innerText('.sidebar'),/聊天语音消息/);
       assert.equal(await page.locator('.chat-voice-menu [aria-current=page]').innerText(),'开放与发布');
       assert.equal(await page.locator('#cv-rules').evaluate(n=>n.open),false);

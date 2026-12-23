@@ -2,12 +2,14 @@
 window.ChatVoiceOps=(()=>{
   const $=id=>document.getElementById(id), esc=v=>escapeAdminHtml(String(v??'')), role=getAdminRole();
   const tech=role==='tech_ops', base='/api/admin/chat-voice/', dialog=$('ops-detail');
+  const terminals={iphone_safari:'iPhone Safari',ios_chrome:'iOS Chrome',android_chrome:'安卓 Chrome',
+    wechat:'微信内置浏览器',desktop_chrome:'桌面 Chrome'};
   const pages={}, names={voice:'语音',text:'文字',mixed:'混合',failed:'失败',success:'成功',pending:'处理中',
     superseded:'已作废',unknown:'未知',missing:'缺失',invalid:'无效',na:'不适用',prefer_voice:'希望语音',
     voice_only:'只收语音',text_only:'只收文字',conflict:'要求冲突',auto:'自主选择',full:'完整满足',
     none:'未满足',unverified:'未核实',partial:'部分满足',unsettled:'待结算',skip:'跳过',direct:'直读',
     process:'加工',status:'仅状态',send:'发送',resend:'重试回复',legacy:'历史记录',h5:'H5',open:'OpenAPI',yes:'是',no:'否',
-    iphone_safari:'iPhone Safari',android_chrome:'安卓 Chrome',wechat:'微信内置浏览器',desktop_chrome:'桌面 Chrome',
+    ...terminals,
     not_current:'非当前失败组',limit:'额度用完',true:'是',false:'否',timeout_unknown:'超时，结果未知',
     gentle:'温柔',natural:'自然',happy:'开心',comforting:'安慰',playful:'轻松',cute:'俏皮撒娇',sleepy:'睡前',shy:'害羞'};
   const labels={environment:'环境',channel:'渠道',terminal:'终端',version:'配置版本',model:'模型',prompt:'提示词版本',
@@ -29,7 +31,7 @@ window.ChatVoiceOps=(()=>{
     count:'总条数',first_type:'首条形式',voice_count:'语音条数',text_count:'文字条数',eligible:'可选语音'};
   const options={state:['success','failed','pending','superseded'],request:['prefer_voice','voice_only','text_only','auto','conflict','unknown'],
     choice:['voice','text','missing','invalid','unknown'],form:['voice','text','mixed','failed','status','superseded'],
-    channel:['h5','open'],terminal:['iphone_safari','android_chrome','wechat','desktop_chrome'],
+    channel:['h5','open'],terminal:Object.keys(terminals),
     input:['voice','text','mixed'],match:['full','partial','none','unverified','unknown'],fallback:['true','false'],retry:['yes','no']};
   const word=v=>v==null?'未知':esc(Object.hasOwn(names,v)?names[v]:v);
   const btn=(label,attr)=>'<button type="button" class="ops-link" '+attr+'>'+esc(label)+'</button>';
@@ -184,7 +186,7 @@ window.ChatVoiceOps=(()=>{
         catch(e){modal('读取失败','<section>'+esc(e.message)+'</section>');}};
     });
   }
-  const api={open,register,request,role,tech,base,esc,word,btn,tag,stamp,table,describe,modal,filters,bindFilters,views,block,labels,options,names,
+  const api={open,register,request,role,tech,base,esc,word,btn,tag,stamp,table,describe,modal,filters,bindFilters,views,block,labels,options,names,terminals,
     drill(p,source='stats'){selection=new URLSearchParams(p);back=document.querySelector('[data-pane="'+source+'"]');document.querySelector('[data-pane="records"]').click();}};
   return api;
 })();

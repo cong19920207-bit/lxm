@@ -5,7 +5,7 @@
   document.getElementById('header-mount').innerHTML = renderHeader('聊天语音消息');
   const $ = id => document.getElementById(id);
   const esc = escapeAdminHtml;
-  const terminals = {iphone_safari:'iPhone Safari', android_chrome:'安卓 Chrome', wechat:'微信内置浏览器', desktop_chrome:'桌面 Chrome'};
+  const terminals = ChatVoiceOps.terminals;
   const modes = {off:'关闭', accounts:'指定账号', all:'全部合格账号'};
   const styles = {gentle:'温柔',comforting:'安慰',happy:'开心',playful:'轻松',cute:'俏皮撒娇',shy:'害羞',sleepy:'睡前'};
   const sides = {recording:'用户发送语音', reply:'小梦语音回复'};
@@ -44,36 +44,45 @@
       <small>资源　${esc(c[k+'_resource'])}<br>生效凭据　${esc(data.current[key]||'')} ${ready(data.status[k])}</small>
       ${data.writer?`<label class="cv-field">草稿凭据 <select id="${key}">${options(refs,c[key])}</select></label>`:''}</div>`;
   }
+  const manualCode = () => 'RELEASE V'+(data.version+1);
+  function testState() {
+    if (data.tested) return '本次草稿已通过测试，可以发布。';
+    if (data.manual_available) return '分端验收未完成。请核对下方变更，确认后可人工放行。';
+    if (data.manual_paths?.length) return '请选择「范围调整」并测试草稿，核对缺项后可人工放行。';
+    if (data.restored_draft && data.missing.length) return '恢复历史配置不会恢复人工许可。如需重新放行，请另存草稿后测试。';
+    return data.revision?'发布前需通过本次草稿测试。':'保存后可测试草稿，不影响生效版本。';
+  }
   function actions() {
     const changes = Object.entries(data.diff).map(([k,[a,b]])=>
-      `<li><b>${esc(path(k))}</b><div>${esc(pretty(a))} <span aria-label="改为">→</span> ${esc(pretty(b))}</div></li>`).join('');
+      `<li><b>${esc(path(k))}</b>${data.manual_paths?.includes(k)?' <span class="warn">待人工放行</span>':''}<div>${esc(pretty(a))} <span aria-label="改为">→</span> ${esc(pretty(b))}</div></li>`).join('');
     const missing = data.missing.map(x=>
       `<li class="warn"><b>${esc(path(x.split(' ')[0]))}</b><div>${esc(x.slice(x.indexOf(' ')))}</div></li>`).join('');
-    const test = data.tested?'本次草稿已通过测试，可以发布。':data.revision?'发布前需通过本次草稿测试。':'保存后可测试草稿，不影响生效版本。';
+    const reasons = ['灰度验证','范围调整','紧急停用','切换资源','恢复历史配置'];
+    const reason = data.current.environment==='production' ? '范围调整' : '灰度验证';
     return `<section class="cv-release" id="cv-release" data-write-action>
       <div class="cv-heading"><h2>草稿与发布</h2><span class="flag" id="revision">${data.revision?'草稿 R'+data.revision:'暂无草稿'}</span></div>
-      <label class="cv-field">操作事由<select id="reason">${['灰度验证','范围调整','紧急停用','切换资源','恢复历史配置'].map(v=>`<option>${v}</option>`).join('')}</select></label>
+      <label class="cv-field">操作事由<select id="reason">${options(Object.fromEntries(reasons.map(v=>[v,v])),reason)}</select></label>
       <div class="cv-pair">
         <button class="btn ${data.revision?'btn-default':'btn-primary'}" id="save">保存草稿</button>
         <button class="btn ${data.revision&&!data.tested?'btn-primary':'btn-default'}" id="test" ${!data.revision?'disabled':''}>测试草稿</button>
       </div>
-      <div id="test-state" class="${data.tested?'ok':'muted'}" role="status">${test}</div>
+      <div id="test-state" class="${data.tested?'ok':'muted'}" role="status">${testState()}</div>
       ${changes||missing?`<div class="cv-review">
         <h3>发布前核对</h3>
         ${changes?`<small>生效版本 → 已保存草稿</small><ul>${changes}</ul>`:''}
-        ${missing?`<ul>${missing}</ul>`:''}
+        ${missing && data.manual_available?`<details class="scope-check"><summary>查看验收缺项</summary><ul>${missing}</ul></details>`:missing?`<ul>${missing}</ul>`:''}
       </div>`:''}
-      <div class="cv-publish">
+      ${data.manual_available?`<div class="cv-restore" id="manual-release">
+        <h3>人工放行 · ${data.manual_paths.length} 项</h3>
+        <p class="warn">仅对标注项放行，保留验收缺项和操作记录。发布会同时应用上方所有变更。</p>
+        <label class="cv-field">请输入 ${manualCode()} 确认<input id="manual-confirm" placeholder="${manualCode()}" autocomplete="off"></label>
+        <button class="btn btn-primary" id="manual-publish">人工放行并发布 V${data.version+1}</button>
+      </div>`:''}
+      <div class="cv-publish" ${data.manual_available?'hidden':''}>
         <label for="confirm">确认发布</label>
         <input id="confirm" placeholder="输入 CONFIRM" autocomplete="off" ${data.tested?'':'disabled'}>
         <button class="btn btn-primary" id="publish" ${data.tested?'':'disabled'}>发布新版本</button>
       </div>
-      ${data.manual_available?`<div class="cv-restore">
-        <h3>本次人工放行</h3>
-        <p class="warn">三端验收未完成。仅限 V1 草稿 R1，向桌面 Chrome、iPhone Safari 和安卓 Chrome 的全部合格账号开放录音和标准语音回复。微信关闭。操作将记入审计。</p>
-        <label class="cv-field">人工放行确认<input id="manual-confirm" placeholder="输入 RELEASE V2" autocomplete="off"></label>
-        <button class="btn btn-primary" id="manual-publish">人工放行并发布 V2</button>
-      </div>`:''}
       ${data.history.length?`<div class="cv-restore">
         <h3>单侧回滚</h3>
         <div class="cv-pair"><select id="direction" aria-label="回滚方向">${options(sides)}</select>
@@ -86,6 +95,7 @@
   function device(t) {
     const icons = {
       iphone_safari:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2zM10 5h4m-3 14h2',
+      ios_chrome:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2zM10 5h4m-3 14h2',
       android_chrome:'M6 3h12q1 0 1 1v16H5V4q0-1 1-1zM5 16h14m-7 2h.1',
       wechat:'M10 16H7l-3 2 1-4a6 6 0 1 1 11-6m-4 6a5 5 0 1 1 8 4l1 3-4-2a5 5 0 0 1-5-5zM8 8h.1m3 0h.1',
       desktop_chrome:'M3 4h18v13H3zM8 21h8m-4-4v4'
@@ -200,7 +210,7 @@
       preview = `<p class="cv-preview"><b>生产限时验收</b>仅${esc(who)}可在${esc(devices)}测试录音和 Standard 回复，截止北京时间 ${esc(until)}。发布新版本会结束验收。下方显示正式开放范围。</p>`;
     }
     if (data.manual_active?.length) {
-      preview = '<p class="cv-preview"><b>人工放行中</b>下表标注的方向尚未完成分端验收。关闭对应范围并发布即可撤回，已撤回的范围须验收后才能重开。</p>';
+      preview = '<p class="cv-preview"><b>人工放行中</b>下表标注的方向尚未完成分端验收。关闭对应方向并发布即可撤回。重新开启时，超级管理员可测试草稿并再次放行。</p>';
     }
     $('config').innerHTML = `${preview}<div class="cv-layout">
       <div class="cv-settings">
@@ -225,8 +235,10 @@
     $('publish').onclick = () => mutate('publish',{confirm:$('confirm').value});
     if ($('manual-publish')) $('manual-publish').onclick = () => {
       if ($('reason').value !== '范围调整') return message('请选择操作事由「范围调整」。',true);
-      if ($('manual-confirm').value !== 'RELEASE V2') return message('请输入 RELEASE V2。',true);
-      if (confirm('分端验收尚未完成。确认向三端全部合格账号开放录音与标准语音回复？')) {
+      if ($('manual-confirm').value !== manualCode()) return message('请输入 '+manualCode()+'。',true);
+      const lines = Object.entries(data.diff).map(([k,[,target]])=>
+        path(k)+' → '+pretty(target)+(data.manual_paths.includes(k)?'（人工放行）':''));
+      if (confirm('确认发布 V'+(data.version+1)+'？分端验收缺项仍会保留。\n\n'+lines.join('\n'))) {
         mutate('manual-publish',{confirm:$('manual-confirm').value});
       }
     };
@@ -253,7 +265,11 @@
     $('save').className='btn btn-primary';
     $('test').className='btn btn-default';
     $('test').disabled=$('confirm').disabled=$('publish').disabled=true;
-    if ($('manual-publish')) $('manual-publish').disabled=true;
+    if ($('manual-release')) {
+      $('manual-release').hidden=true;
+      $('manual-publish').disabled=true;
+      $('manual-confirm').value='';
+    }
     $('confirm').value='';
     $('test-state').className='warn';
     $('test-state').textContent='有未保存修改，请先保存草稿。';
@@ -268,9 +284,11 @@
       $('summary').textContent=data.current.environment+' 环境　'+(data.revision?'草稿 R'+data.revision:'生效 V'+data.version)+(data.writer?'':'　只读');
       await service.load(data);
     } else {
+      if (!data.current.terminals.ios_chrome) return message('服务更新中，请稍后重新读取。',true);
       render();
       message(note);
     }
+    return true;
   }
   async function mutate(action,extra={}) {
     if (busy || (dirty && ['publish','manual-publish','test'].includes(action))) return;
@@ -280,7 +298,13 @@
       const reason=action==='rollback'?'恢复历史配置':$('reason').value;
       const r=await adminRequest('POST',api+'config/'+action,{version:data.version,revision:data.revision,reason,...extra},false,{returnErrorResponse:true});
       if (!r || r.code) return message(r?.message || '未确认操作结果，请重新读取。',true);
-      await reload(({draft:'草稿已保存，生效版未变。',rollback:'已恢复为草稿，请核对差异并测试。',test:r.data.passed?'该修订通过测试。':'验证未通过，详见发布前核对。',publish:'新版本已发布。','manual-publish':'已人工放行并发布 V2，分端验收仍待完成。'})[action]);
+      const next = data.version+1;
+      const loaded = await reload(({draft:'草稿已保存，生效版未变。',rollback:'已恢复为草稿，请核对差异并测试。',
+        publish:'新版本已发布。','manual-publish':'已人工放行并发布 V'+next+'，分端验收仍待完成。'})[action]);
+      if (!loaded) return;
+      if (action==='test' && $('test-state')) {
+        message(r.data.passed?'该修订通过测试。':data.manual_paths?.length?testState():'验证未通过，详见发布前核对。', !r.data.passed);
+      }
       if ($('reason')) $('reason').value=reason;
     } finally { busy=false; $('config').inert=false; }
   }

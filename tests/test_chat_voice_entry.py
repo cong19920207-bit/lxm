@@ -32,7 +32,12 @@ URL = "/api/chat/voice/capabilities"
 @pytest.mark.parametrize("ua,terminal", [
     (UA, "desktop_chrome"), ("iPhone Version/17 Safari/604.1", "iphone_safari"),
     ("Android Chrome/120 Mobile", "android_chrome"), ("iPhone MicroMessenger/8.1", "wechat"),
-    ("iPhone CriOS/122 Safari/615", None), ("Android Chrome/123 EdgA/123", None),
+    ("iPhone CriOS/122 Safari/615", "ios_chrome"),
+    ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 "
+     "(KHTML, like Gecko) CriOS/131.0.6778.154 Mobile/15E148 Safari/604.1", "ios_chrome"),
+    ("iPad CriOS/131 Mobile Safari/604", "ios_chrome"),
+    ("iPhone CriOS/131 Mobile Safari/604 MicroMessenger/8", "wechat"),
+    ("iPhone FxiOS/131 Mobile Safari/604", None), ("Android Chrome/123 EdgA/123", None),
     ("Android; wv) Chrome/123", None), ("other", None)])
 def test_terminal(ua, terminal):
     assert browser_terminal(ua) == terminal

@@ -26,7 +26,7 @@ def config(recording=True, reply=True):
     return {"environment": "test", "enhancements": ["sleepy", "happy"],
             "terminals": {t: {"recording": access if recording else {},
                               "reply": {"mode": "all"} if reply else {}}
-                          for t in ("iphone_safari", "android_chrome", "wechat", "desktop_chrome")}}
+                          for t in ("iphone_safari", "ios_chrome", "android_chrome", "wechat", "desktop_chrome")}}
 
 
 def row(key, version, value, draft=False):
@@ -62,7 +62,7 @@ def verified(pub, terminal="desktop_chrome"):
 
 
 @pytest.mark.parametrize("recording,reply", [(True,False), (False,True), (True,True), (False,False)])
-@pytest.mark.parametrize("terminal", ["iphone_safari", "android_chrome", "wechat", "desktop_chrome"])
+@pytest.mark.parametrize("terminal", ["iphone_safari", "ios_chrome", "android_chrome", "wechat", "desktop_chrome"])
 def test_directions(terminal, recording, reply, credentials):
     voice = VoiceSnapshot(3, 2, PERSONA_HASH, "S_synthetic", "test", 10, 0, False)
     pub = Published(2, ChatVoiceConfig.model_validate_json(json.dumps(config(recording, reply))), voice)

@@ -362,8 +362,8 @@ Alembic 在 `v11a_entry_seed_001` 之后顺序升级。启动时核对迁移，�
 <a id="voice-settings"></a>
 #### 语音配置与凭据来源
 
-生产 V2 本次人工放行在 `admin_config` 独立保存 `chat_voice_manual_release_v2`，记录生效版本及各终端方向的绑定摘要。回复包含模型和模板依赖。人工许可与 `chat_voice_terminal_*` 验收凭据分离，关停后不能沿用旧许可。[放行与撤回](admin-ui.md#voice-config)
+生产分端人工放行沿用 `admin_config` 的 `chat_voice_manual_release_v2`。每次发布在同一事务更新生效版本和各终端方向的绑定摘要。全量兼容 V2 旧摘要，指定账号另绑定名单。回复绑定模型和模板依赖。人工许可与 `chat_voice_terminal_*` 验收凭据分离，关停后不能沿用旧许可。[放行与撤回](admin-ui.md#voice-config)
 
-复用 `admin_config`，`chat_voice_config` 仅采信匹配环境的唯一生效非草稿版本。`schema_version=1`，`environment` 必填。`terminals` 按 `iphone_safari, android_chrome, wechat, desktop_chrome` 分别设置 `recording, reply`。`mode` 为 `off`（默认）、`accounts`（非空、不重复的正整数账号）或 `all`。`enhancements` 默认空，可选 `gentle, comforting, happy, playful, cute, shy, sleepy`。拒绝自定义地址、明文密钥和验证状态。
+复用 `admin_config`，`chat_voice_config` 仅采信匹配环境的唯一生效非草稿版本。`schema_version=1`，`environment` 必填。`terminals` 按 `iphone_safari, ios_chrome, android_chrome, wechat, desktop_chrome` 分别设置 `recording, reply`。旧配置缺少的终端默认关闭。`mode` 为 `off`（默认）、`accounts`（非空、不重复的正整数账号）或 `all`。`enhancements` 默认空，可选 `gentle, comforting, happy, playful, cute, shy, sleepy`。拒绝自定义地址、明文密钥和验证状态。
 
 `asr_resource=volc.seedasr.sauc.duration`，`tts_resource=seed-icl-2.0`。`asr_ref/tts_ref` 默认 `chat_asr/chat_tts`，仅显式选 `doubao_s2s` 才复用应用。后端从 `DOUBAO_CHAT_ASR_*`、`DOUBAO_CHAT_TTS_*` 或 `DOUBAO_S2S_*` 读取 `APP_ID` 和 `ACCESS_KEY`，不写入业务表和日志。只读已发布 `voice_call_config` 及所绑定的 `persona_ref`，核对配置版本、人格版本与摘要、音色 ID 和版本、语速、响度及增强能力，不补猜默认音色。凭据轮换后重验。[开放与证据](admin-ui.md#voice-config)

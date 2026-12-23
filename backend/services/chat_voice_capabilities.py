@@ -25,7 +25,7 @@ TTS_RESOURCE = "seed-icl-2.0"
 STANDARD = "seed-tts-2.0-standard"
 EXPRESSIVE = "seed-tts-2.0-expressive"
 MAPPING_VERSION = "v1"
-Terminal = Literal["iphone_safari", "android_chrome", "wechat", "desktop_chrome"]
+Terminal = Literal["iphone_safari", "ios_chrome", "android_chrome", "wechat", "desktop_chrome"]
 Style = Literal["gentle", "comforting", "happy", "playful", "cute", "shy", "sleepy"]
 
 
@@ -36,6 +36,8 @@ def browser_terminal(agent: str) -> Terminal | None:
         return "wechat"
     if any(brand in ua for brand in ("edg/", "edga/", "opr/", "samsungbrowser/", "; wv)")):
         return None
+    if "crios/" in ua and any(device in ua for device in ("iphone", "ipad", "ipod", "macintosh")):
+        return "ios_chrome"
     if "iphone" in ua and "version/" in ua and "safari/" in ua:
         return "iphone_safari"
     if "chrome/" in ua:

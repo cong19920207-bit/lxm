@@ -167,7 +167,7 @@ async def record(db, key, data, operator):
 
 
 async def evidence_set(db, pub, lock=False):
-    """一次取齐两项服务及四端证据。发布时锁定并绑定证据版本。"""
+    """一次取齐两项服务及各端证据。发布时锁定并绑定证据版本。"""
     from backend.services.chat_voice_acceptance import accepted, binding, device_key, prompt_revision, reviewed_styles
     a, b = service_key(pub, "recording"), service_key(pub, "reply")
     devices = {t:device_key(pub.config.environment,t) for t in TERMINALS}
@@ -192,9 +192,9 @@ async def evidence_set(db, pub, lock=False):
         out_key = binding(terminal, "reply", data.get(b), prompt)
         recording = accepted(device, "recording", rec_key, scope.recording)
         reply = accepted(device, "reply", out_key, scope.reply)
-        if production and terminal in ACCEPTANCE_TERMINALS:
+        if production:
             for side, identity in (("recording", rec_key), ("reply", out_key)):
-                pins[f"terminals.{terminal}.{side}"] = identity and digest([identity, device.get(side)])
+                pins[f"terminals.{terminal}.{side}"] = manual.pin(identity, device.get(side), getattr(scope, side))
         # 未验收的端仍可展示服务试音结果，运行时还须该端通过并逐项核对。
         eligible = reviewed_styles(device["reply"], tts, verified) if reply else verified
         results[terminal] = Verification(
@@ -225,7 +225,7 @@ def missing_requirements(pub, v, side):
         if not v.input_passed:
             issues.append("采集及本人回放、网关和账号范围的验收记录")
         if not v.private_recording:
-            issues.append("私有存储")
+            issues.append("私有存储验收记录")
         if not pub.asr or v.asr != pub.asr:
             issues.append("识别授权及实测")
     else:
@@ -408,8 +408,12 @@ async def panel(db, writer, *, super_admin=False):
         candidate, _ = draft_evidence
         if super_admin:
             plan = manual.plan(s, diff, missing, draft_evidence, stamp)
-            if plan and plan == s.checked.get("manual"):
-                info["manual_available"] = True
+            if plan:
+                info["manual_paths"] = sorted(plan.bindings)
+                if plan.signature == s.checked.get("manual"):
+                    info["manual_available"] = True
+            if s.checked.get("rollback") == [s.live.version, s.revision]:
+                info["restored_draft"] = True
         info.update(revision=s.revision, draft=values(s.draft), missing=missing, diff=diff,
                     eligible_styles=sorted(eligible_styles(s.draft, candidate)),
                     tested=bool(s.revision and not missing and s.checked.get("stamp") == stamp),
@@ -444,6 +448,7 @@ async def change(db, admin, action, body):
         note += f" → R{s.revision}"
         if action == "rollback":
             note += f" 取 V{body['target_version']} {body['direction']}"
+            await record(db, CHECK, {"rollback": [s.live.version, s.revision]}, admin.username)
     elif not s.draft_row:
         raise Invalid("revision", "请先保存草稿")
     else:
@@ -457,23 +462,24 @@ async def change(db, admin, action, body):
         plan = manual.plan(s, diff, missing, evidence, stamp)
     if action == "test":
         checked = {"stamp": None if missing else stamp}
+        if s.checked.get("rollback") == [s.live.version, s.revision]:
+            checked["rollback"] = [s.live.version, s.revision]
         if plan:
-            checked["manual"] = plan
+            checked["manual"] = plan.signature
         await record(db, CHECK, checked, admin.username)
     if action in ("publish", "manual-publish"):
-        pins = None
         if action == "manual-publish":
-            if body.get("confirm") != "RELEASE V2":
-                raise Invalid("confirm", "请输入 RELEASE V2", ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
-            if not plan or plan != s.checked.get("manual"):
+            confirm = f"RELEASE V{s.live.version+1}"
+            if body.get("confirm") != confirm:
+                raise Invalid("confirm", f"请输入 {confirm}", ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
+            if not plan or plan.signature != s.checked.get("manual"):
                 raise Invalid("revision", "本次人工放行条件不符，请重新核对", ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED)
-            pins = evidence[1]["manual_bindings"]
-            note += " 三端人工放行，分端验收未完成"
+            note += f" 人工放行 {len(plan.bindings)} 项，分端验收未完成"
         elif body.get("confirm") != "CONFIRM":
             raise Invalid("confirm", "请输入 CONFIRM", ADMIN_ERR_CONFIG_CONFIRM_TEXT_INVALID)
         elif missing or s.checked.get("stamp") != stamp:
             raise Invalid("revision", "草稿或依赖未通过同版验证", ADMIN_ERR_CONFIG_PUBLISH_TEST_NOT_PASSED)
-        await manual.publish(db, s, admin.username, diff, pins)
+        await manual.publish(db, s, admin.username, diff, plan)
         if s.live.version:
             s.history[s.live.version].is_active = False
         row = s.draft_row
@@ -482,7 +488,8 @@ async def change(db, admin, action, body):
         note += f" → V{row.version}"
     note += " 未通过" if action == "test" and missing else " 已执行"
     await log_operation(db, admin, "chat_voice", action, note,
-                        after_value=encode({"fields": sorted(diff), "missing": missing, "scope": {
+                        after_value=encode({"fields": sorted(diff), "missing": missing,
+                            "manual_paths": sorted(plan.bindings) if action == "manual-publish" else [], "scope": {
                             k: [v["mode"] + "/" + str(len(v["accounts"])) for v in pair]
                             for k, pair in diff.items() if k.startswith("terminals.")}}))
     result = {"missing": missing, "diff": diff, "revision": s.revision, "passed": not missing}
